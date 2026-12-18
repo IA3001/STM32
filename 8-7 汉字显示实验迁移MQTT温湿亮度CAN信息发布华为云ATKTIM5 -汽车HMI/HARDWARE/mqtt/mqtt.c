@@ -15,16 +15,16 @@
 #include "sys.h"
 
 // ===================== MQTT 平台配置参数（ZET6 汽车 HMI 设备，沿用原三元组） =====================
-#define MQTT_CLIENT_ID       "674fb735ef99673c8ad24058_SmtHMI_0_0_2024121901"  // 设备ID
-#define MQTT_USERNAME        "674fb735ef99673c8ad24058_SmtHMI"                  // 用户名
-#define MQTT_PASSWORD        "0e60acc9e90e1b715c4269166082f7d12f11fdc1d31c5c236e5c5a4566651914" // 密码
+#define MQTT_CLIENT_ID       "6b2564397f2e6c302fb7f819_7890_0_0_2026121816"  // 设备ID
+#define MQTT_USERNAME        "6b2564397f2e6c302fb7f819_7890"                  // 用户名
+#define MQTT_PASSWORD        "6db1680f3d884b033d310e04531514f8c1540d261d95aaf1d6d75d362f79a89f" // 密码
 #define MQTT_KEEP_ALIVE      60                  // 心跳保活时间（秒）
 #define MQTT_QOS             0                   // 消息服务质量（0=最多一次）
 
 // 华为云 MQTT 主题配置（沿用 ZET6 设备 SmtHMI）
-#define MQTT_PUB_TOPIC       "$oc/devices/674fb735ef99673c8ad24058_SmtHMI/sys/properties/report"       // 属性上报主题
-#define MQTT_SUB_TOPIC       "$oc/devices/674fb735ef99673c8ad24058_SmtHMI/sys/commands/#"             // 命令下发订阅主题
-#define MQTT_CMD_RESP_TOPIC  "$oc/devices/674fb735ef99673c8ad24058_SmtHMI/sys/commands/response/request_id=" // 命令响应主题
+#define MQTT_PUB_TOPIC       "$oc/devices/6b2564397f2e6c302fb7f819_7890/sys/properties/report"       // 属性上报主题
+#define MQTT_SUB_TOPIC       "$oc/devices/6b2564397f2e6c302fb7f819_7890/sys/commands/#"             // 命令下发订阅主题
+#define MQTT_CMD_RESP_TOPIC  "$oc/devices/6b2564397f2e6c302fb7f819_7890/sys/commands/response/request_id=" // 命令响应主题
 
 // ===================== MQTT 协议全局变量 =====================
 static uint8_t  mqtt_recv_buf[1024];  // MQTT 数据接收缓冲区

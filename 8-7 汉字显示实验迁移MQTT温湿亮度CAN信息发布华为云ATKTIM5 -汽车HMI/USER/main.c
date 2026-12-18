@@ -41,12 +41,12 @@
 //阿里云服务器的登陆配置
 #define MQTT_BROKERADDRESS		"117.78.5.125"//"117.78.5.125"     //wifi地址
 //来自开发配置 终端节点MQTT选项中的接入公网
-#define MQTT_CLIENTID 			"674fb735ef99673c8ad24058_SmtHMI_0_0_2024121901"
-#define MQTT_USARNAME 			"674fb735ef99673c8ad24058_SmtHMI"
-#define MQTT_PASSWD 			"0e60acc9e90e1b715c4269166082f7d12f11fdc1d31c5c236e5c5a4566651914"
+#define MQTT_CLIENTID 			"6b2564397f2e6c302fb7f819_7890_0_0_2026121816"
+#define MQTT_USARNAME 			"6b2564397f2e6c302fb7f819_7890"
+#define MQTT_PASSWD 			"6db1680f3d884b033d310e04531514f8c1540d261d95aaf1d6d75d362f79a89f"
 
-#define	MQTT_PUBLISH_TOPIC 		"$oc/devices/674fb735ef99673c8ad24058_SmtHMI/sys/properties/report"  //在头文件中添加订阅和发布的话题
-#define MQTT_SUBSCRIBE_TOPIC	"$oc/devices/674fb735ef99673c8ad24058_SmtHMI/sys/commands/response/request_id="
+#define	MQTT_PUBLISH_TOPIC 		"$oc/devices/6b2564397f2e6c302fb7f819_7890/sys/properties/report"  //在头文件中添加订阅和发布的话题
+#define MQTT_SUBSCRIBE_TOPIC	"$oc/devices/6b2564397f2e6c302fb7f819_7890/sys/commands/response/request_id="
 
 
 #define		JSON_Tree_Format	"{ \n "					\
