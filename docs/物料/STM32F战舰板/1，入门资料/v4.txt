@@ -1,0 +1,343 @@
+ V4                      V4 
+
+                     STM32F103 
+
+     
+
+V1.0
+
+- STM32F103 
+
+     I
+:                                    V4 
+           2021/12/22
+                            STM32F103 
+     V1.0
+                             
+
+                       
+
+                       II
+                                                               V4 
+
+                                                                                        STM32F103 
+
+ 
+ www.yuanzige.com
+ /  www.openedv.com
+ www.alientek.com
+ https://openedv.taobao.com
+ B  https://space.bilibili.com/394620890
+020-38271790 020-36773971
+ APP
+
+
+                                                                      III
+                                                               V4 
+
+                                                                                        STM32F103 
+
+ ........................................................................................................................5
+1.  ..............................................................................................................6
+
+     1.1 .................................................................................... 8
+     1.2 ................................................................................ 9
+2. FAQ ........................................................................................11
+     2.1USB  USB .................................................... 11
+     2.2 ...................................................................... 11
+     2.3 2  Tpye-C  ............................................ 11
+     2.4/ ......................................................................... 12
+     2.5Fone error/System Flie Error ................................ 12
+     2.6LCD / .................................................................... 12
+     2.7DAP / STLINK  ................................................................ 12
+     2.8flymcu .................................................................................. 12
+     2.9flymcu ...................................................................... 13
+     2.10 ........................................................ 13
+     2.11 ............................................................................ 14
+     2.12 ........................................................................ 14
+
+                                                                      IV
+             V4 
+
+    STM32F103 
+
+
+
+       V4 
+ V4 
+
+
+      
+
+5
+               V4 
+
+      STM32F103 
+
+1. 
+
+      
+ V4 STM32F103 
+ 1.1 
+
+                                   1.1  V4 STM32F103 
+           V4
+STM32F103  1.2 
+
+                                                                       6
+                   V4 
+
+          STM32F103 
+
+
+
+          V4  + 4.3 
+
+12V 1A 
+
+                                        1.2  V4 STM32F103 
+       12V1A
+
+ 4.3  1.3 
+
+ 1.3  V4 STM32F103 
+
+                                7
+                                                               V4 
+
+                                                                                        STM32F103 
+
+       V4 STM32F103  4.3 
+ V4 STM32F103  1 4.3 12V1A 
+ 1 FC  1  1  2 Type-C USB  1 
+ V4 
+
+      
+/
+
+       LCD 
+ LCD
+
+1.1
+
+       V4  12V
+1A  USB  USB  USB_UART 
+ TF  TF 
+ 1.1.1 
+
+                                1.1.1  V4 STM32F103 
+      
+"" V4 
+ 1.1.1  TF  SD Card ERROR
+
+      
+
+      
+
+                                                                       8
+                                                               V4 
+
+                                                                                        STM32F103 
+
+     
+1 
+
+     2.8  3.5  KEY0
+      KEY0 KEY0 
+     Touch Cheak 
+     
+2  TPAD LOGO
+     
+     " LOGO"
+     
+     STM32F103  66 
+
+1.2
+
+     
+
+
+ 1.2.1 
+
+                                    1.2.1 
+     (A )\1\ \
+ 4.2 
+4.3  TF  TF 
+      USB  USB_UART 
+XCOM(A )\6\ 
+ COM  COM  CH340  2.1 
+ 1.2.2 
+
+                                                                       9
+                                                               V4 
+
+                                                                                        STM32F103 
+
+                                            1.2.2 XCOM 
+     
+     
+     
+     
+      1.2.2  USB  USB 
+USB  USB_SLAVE 
+ TF 
+ KEY1 
+
+     
+     1 USB  USB  USB_SLAVE 
+ USB  USB_UART 
+     2
+
+     3 MP3  TF  TF  MUSIC
+"Test.mp3" MUSIC Test.mp3 
+(A )\ 1\\SD 
+     STM32F103 
+STM32F103  B  STM32 
+https://www.bilibili.com/video/BV1bv4y1R7dp?p=1
+
+                                                                      10
+                  V4 
+
+         STM32F103 
+
+2. FAQ
+
+2.1USB  USB 
+
+     
+1 CH340  CH340 CH340 A  6
+
+     1 CH340 (USB )
+2 
+
+      USB 
+3  USB  USB USB  USB_UART 
+
+      2.1.1 
+
+                                                 2.1.1 USB 
+       USB 
+ USB 
+
+2.2
+
+      
+
+
+
+2.3 2  Tpye-C 
+
+       2  Tpye-C 
+  USBUSB_SLAVE USB  STM32 
+
+       USB  USB 
+  USBUSB_UART USB  STM32F103
+
+      USB  ISP  USB_UART
+       Type-C 
+
+                                                                       11
+                    V4 
+
+           STM32F103 
+
+2.4/
+
+       2 
+       1  27  27 
+readme.txt
+       2  KEY0 
+ KEY0  Touch Cheak 
+ 2.8/3.5  KEY0
+"Touch Screen Adjust OK"
+
+2.5Fone error/System Flie Error
+
+       SPI FLASH 
+SYSTEM  SPI FLASH 
+
+       TF  SYSTEM SYSTEM A SD 
+SYSTEM  TF  TF  KEY_UP 
+ KEY_UP "Erase all system files?"
+ KEY_UP KEY1
+
+
+2.6LCD /
+
+       LCD LCD 
+ TFTLCD LCD 
+ LCD
+
+2.7DAP / STLINK 
+
+       DAP / STLINK 
+ DAP (A )\1\ DAP  V1.1.pdf
+ STLINK (A )\1\ STLINK .pdf
+
+2.8flymcu 
+
+      
+1 flymcu  DTRRTS DTR RTS 
+Bootloader 2.8.1 
+
+      12
+                                                               V4 
+
+                                                                                        STM32F103 
+
+                                                    2.8.1 flymcu 
+      " RamIsp"" FLASH "DTR  RTS 
+
+2  USB 
+ 2.8.2 
+
+                                               2.8.2 
+
+2.9flymcu 
+
+       2 
+1 flymcu ""
+
+     
+2  B0B1  GND B0B1  GND 
+
+     GND 
+
+2.10
+
+      
+ TPAD 
+ 2.10.1 
+
+                                                                      13
+                                                               V4 
+
+                                                                                        STM32F103 
+
+                                                        
+
+                                        2.10.1 ""
+
+2.11
+
+       V4  3 
+  DC 
+  USB USB_SLAVE  USB_UART 
+  3.3V  5V 2*3 3.3/5V
+
+       3.3/5V 
+       DC  USB 
+
+
+2.12
+
+      
+
+
+       DAP  5V  5V
+ JATG  MCU
+ JATG  3.3V  5V 
+
+
+                                                                      14
+
