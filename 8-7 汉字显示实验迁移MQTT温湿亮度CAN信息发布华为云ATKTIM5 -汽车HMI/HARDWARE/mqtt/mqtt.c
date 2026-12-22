@@ -254,13 +254,16 @@ static int mqtt_WaitConnAck(uint32_t timeout)
         if (mqtt_recv_buf[1 + rem_len_bytes + 1] == 0x00)
         {
             mqtt_connected = 1;
+            printf("[MQTT] CONNACK rc=0\r\n");
             return 0;
         }
         else
         {
+            printf("[MQTT] CONNACK rejected rc=%d\r\n", mqtt_recv_buf[1 + rem_len_bytes + 1]);
             return -1;
         }
     }
+    printf("[MQTT] CONNACK timeout\r\n");
     return -1;
 }
 
@@ -284,6 +287,7 @@ static int mqtt_WaitSubAck(uint32_t timeout)
         }
         count++;
     }
+    printf("[MQTT] SUBACK timeout\r\n");
     return -1;
 }
 

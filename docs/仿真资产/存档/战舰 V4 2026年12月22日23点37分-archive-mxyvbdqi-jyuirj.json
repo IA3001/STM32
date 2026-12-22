@@ -1,0 +1,5568 @@
+{
+  "schema": "hardware-archive-v1",
+  "layoutModel": "wide-breadboard-led-v3",
+  "id": "archive-mxyvbdqi-jyuirj",
+  "name": "战舰 V4 2026年12月22日23点37分",
+  "createdAt": "2026-12-22T15:37:56.298Z",
+  "updatedAt": "2026-12-22T15:37:56.298Z",
+  "current": "all",
+  "tab": 0,
+  "view": {
+    "x": 1200,
+    "y": 725,
+    "z": 1,
+    "a": 0
+  },
+  "layout": {
+    "board": {
+      "geometry": [
+        -297.24774745767525,
+        54.78396492586225,
+        769.3442563034419,
+        570
+      ],
+      "move": [
+        -334.24774745767525,
+        36.78396492586225
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "sensors": {
+      "geometry": [
+        573.260361769276,
+        -7.649327536544263,
+        341.1157152943754,
+        703.0973637532015
+      ],
+      "move": [
+        -248.17684843985273,
+        5.897626717478431
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "voice": {
+      "geometry": [
+        975.9490320347397,
+        43.36623418125123,
+        188,
+        570
+      ],
+      "move": [
+        -99.05096796526027,
+        25.36623418125123
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "car": {
+      "geometry": [
+        -116.1644077038361,
+        -583.786797596752,
+        380,
+        208
+      ],
+      "move": [
+        -153.1644077038361,
+        -1237.7867975967522
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "display": {
+      "geometry": [
+        -159.01713829292942,
+        761.4128514983493,
+        1463.2756876991598,
+        369.5784721892808
+      ],
+      "move": [
+        -244.46718297280677,
+        107.41285149834926
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "computer": {
+      "geometry": [
+        865.0448318274666,
+        -74.03633003467115,
+        380.1563349111109,
+        575.1006472533059
+      ],
+      "move": [
+        -434.9551681725334,
+        -55.679048917488785
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "power": {
+      "geometry": [
+        1421.0425282041747,
+        -112.99493061181218,
+        609.8594133032921,
+        579.6975858103655
+      ],
+      "move": [
+        -173.9574717958253,
+        -104.55326893535482
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "BB1": {
+      "geometry": [
+        -324.0089214589447,
+        837.6965160201813,
+        1150,
+        1208.134063127686
+      ],
+      "move": [
+        -1224.008921458945,
+        317.6965160201813
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "P1": {
+      "geometry": [
+        537,
+        201.5,
+        24,
+        263
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "P2": {
+      "geometry": [
+        188.5,
+        201.5,
+        24,
+        263
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "P3": {
+      "geometry": [
+        278,
+        22.1,
+        192,
+        12
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "P4": {
+      "geometry": [
+        118.5,
+        297.1,
+        24,
+        24
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "P5": {
+      "geometry": [
+        605,
+        453.1,
+        24,
+        12
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "P6": {
+      "geometry": [
+        71.5,
+        555.7,
+        108,
+        24
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "P7": {
+      "geometry": [
+        611,
+        237.1,
+        24,
+        36.00000000000003
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "P8": {
+      "geometry": [
+        611,
+        285.1,
+        24,
+        36
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "P9": {
+      "geometry": [
+        118.5,
+        238.1,
+        24,
+        36.00000000000003
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "P10": {
+      "geometry": [
+        761,
+        477.1,
+        12,
+        48
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "P11": {
+      "geometry": [
+        749,
+        489.1,
+        12,
+        24
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "BOOT": {
+      "geometry": [
+        537.5,
+        501.1,
+        35.5,
+        24
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "JTAG": {
+      "geometry": [
+        46.5,
+        256.1,
+        24,
+        119.39999999999998
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "TFTLCD": {
+      "geometry": [
+        280.0526885634165,
+        48.09066866022927,
+        203,
+        24
+      ],
+      "move": [
+        7.5526885634164955,
+        6.390668660229267
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U4": {
+      "geometry": [
+        39.5,
+        52.7,
+        24,
+        48
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U5": {
+      "geometry": [
+        768.5626234551514,
+        268.23581820057416,
+        12,
+        71.59999999999997
+      ],
+      "move": [
+        3.0626234551514244,
+        -4.8641817994258645
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U6": {
+      "geometry": [
+        372.5,
+        562.7,
+        48,
+        12
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "VOUT1": {
+      "geometry": [
+        753,
+        241.1,
+        36,
+        24.00000000000003
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "VOUT2": {
+      "geometry": [
+        753,
+        209.1,
+        36,
+        23.400000000000006
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "CAN": {
+      "geometry": [
+        78.5,
+        28,
+        35,
+        12
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "RS485": {
+      "geometry": [
+        714,
+        28,
+        35.5,
+        12
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "COM2": {
+      "geometry": [
+        519.5,
+        50.2,
+        64.5,
+        25
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "COM3": {
+      "geometry": [
+        164.5,
+        50.2,
+        64,
+        25
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U2": {
+      "geometry": [
+        302.3691402175653,
+        253.83613314782656,
+        112,
+        112
+      ],
+      "move": [
+        -11.630859782434698,
+        -2.1638668521734417
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U1": {
+      "geometry": [
+        316.8894139174355,
+        95.54330443274354,
+        64,
+        88
+      ],
+      "move": [
+        -21.11058608256451,
+        -24.45669556725646
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U9": {
+      "geometry": [
+        252.31947912871198,
+        106.15623835816031,
+        39,
+        30
+      ],
+      "move": [
+        10.819479128711976,
+        -24.34376164183969
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U10": {
+      "geometry": [
+        238,
+        168.5,
+        44.5,
+        30
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U11": {
+      "geometry": [
+        109.03683378337178,
+        366.34133556944965,
+        39,
+        29.30000000000001
+      ],
+      "move": [
+        5.536833783371776,
+        5.141335569449666
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U7": {
+      "geometry": [
+        598,
+        206.5,
+        39.5,
+        30
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U14": {
+      "geometry": [
+        104,
+        450.6,
+        53,
+        36.599999999999966
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U3": {
+      "geometry": [
+        468.5,
+        133.5,
+        36.5,
+        54
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U18": {
+      "geometry": [
+        589,
+        132,
+        57,
+        58
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U19": {
+      "geometry": [
+        598,
+        380,
+        47,
+        47
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "TF": {
+      "geometry": [
+        50.92925460903032,
+        120.6983774820703,
+        76,
+        85
+      ],
+      "move": [
+        12.929254609030323,
+        -8.301622517929701
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "K1": {
+      "geometry": [
+        178.73516294071135,
+        117.27366911264488,
+        29,
+        39
+      ],
+      "move": [
+        -15.264837059288652,
+        23.273669112644882
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "USB2": {
+      "geometry": [
+        36,
+        418,
+        42,
+        43
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "USB1": {
+      "geometry": [
+        36,
+        490,
+        42,
+        43
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "J1": {
+      "geometry": [
+        618.1086509308797,
+        35.782946164625855,
+        78,
+        96
+      ],
+      "move": [
+        -8.891349069120338,
+        17.782946164625855
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "DC": {
+      "geometry": [
+        734.0382555802777,
+        61.39168983241153,
+        48.54433825680587,
+        67.80687383767543
+      ],
+      "move": [
+        23.58259383708355,
+        -1.4250031677120631
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "K2": {
+      "geometry": [
+        749,
+        138.3371476168731,
+        39,
+        39
+      ],
+      "move": [
+        0,
+        13.337147616873096
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "BAT": {
+      "geometry": [
+        325.80588866315213,
+        417.62636362398985,
+        75,
+        75
+      ],
+      "move": [
+        -4.194111336847868,
+        8.626363623989846
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "BEEP": {
+      "geometry": [
+        257,
+        541,
+        45,
+        45
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "U8": {
+      "geometry": [
+        320.7295317338788,
+        541.934756809989,
+        26,
+        26
+      ],
+      "move": [
+        -0.2704682661212132,
+        -14.06524319001096
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LS1": {
+      "geometry": [
+        191,
+        560,
+        25,
+        25
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "DS0": {
+      "geometry": [
+        438.9427104171335,
+        567.5656407370647,
+        18,
+        13
+      ],
+      "move": [
+        -4.057289582866474,
+        -2.434359262935345
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "DS1": {
+      "geometry": [
+        471.2211322903991,
+        569.4590393231168,
+        18,
+        13
+      ],
+      "move": [
+        6.221132290399112,
+        -0.5409606768831736
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "TPAD": {
+      "geometry": [
+        704.7868454613861,
+        538.7375457026252,
+        43,
+        43
+      ],
+      "move": [
+        3.786845461386065,
+        9.737545702625198
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "RV1": {
+      "geometry": [
+        753,
+        439.8958327465243,
+        34,
+        30
+      ],
+      "move": [
+        0,
+        2.89583274652432
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "MIC": {
+      "geometry": [
+        691,
+        435,
+        22,
+        26
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PHONE": {
+      "geometry": [
+        720.2309008990327,
+        343.9559910837192,
+        65,
+        49
+      ],
+      "move": [
+        -5.76909910096731,
+        3.955991083719198
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LINE": {
+      "geometry": [
+        723.4744831923059,
+        395.0512214867251,
+        65,
+        42
+      ],
+      "move": [
+        -2.525516807694089,
+        5.051221486725126
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "RESET": {
+      "geometry": [
+        517.9426862724927,
+        550.7295075892381,
+        33,
+        32
+      ],
+      "move": [
+        -4.057313727507335,
+        -0.27049241076190356
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "KEY2": {
+      "geometry": [
+        572.1885710569957,
+        547.6722180063715,
+        31,
+        31
+      ],
+      "move": [
+        -0.81142894300433,
+        -4.327781993628491
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "KEY1": {
+      "geometry": [
+        616.1188032796426,
+        547.7838731086637,
+        31,
+        31
+      ],
+      "move": [
+        -0.8811967203573658,
+        -4.21612689133633
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "KEY0": {
+      "geometry": [
+        661.7715724235871,
+        548.2633742855928,
+        31,
+        31
+      ],
+      "move": [
+        2.771572423587145,
+        -3.7366257144071824
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "UP": {
+      "geometry": [
+        614.5016327901557,
+        509.9450153937745,
+        31,
+        31
+      ],
+      "move": [
+        -2.498367209844332,
+        -7.054984606225503
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "TB": {
+      "geometry": [
+        1094.4857623305875,
+        1474.2038554717212,
+        250,
+        170
+      ],
+      "move": [
+        54.48576233058748,
+        794.2038554717212
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "APDS": {
+      "geometry": [
+        502.16384030969584,
+        664.8607975944172,
+        220,
+        150
+      ],
+      "move": [
+        -847.8361596903042,
+        -15.13920240558275
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "DHT": {
+      "geometry": [
+        1261.9585640389657,
+        216.7853920889437,
+        63,
+        57.82230928512013
+      ],
+      "move": [
+        -465.04143596103427,
+        -555.3922986259362
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "MOTOR": {
+      "geometry": [
+        70,
+        690,
+        172,
+        32
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LEFT": {
+      "geometry": [
+        51,
+        744,
+        28,
+        102
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "RIGHT": {
+      "geometry": [
+        369,
+        744,
+        28,
+        102
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "USB3": {
+      "geometry": [
+        206.04819855158513,
+        824.4127054626455,
+        58,
+        36
+      ],
+      "move": [
+        7.048198551585131,
+        -0.5872945373545235
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "DRIVE": {
+      "geometry": [
+        185,
+        752.1895037771385,
+        86,
+        46
+      ],
+      "move": [
+        0,
+        1.1895037771384978
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "ASR": {
+      "geometry": [
+        1099.1279334864735,
+        574.2564947081855,
+        160,
+        228
+      ],
+      "move": [
+        10.127933486473466,
+        514.2564947081855
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "ASRP": {
+      "geometry": [
+        1174.556672660953,
+        217.28523516110195,
+        48,
+        48
+      ],
+      "move": [
+        79.55667266095293,
+        -78.71476483889805
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "CANBOX": {
+      "geometry": [
+        982.6500095882905,
+        -399.87652510563356,
+        144,
+        140
+      ],
+      "move": [
+        -114.34999041170954,
+        -754.8765251056335
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LCD": {
+      "geometry": [
+        -639.9978561268128,
+        167.325448175244,
+        269.30700518933213,
+        160.39985868822703
+      ],
+      "move": [
+        -1119.9978561268128,
+        -492.674551824756
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "FAN": {
+      "geometry": [
+        -275.29809153958405,
+        1360.8354607625063,
+        157.68348004478048,
+        165.30016710792086
+      ],
+      "move": [
+        -1110.298091539584,
+        700.8354607625062
+      ],
+      "rotation": 0,
+      "mirrorX": true,
+      "mirrorY": false
+    },
+    "SPK": {
+      "geometry": [
+        1547.388229986095,
+        457.31055083056685,
+        165,
+        134
+      ],
+      "move": [
+        461.388229986095,
+        -233.68944916943315
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PC1": {
+      "geometry": [
+        1330.1475589876661,
+        15.910939008406103,
+        333.73160229292716,
+        308.82539340718625
+      ],
+      "move": [
+        22.147558987666116,
+        19.64095367265523
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PCUSB1": {
+      "geometry": [
+        1383.856969232222,
+        136.55130318816742,
+        48,
+        28
+      ],
+      "move": [
+        53.8569692322219,
+        4.551303188167424
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PCUSB2": {
+      "geometry": [
+        1473.7182107787935,
+        136.17203638637437,
+        48,
+        28
+      ],
+      "move": [
+        63.71821077879349,
+        4.172036386374373
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PCUSB3": {
+      "geometry": [
+        1560.4933731733101,
+        141.9801320357432,
+        48,
+        28
+      ],
+      "move": [
+        70.49337317331015,
+        9.980132035743196
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PCUSB4": {
+      "geometry": [
+        1375.8922479001417,
+        185.34504774857297,
+        48,
+        28
+      ],
+      "move": [
+        45.89224790014168,
+        -2.6549522514270336
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PCC1": {
+      "geometry": [
+        1373.8912720884457,
+        248.52835486678703,
+        52,
+        30
+      ],
+      "move": [
+        -36.1087279115543,
+        60.528354866787026
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PCC2": {
+      "geometry": [
+        1469.4628827023982,
+        245.5171360462226,
+        52,
+        30
+      ],
+      "move": [
+        -20.537117297601753,
+        57.51713604622259
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PCC3": {
+      "geometry": [
+        1564.9955379514224,
+        241.70303115937037,
+        52,
+        30
+      ],
+      "move": [
+        234.99553795142242,
+        -2.2969688406296314
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PCRES1": {
+      "geometry": [
+        1470.0601522441189,
+        182.19925312567105,
+        48,
+        28
+      ],
+      "move": [
+        60.060152244118854,
+        -61.80074687432895
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PCRES2": {
+      "geometry": [
+        1560.918183976358,
+        183.29993539953296,
+        48,
+        28
+      ],
+      "move": [
+        70.91818397635802,
+        -60.700064600467044
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "CABLEAC": {
+      "geometry": [
+        1472.0549174816704,
+        465.95674095691567,
+        186,
+        38
+      ],
+      "move": [
+        134.05491748167037,
+        145.95674095691567
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "CABLECHG": {
+      "geometry": [
+        1552.3440174938407,
+        354.60560357900823,
+        110,
+        32
+      ],
+      "move": [
+        56.34401749384074,
+        54.60560357900823
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "PC_HUB": {
+      "geometry": [
+        1323.6502912290575,
+        387.8477990066008,
+        186,
+        38
+      ],
+      "move": [
+        -14.34970877094247,
+        -56.15220099339922
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "WALL": {
+      "geometry": [
+        1632.679551756181,
+        106.4460615283165,
+        175.18243064638136,
+        230
+      ],
+      "move": [
+        28.6795517561809,
+        74.4460615283165
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "AC1": {
+      "geometry": [
+        1628.5212437919245,
+        53.79933058166435,
+        48,
+        58
+      ],
+      "move": [
+        10.521243791924462,
+        -38.20066941833565
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "AC2": {
+      "geometry": [
+        1712.903351404304,
+        56.469821236134436,
+        48,
+        58
+      ],
+      "move": [
+        40.903351404303976,
+        -35.530178763865564
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "AC3": {
+      "geometry": [
+        1627.159818108046,
+        139.83659355665486,
+        48,
+        58
+      ],
+      "move": [
+        9.15981810804601,
+        -26.16340644334514
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "AC4": {
+      "geometry": [
+        1696.694355481634,
+        146.94123076061854,
+        48,
+        58
+      ],
+      "move": [
+        24.69435548163392,
+        -19.058769239381462
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "STRIP": {
+      "geometry": [
+        1895.6610856412592,
+        50.643860165889095,
+        275.2288586684033,
+        365
+      ],
+      "move": [
+        400.3345774183713,
+        18.643860165889095
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "STRIP1": {
+      "geometry": [
+        1519.1213038589717,
+        83.62315705200632,
+        48,
+        58
+      ],
+      "move": [
+        -238.87869614102829,
+        -4.37684294799368
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "STRIP2": {
+      "geometry": [
+        1699.4513615885262,
+        81.71432949452395,
+        48,
+        58
+      ],
+      "move": [
+        -116.54863841147403,
+        -6.285670505476048
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "STRIP3": {
+      "geometry": [
+        1520.8907813968247,
+        175.38259048309425,
+        48,
+        58
+      ],
+      "move": [
+        -237.10921860317535,
+        15.382590483094248
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "STRIP4": {
+      "geometry": [
+        1706.8740055199246,
+        168.82396155600884,
+        48,
+        58
+      ],
+      "move": [
+        -109.12599448007563,
+        8.82396155600884
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "STRIP5": {
+      "geometry": [
+        1533.8216826269843,
+        281.19069179434484,
+        48,
+        58
+      ],
+      "move": [
+        -224.17831737301572,
+        49.19069179434484
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "STRIP6": {
+      "geometry": [
+        1703.274259740042,
+        274.56168279262687,
+        48,
+        58
+      ],
+      "move": [
+        -112.725740259958,
+        42.56168279262687
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "ADAPTER": {
+      "geometry": [
+        1652.1126367673821,
+        31.1130294799336,
+        110,
+        40
+      ],
+      "move": [
+        44.11263676738213,
+        -326.88697052006637
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "DCJACK": {
+      "geometry": [
+        1643.1490212312403,
+        -98.87557801586033,
+        110,
+        32
+      ],
+      "move": [
+        35.14902123124034,
+        -503.87557801586024
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "USBCHARGER": {
+      "geometry": [
+        1640.2605644766095,
+        382.0990546703514,
+        126,
+        54
+      ],
+      "move": [
+        30.26056447660949,
+        82.09905467035139
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "BATTERY": {
+      "geometry": [
+        1691.8314473349237,
+        485.0677289748698,
+        116,
+        38
+      ],
+      "move": [
+        83.83144733492372,
+        41.067728974869794
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "BUCK": {
+      "geometry": [
+        1978.396915208073,
+        484.4957936764731,
+        126,
+        38
+      ],
+      "move": [
+        236.3969152080731,
+        4.495793676473113
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "ESP8266": {
+      "geometry": [
+        673.9165332643083,
+        266.06500290642066,
+        67.83172751384467,
+        62.92746501294084
+      ],
+      "move": [
+        -52.72152448453687,
+        -0.9349970935793408
+      ],
+      "rotation": 0,
+      "mirrorX": true,
+      "mirrorY": false
+    },
+    "STLINK": {
+      "geometry": [
+        -140.6242025886296,
+        318.27704370309925,
+        110,
+        34
+      ],
+      "move": [
+        -188.6242025886296,
+        -281.72295629690075
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "H1": {
+      "geometry": [
+        293,
+        690,
+        95,
+        32
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED1": {
+      "geometry": [
+        1875,
+        575,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED2": {
+      "geometry": [
+        1875,
+        650,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED3": {
+      "geometry": [
+        1875,
+        725,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED4": {
+      "geometry": [
+        1875,
+        800,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED5": {
+      "geometry": [
+        1875,
+        875,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED6": {
+      "geometry": [
+        1875,
+        950,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED7": {
+      "geometry": [
+        1875,
+        1025,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED8": {
+      "geometry": [
+        1875,
+        1100,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED9": {
+      "geometry": [
+        1875,
+        1175,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED10": {
+      "geometry": [
+        1875,
+        1250,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED11": {
+      "geometry": [
+        1875,
+        1325,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED12": {
+      "geometry": [
+        1875,
+        1400,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED13": {
+      "geometry": [
+        1875,
+        1475,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED14": {
+      "geometry": [
+        1875,
+        1550,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "LED15": {
+      "geometry": [
+        1875,
+        1625,
+        90,
+        60
+      ],
+      "move": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    }
+  },
+  "routes": [
+    [
+      "P9.1",
+      "P9.3"
+    ],
+    [
+      "P9.2",
+      "P9.4"
+    ],
+    [
+      "P4.3",
+      "P4.4"
+    ],
+    [
+      "P4.1",
+      "P4.2"
+    ],
+    [
+      "P5.2",
+      "P5.1"
+    ],
+    [
+      "BOOT.4",
+      "BOOT.6"
+    ],
+    [
+      "BOOT.3",
+      "BOOT.5"
+    ],
+    [
+      "P10.2",
+      "P10.1"
+    ],
+    [
+      "P8.3",
+      "P8.5"
+    ],
+    [
+      "P8.4",
+      "P8.6"
+    ],
+    [
+      "CANBOX.6",
+      "PCUSB2.1"
+    ],
+    [
+      "U6.2",
+      "DHT.2"
+    ],
+    [
+      "P1.26",
+      "TB.9"
+    ],
+    [
+      "P1.27",
+      "TB.11"
+    ],
+    [
+      "P1.30",
+      "TB.10"
+    ],
+    [
+      "TB.4",
+      "FAN.1"
+    ],
+    [
+      "TB.5",
+      "FAN.2"
+    ],
+    [
+      "TB.2",
+      "BB1.L_PLUS.08"
+    ],
+    [
+      "TB.3",
+      "BB1.L_MINUS.08"
+    ],
+    [
+      "TB.12",
+      "BB1.L_PLUS.09"
+    ],
+    [
+      "TB.1",
+      "BB1.R_PLUS.08"
+    ],
+    [
+      "P2.4",
+      "MOTOR.1"
+    ],
+    [
+      "P1.19",
+      "MOTOR.2"
+    ],
+    [
+      "P1.22",
+      "MOTOR.3"
+    ],
+    [
+      "P2.3",
+      "MOTOR.4"
+    ],
+    [
+      "P1.24",
+      "MOTOR.5"
+    ],
+    [
+      "P1.29",
+      "MOTOR.6"
+    ],
+    [
+      "ASR.7",
+      "P7.4"
+    ],
+    [
+      "ASR.18",
+      "P7.3"
+    ],
+    [
+      "ASR.10",
+      "SPK.1"
+    ],
+    [
+      "ASR.11",
+      "SPK.2"
+    ],
+    [
+      "VOUT1.2",
+      "BB1.L_PLUS.01"
+    ],
+    [
+      "VOUT2.4",
+      "BB1.R_PLUS.01"
+    ],
+    [
+      "LED1.1",
+      "BB1.L_PLUS.06"
+    ],
+    [
+      "LED1.2",
+      "P1.21"
+    ],
+    [
+      "LED2.1",
+      "BB1.L_PLUS.06"
+    ],
+    [
+      "LED2.2",
+      "P1.35"
+    ],
+    [
+      "LED3.1",
+      "BB1.L_PLUS.06"
+    ],
+    [
+      "LED3.2",
+      "P1.40"
+    ],
+    [
+      "LED4.1",
+      "BB1.L_PLUS.06"
+    ],
+    [
+      "LED4.2",
+      "P1.37"
+    ],
+    [
+      "LED5.1",
+      "BB1.L_PLUS.06"
+    ],
+    [
+      "LED5.2",
+      "P1.38"
+    ],
+    [
+      "LED6.1",
+      "BB1.L_PLUS.15"
+    ],
+    [
+      "LED6.2",
+      "P1.10"
+    ],
+    [
+      "LED7.1",
+      "BB1.L_PLUS.15"
+    ],
+    [
+      "LED7.2",
+      "P1.9"
+    ],
+    [
+      "LED8.1",
+      "BB1.L_PLUS.15"
+    ],
+    [
+      "LED8.2",
+      "P1.12"
+    ],
+    [
+      "LED9.1",
+      "BB1.L_PLUS.15"
+    ],
+    [
+      "LED9.2",
+      "P1.11"
+    ],
+    [
+      "LED10.1",
+      "BB1.L_PLUS.15"
+    ],
+    [
+      "LED10.2",
+      "P1.14"
+    ],
+    [
+      "VOUT1.1",
+      "BB1.L_MINUS.01"
+    ],
+    [
+      "VOUT2.3",
+      "BB1.R_MINUS.01"
+    ],
+    [
+      "PCUSB3.1",
+      "PC_HUB.1"
+    ],
+    [
+      "USB1.1",
+      "PC_HUB.2"
+    ],
+    [
+      "USB3.1",
+      "PC_HUB.3"
+    ],
+    [
+      "ASR.19",
+      "PC_HUB.4"
+    ],
+    [
+      "APDS.1",
+      "BB1.L_PLUS.12"
+    ],
+    [
+      "APDS.2",
+      "BB1.L_MINUS.12"
+    ],
+    [
+      "APDS.3",
+      "BB1.L_PLUS.13"
+    ],
+    [
+      "LED11.1",
+      "BB1.L_PLUS.15"
+    ],
+    [
+      "LED11.2",
+      "P1.28"
+    ],
+    [
+      "LED12.1",
+      "BB1.L_PLUS.15"
+    ],
+    [
+      "LED12.2",
+      "P1.32"
+    ],
+    [
+      "LED13.1",
+      "BB1.L_PLUS.15"
+    ],
+    [
+      "LED13.2",
+      "P1.34"
+    ],
+    [
+      "LED14.1",
+      "BB1.L_PLUS.15"
+    ],
+    [
+      "LED14.2",
+      "P1.33"
+    ],
+    [
+      "LED15.1",
+      "BB1.L_PLUS.15"
+    ],
+    [
+      "LED15.2",
+      "P1.36"
+    ],
+    [
+      "DHT.1",
+      "U6.1"
+    ],
+    [
+      "DHT.4",
+      "U6.4"
+    ],
+    [
+      "ASR.1",
+      "BB1.R_PLUS.02"
+    ],
+    [
+      "ASR.2",
+      "BB1.R_MINUS.02"
+    ]
+  ],
+  "bends": {
+    "ASR.19::PC_HUB.4": [
+      [
+        950.4325759408891,
+        726.3944296247817
+      ]
+    ]
+  },
+  "meta": {
+    "P9.1::P9.3": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：P9.1  CAN_RX ↔ P9.3  PA11 · RX",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-001",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/CAN总线通信/接线.json",
+            "locator": "connections[]",
+            "quote": "P9.1 -> P9.3 | CAN_RX ↔ PA11:RX"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA11/PA12",
+            "quote": "PA11 | USB_D- | CAN_RX; PA12 | USB_D+ | CAN_TX"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.P9.note",
+            "quote": "CAN 用 1–3 与 2–4，USB 用 3–5 与 4–6。"
+          }
+        ],
+        "independentValidation": "P9 跳线把 MCU 的 CAN_RX/CAN_TX 选择到 PA11/PA12，方向与板端复用定义一致。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "P9.2::P9.4": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：P9.2  CAN_TX ↔ P9.4  PA12 · TX",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-002",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/CAN总线通信/接线.json",
+            "locator": "connections[]",
+            "quote": "P9.2 -> P9.4 | CAN_TX ↔ PA12:TX"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA11/PA12",
+            "quote": "PA11 | USB_D- | CAN_RX; PA12 | USB_D+ | CAN_TX"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.P9.note",
+            "quote": "CAN 用 1–3 与 2–4，USB 用 3–5 与 4–6。"
+          }
+        ],
+        "independentValidation": "P9 跳线把 MCU 的 CAN_RX/CAN_TX 选择到 PA11/PA12，方向与板端复用定义一致。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "P4.3::P4.4": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：P4.3  PA9 · TX ↔ P4.4  RXD",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-003",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.P4/P5/BOOT/P10.note",
+            "quote": "TXD、RXD 以 CH340 为参照；默认接 VDDA；正常从 Flash 启动"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA9/PA10/PA1",
+            "quote": "PA9 USART1_TX; PA10 USART1_RX; PA1 STM_ADC/TPAD"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "P4.1::P4.2": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：P4.1  PA10 · RX ↔ P4.2  TXD",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-004",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.P4/P5/BOOT/P10.note",
+            "quote": "TXD、RXD 以 CH340 为参照；默认接 VDDA；正常从 Flash 启动"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA9/PA10/PA1",
+            "quote": "PA9 USART1_TX; PA10 USART1_RX; PA1 STM_ADC/TPAD"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "P5.1::P5.2": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：P5.2  VDDA ↔ P5.1  VREF+",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-005",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.P4/P5/BOOT/P10.note",
+            "quote": "TXD、RXD 以 CH340 为参照；默认接 VDDA；正常从 Flash 启动"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA9/PA10/PA1",
+            "quote": "PA9 USART1_TX; PA10 USART1_RX; PA1 STM_ADC/TPAD"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BOOT.4::BOOT.6": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：BOOT.4  PB2 · BOOT1 ↔ BOOT.6  GND",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-006",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.P4/P5/BOOT/P10.note",
+            "quote": "TXD、RXD 以 CH340 为参照；默认接 VDDA；正常从 Flash 启动"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA9/PA10/PA1",
+            "quote": "PA9 USART1_TX; PA10 USART1_RX; PA1 STM_ADC/TPAD"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BOOT.3::BOOT.5": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：BOOT.3  BOOT0 ↔ BOOT.5  GND",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-007",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.P4/P5/BOOT/P10.note",
+            "quote": "TXD、RXD 以 CH340 为参照；默认接 VDDA；正常从 Flash 启动"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA9/PA10/PA1",
+            "quote": "PA9 USART1_TX; PA10 USART1_RX; PA1 STM_ADC/TPAD"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "P10.1::P10.2": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：P10.2  PA1 · ADC ↔ P10.1  TPAD",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-008",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.P4/P5/BOOT/P10.note",
+            "quote": "TXD、RXD 以 CH340 为参照；默认接 VDDA；正常从 Flash 启动"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA9/PA10/PA1",
+            "quote": "PA9 USART1_TX; PA10 USART1_RX; PA1 STM_ADC/TPAD"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "P8.3::P8.5": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：P8.3  PB11 · RX ↔ P8.5  GBC_TX",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-009",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ATK-ESP8266无线网络/接线.json",
+            "locator": "connections[]",
+            "quote": "P8.3 -> P8.5 | PB11:RX ↔ GBC_TX"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PB10/PB11",
+            "quote": "PB10 | USART3_TX; PB11 | USART3_RX"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.P8.note",
+            "quote": "中间两针是 MCU 端。通过跳线选择 COM3 或 U5。"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/uart3/usart3.c",
+            "locator": "lines 51 and 56",
+            "quote": "GPIO_Pin_10; //PB10 TX / GPIO_Pin_11; //PB11 RX"
+          }
+        ],
+        "independentValidation": "PB11 是 USART3_RX、PB10 是 USART3_TX，P8 的 U5 侧桥接方向与串口收发方向相反相接。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "P8.4::P8.6": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：P8.4  PB10 · TX ↔ P8.6  GBC_RX",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-010",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ATK-ESP8266无线网络/接线.json",
+            "locator": "connections[]",
+            "quote": "P8.4 -> P8.6 | PB10:TX ↔ GBC_RX"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PB10/PB11",
+            "quote": "PB10 | USART3_TX; PB11 | USART3_RX"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.P8.note",
+            "quote": "中间两针是 MCU 端。通过跳线选择 COM3 或 U5。"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/uart3/usart3.c",
+            "locator": "lines 51 and 56",
+            "quote": "GPIO_Pin_10; //PB10 TX / GPIO_Pin_11; //PB11 RX"
+          }
+        ],
+        "independentValidation": "PB11 是 USART3_RX、PB10 是 USART3_TX，P8 的 U5 侧桥接方向与串口收发方向相反相接。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "CANBOX.6::PCUSB2.1": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：CANBOX.6  USB ↔ PCUSB2.1  USB",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-011",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/CAN总线通信/接线.json",
+            "locator": "connections[]: CANBOX.USB → PCUSB2.USB",
+            "quote": "分析仪自带 USB-A 插头接入电脑 USB-A 端口 2，避免占用 ST-LINK 端口。"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/CAN分析仪/README.txt",
+            "locator": "前 4 行",
+            "quote": "另一端的 USB-A 口开放；估计通过 USB-A 延长转接头连接电脑。"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "reflowPart('CANBOX', ...); data.parts.CANBOX.labels.push('USB')",
+            "quote": "运行时 CANBOX labels = ['CANH', 'CANL', 'LIN', 'GND', '12V', 'USB']，USB 为第 6 个接入点，可对应 CANBOX.6。"
+          }
+        ],
+        "independentValidation": "CAN 分析仪的 USB 端接电脑 USB-A 端，且画布运行时已将 CANBOX 的 USB 端点补为第 6 点，端点和方向均闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "DHT.2::U6.2": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：U6.2  PG11 · DQ ↔ DHT.2  DIO",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-013",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/DHT11温湿度/接线.json",
+            "locator": "connections[]",
+            "quote": "U6.2 -> DHT.2 | PG11 / DQ"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/dht11/dht11.h",
+            "locator": "line 5-6",
+            "quote": "#define DHT GPIO_Pin_11 / #define DHT_PROT GPIOG"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PG11",
+            "quote": "PG11 | 1WIRE_DQ | 单总线接口(U6)数据线，接DHT11/DS18B20"
+          }
+        ],
+        "independentValidation": "U6.2 作为 PG11 单总线 DQ，DHT.2 是传感器数据脚，主机和传感器共享同一根单总线。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "P1.26::TB.9": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：P1.26  PA0 ↔ TB.9  PWMA",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-015",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "P1.26 -> TB.9 | PA0 / TIM2_CH1 PWM → PWMA"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "TB6612 A 通道：PWMA/AIN1/AIN2/AO1/AO2；风扇只有正负极"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet4 TB6612接线方案",
+            "quote": "PWMA | PB6 | TIM4_CH1; AIN1 | PC0; AIN2 | PC1"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/风扇模块/README.txt",
+            "locator": "全文",
+            "quote": "只有正负极"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/CarRun/carrun.h",
+            "locator": "lines 11-16",
+            "quote": "PWMA -> PB6; AIN1 -> PC0; AIN2 -> PC1; BIN1 -> PC3; BIN2 -> PC4"
+          }
+        ],
+        "independentValidation": "TB6612 A 通道需要 PWMA、AIN1、AIN2 和 AO1/AO2，风扇物料只有正负两线，拓扑闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "P1.27::TB.11": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：P1.27  PA6 ↔ TB.11  AIN1",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-016",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "P1.27 -> TB.11 | PA6 → AIN1"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "TB6612 A 通道：PWMA/AIN1/AIN2/AO1/AO2；风扇只有正负极"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet4 TB6612接线方案",
+            "quote": "PWMA | PB6 | TIM4_CH1; AIN1 | PC0; AIN2 | PC1"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/风扇模块/README.txt",
+            "locator": "全文",
+            "quote": "只有正负极"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/CarRun/carrun.h",
+            "locator": "lines 11-16",
+            "quote": "PWMA -> PB6; AIN1 -> PC0; AIN2 -> PC1; BIN1 -> PC3; BIN2 -> PC4"
+          }
+        ],
+        "independentValidation": "TB6612 A 通道需要 PWMA、AIN1、AIN2 和 AO1/AO2，风扇物料只有正负两线，拓扑闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "P1.30::TB.10": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：P1.30  PA7 ↔ TB.10  AIN2",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-017",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "P1.30 -> TB.10 | PA7 → AIN2"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "TB6612 A 通道：PWMA/AIN1/AIN2/AO1/AO2；风扇只有正负极"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet4 TB6612接线方案",
+            "quote": "PWMA | PB6 | TIM4_CH1; AIN1 | PC0; AIN2 | PC1"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/风扇模块/README.txt",
+            "locator": "全文",
+            "quote": "只有正负极"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/CarRun/carrun.h",
+            "locator": "lines 11-16",
+            "quote": "PWMA -> PB6; AIN1 -> PC0; AIN2 -> PC1; BIN1 -> PC3; BIN2 -> PC4"
+          }
+        ],
+        "independentValidation": "TB6612 A 通道需要 PWMA、AIN1、AIN2 和 AO1/AO2，风扇物料只有正负两线，拓扑闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "FAN.1::TB.4": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：TB.4  AO1 ↔ FAN.1  红线",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-018",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "TB.4 -> FAN.1 | AO1 → 风扇红线"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "TB6612 A 通道：PWMA/AIN1/AIN2/AO1/AO2；风扇只有正负极"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet4 TB6612接线方案",
+            "quote": "PWMA | PB6 | TIM4_CH1; AIN1 | PC0; AIN2 | PC1"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/风扇模块/README.txt",
+            "locator": "全文",
+            "quote": "只有正负极"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "AO1 → 风扇红线 / AO2 → 风扇黑线"
+          }
+        ],
+        "independentValidation": "TB6612 A 通道需要 PWMA、AIN1、AIN2 和 AO1/AO2，风扇物料只有正负两线，拓扑闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "FAN.2::TB.5": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：TB.5  AO2 ↔ FAN.2  黑线",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-019",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "TB.5 -> FAN.2 | AO2 → 风扇黑线"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "TB6612 A 通道：PWMA/AIN1/AIN2/AO1/AO2；风扇只有正负极"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet4 TB6612接线方案",
+            "quote": "PWMA | PB6 | TIM4_CH1; AIN1 | PC0; AIN2 | PC1"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/风扇模块/README.txt",
+            "locator": "全文",
+            "quote": "只有正负极"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "AO1 → 风扇红线 / AO2 → 风扇黑线"
+          }
+        ],
+        "independentValidation": "TB6612 A 通道需要 PWMA、AIN1、AIN2 和 AO1/AO2，风扇物料只有正负两线，拓扑闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.08::TB.2": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：TB.2  VCC ↔ BB1.L_PLUS.08 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-020",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "TB.2 -> BB1.L_PLUS.08 | 3V3 → VCC"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "powerConnections / examples[]",
+            "quote": "BB1 左侧 3.3V/GND，右侧 5V/GND，器件统一从面包板电源轨取电"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "VOUT1/VOUT2 note",
+            "quote": "三组电源和地；不可直接给电机或风扇供电"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_MINUS.08::TB.3": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：TB.3  GND ↔ BB1.L_MINUS.08 · GND",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-021",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "TB.3 -> BB1.L_MINUS.08 | GND → GND"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "powerConnections / examples[]",
+            "quote": "BB1 左侧 3.3V/GND，右侧 5V/GND，器件统一从面包板电源轨取电"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "VOUT1/VOUT2 note",
+            "quote": "三组电源和地；不可直接给电机或风扇供电"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.09::TB.12": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：TB.12  STBY ↔ BB1.L_PLUS.09 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-022",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "TB.12 -> BB1.L_PLUS.09 | 3V3 → STBY"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "powerConnections / examples[]",
+            "quote": "BB1 左侧 3.3V/GND，右侧 5V/GND，器件统一从面包板电源轨取电"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "VOUT1/VOUT2 note",
+            "quote": "三组电源和地；不可直接给电机或风扇供电"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.R_PLUS.08::TB.1": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：TB.1  VM ↔ BB1.R_PLUS.08 · 5V",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-023",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "connections[]",
+            "quote": "TB.1 -> BB1.R_PLUS.08 | 5V → VM"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/风扇调速/接线.json",
+            "locator": "powerConnections / examples[]",
+            "quote": "BB1 左侧 3.3V/GND，右侧 5V/GND，器件统一从面包板电源轨取电"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "VOUT1/VOUT2 note",
+            "quote": "三组电源和地；不可直接给电机或风扇供电"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "MOTOR.1::P2.4": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：P2.4  PB6 ↔ MOTOR.1  PWMA",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-024",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "P2.4 -> MOTOR.1 | PB6 / TIM4_CH1 → PWMA"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "PB6 / TIM4_CH1 → PWMA; PC0 → AIN1; PC1 → AIN2; PB7 / TIM4_CH2 → PWMB; PC3 → BIN1; PC4 → BIN2"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/CarRun/carrun.h",
+            "locator": "lines 11-16",
+            "quote": "PWMA -> PB6; PWMB -> PB7; AIN1 -> PC0; AIN2 -> PC1; BIN1 -> PC3; BIN2 -> PC4"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/双轮小车/README.txt",
+            "locator": "板载接口与标识",
+            "quote": "顶部排针（左侧）：PWMA、AIN1、AIN2、PWMB、BIN1、BIN2"
+          }
+        ],
+        "independentValidation": "MOTOR.1-.6 的顺序与小车板丝印 PWMA/AIN1/AIN2/PWMB/BIN1/BIN2 一一对应，控制信号在主板和驱动器之间闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "MOTOR.2::P1.19": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：P1.19  PC0 ↔ MOTOR.2  AIN1",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-025",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "P1.19 -> MOTOR.2 | PC0 → AIN1"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "PB6 / TIM4_CH1 → PWMA; PC0 → AIN1; PC1 → AIN2; PB7 / TIM4_CH2 → PWMB; PC3 → BIN1; PC4 → BIN2"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/CarRun/carrun.h",
+            "locator": "lines 11-16",
+            "quote": "PWMA -> PB6; PWMB -> PB7; AIN1 -> PC0; AIN2 -> PC1; BIN1 -> PC3; BIN2 -> PC4"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/双轮小车/README.txt",
+            "locator": "板载接口与标识",
+            "quote": "顶部排针（左侧）：PWMA、AIN1、AIN2、PWMB、BIN1、BIN2"
+          }
+        ],
+        "independentValidation": "MOTOR.1-.6 的顺序与小车板丝印 PWMA/AIN1/AIN2/PWMB/BIN1/BIN2 一一对应，控制信号在主板和驱动器之间闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "MOTOR.3::P1.22": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：P1.22  PC1 ↔ MOTOR.3  AIN2",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-026",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "P1.22 -> MOTOR.3 | PC1 → AIN2"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "PB6 / TIM4_CH1 → PWMA; PC0 → AIN1; PC1 → AIN2; PB7 / TIM4_CH2 → PWMB; PC3 → BIN1; PC4 → BIN2"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/CarRun/carrun.h",
+            "locator": "lines 11-16",
+            "quote": "PWMA -> PB6; PWMB -> PB7; AIN1 -> PC0; AIN2 -> PC1; BIN1 -> PC3; BIN2 -> PC4"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/双轮小车/README.txt",
+            "locator": "板载接口与标识",
+            "quote": "顶部排针（左侧）：PWMA、AIN1、AIN2、PWMB、BIN1、BIN2"
+          }
+        ],
+        "independentValidation": "MOTOR.1-.6 的顺序与小车板丝印 PWMA/AIN1/AIN2/PWMB/BIN1/BIN2 一一对应，控制信号在主板和驱动器之间闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "MOTOR.4::P2.3": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：P2.3  PB7 ↔ MOTOR.4  PWMB",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-027",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "P2.3 -> MOTOR.4 | PB7 / TIM4_CH2 → PWMB"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "PB6 / TIM4_CH1 → PWMA; PC0 → AIN1; PC1 → AIN2; PB7 / TIM4_CH2 → PWMB; PC3 → BIN1; PC4 → BIN2"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/CarRun/carrun.h",
+            "locator": "lines 11-16",
+            "quote": "PWMA -> PB6; PWMB -> PB7; AIN1 -> PC0; AIN2 -> PC1; BIN1 -> PC3; BIN2 -> PC4"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/双轮小车/README.txt",
+            "locator": "板载接口与标识",
+            "quote": "顶部排针（左侧）：PWMA、AIN1、AIN2、PWMB、BIN1、BIN2"
+          }
+        ],
+        "independentValidation": "MOTOR.1-.6 的顺序与小车板丝印 PWMA/AIN1/AIN2/PWMB/BIN1/BIN2 一一对应，控制信号在主板和驱动器之间闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "MOTOR.5::P1.24": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：P1.24  PC3 ↔ MOTOR.5  BIN1",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-028",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "P1.24 -> MOTOR.5 | PC3 → BIN1"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "PB6 / TIM4_CH1 → PWMA; PC0 → AIN1; PC1 → AIN2; PB7 / TIM4_CH2 → PWMB; PC3 → BIN1; PC4 → BIN2"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/CarRun/carrun.h",
+            "locator": "lines 11-16",
+            "quote": "PWMA -> PB6; PWMB -> PB7; AIN1 -> PC0; AIN2 -> PC1; BIN1 -> PC3; BIN2 -> PC4"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/双轮小车/README.txt",
+            "locator": "板载接口与标识",
+            "quote": "顶部排针（左侧）：PWMA、AIN1、AIN2、PWMB、BIN1、BIN2"
+          }
+        ],
+        "independentValidation": "MOTOR.1-.6 的顺序与小车板丝印 PWMA/AIN1/AIN2/PWMB/BIN1/BIN2 一一对应，控制信号在主板和驱动器之间闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "MOTOR.6::P1.29": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：P1.29  PC4 ↔ MOTOR.6  BIN2",
+      "color": "none",
+      "confidence": "high",
+      "audit": {
+        "wireId": "wire-029",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "P1.29 -> MOTOR.6 | PC4 → BIN2"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/双轮小车电机控制/接线.json",
+            "locator": "connections[]",
+            "quote": "PB6 / TIM4_CH1 → PWMA; PC0 → AIN1; PC1 → AIN2; PB7 / TIM4_CH2 → PWMB; PC3 → BIN1; PC4 → BIN2"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/CarRun/carrun.h",
+            "locator": "lines 11-16",
+            "quote": "PWMA -> PB6; PWMB -> PB7; AIN1 -> PC0; AIN2 -> PC1; BIN1 -> PC3; BIN2 -> PC4"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/双轮小车/README.txt",
+            "locator": "板载接口与标识",
+            "quote": "顶部排针（左侧）：PWMA、AIN1、AIN2、PWMB、BIN1、BIN2"
+          }
+        ],
+        "independentValidation": "MOTOR.1-.6 的顺序与小车板丝印 PWMA/AIN1/AIN2/PWMB/BIN1/BIN2 一一对应，控制信号在主板和驱动器之间闭合。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ASR.7::P7.4": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：ASR.7  B2 ↔ P7.4  PA3 · RX",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-032",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ASR02语音模块/接线.json",
+            "locator": "connections[]",
+            "quote": "ASR.7 -> P7.4 | ASR B2(TX) → PA3(RX)"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ASR02语音模块/接线.json",
+            "locator": "connections[]",
+            "quote": "ASR B2(TX) → PA3(RX); ASR B3(RX) → PA2(TX); SPK+ / SPK−"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/ASR02模块+喇叭/README.txt",
+            "locator": "全文",
+            "quote": "标有 CH340C，模块文档位于网络资料目录"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ASR.18::P7.3": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：ASR.18  B3 ↔ P7.3  PA2 · TX",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-033",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ASR02语音模块/接线.json",
+            "locator": "connections[]",
+            "quote": "ASR.18 -> P7.3 | ASR B3(RX) → PA2(TX)"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ASR02语音模块/接线.json",
+            "locator": "connections[]",
+            "quote": "ASR B2(TX) → PA3(RX); ASR B3(RX) → PA2(TX); SPK+ / SPK−"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/ASR02模块+喇叭/README.txt",
+            "locator": "全文",
+            "quote": "标有 CH340C，模块文档位于网络资料目录"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ASR.10::SPK.1": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：ASR.10  SPK+ ↔ SPK.1  SPK+",
+      "color": "blue",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-034",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/喇叭输出/接线.json",
+            "locator": "connections[]",
+            "quote": "ASR.10 -> SPK.1 | ASR SPK+ → 喇叭 SPK+"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ASR02语音模块/接线.json",
+            "locator": "connections[]",
+            "quote": "ASR B2(TX) → PA3(RX); ASR B3(RX) → PA2(TX); SPK+ / SPK−"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/ASR02模块+喇叭/README.txt",
+            "locator": "全文",
+            "quote": "标有 CH340C，模块文档位于网络资料目录"
+          }
+        ],
+        "independentValidation": "ASR02 的 SPK+ 与 SPK− 应接喇叭两端，不能把 SPK− 当作主控 GND。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ASR.11::SPK.2": {
+      "status": "wired",
+      "locked": true,
+      "note": "待补充：ASR.11  SPK− ↔ SPK.2  SPK−",
+      "color": "blue",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-035",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/喇叭输出/接线.json",
+            "locator": "connections[]",
+            "quote": "ASR.11 -> SPK.2 | ASR SPK− → 喇叭 SPK−"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ASR02语音模块/接线.json",
+            "locator": "connections[]",
+            "quote": "ASR B2(TX) → PA3(RX); ASR B3(RX) → PA2(TX); SPK+ / SPK−"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/ASR02模块+喇叭/README.txt",
+            "locator": "全文",
+            "quote": "标有 CH340C，模块文档位于网络资料目录"
+          }
+        ],
+        "independentValidation": "ASR02 的 SPK+ 与 SPK− 应接喇叭两端，不能把 SPK− 当作主控 GND。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.01::VOUT1.2": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：VOUT1.2  3V3 ↔ BB1.L_PLUS.01 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-036",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "powerConnections / examples[]",
+            "quote": "BB1 左侧 3.3V/GND，右侧 5V/GND，器件统一从面包板电源轨取电"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "VOUT1/VOUT2 note",
+            "quote": "三组电源和地；不可直接给电机或风扇供电"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.R_PLUS.01::VOUT2.4": {
+      "status": "planned",
+      "locked": true,
+      "note": "面包板右侧整条正极电源轨固定为 5 V，供电机控制器及其他 5 V 器件按需取用。",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-037",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "powerConnections / examples[]",
+            "quote": "BB1 左侧 3.3V/GND，右侧 5V/GND，器件统一从面包板电源轨取电"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "VOUT1/VOUT2 note",
+            "quote": "三组电源和地；不可直接给电机或风扇供电"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.06::LED1.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED1.1  A ↔ BB1.L_PLUS.06 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-038",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "LED1.2::P1.21": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED1.2  K · PC2 ↔ P1.21  PC2",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-039",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.06::LED2.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED2.1  A ↔ BB1.L_PLUS.06 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-040",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "LED2.2::P1.35": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED2.2  K · PF12 ↔ P1.35  PF12",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-041",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.06::LED3.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED3.1  A ↔ BB1.L_PLUS.06 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-042",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "LED3.2::P1.40": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED3.2  K · PF15 ↔ P1.40  PF15",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-043",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.06::LED4.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED4.1  A ↔ BB1.L_PLUS.06 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-044",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "LED4.2::P1.37": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED4.2  K · PF14 ↔ P1.37  PF14",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-045",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.06::LED5.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED5.1  A ↔ BB1.L_PLUS.06 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-046",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "LED5.2::P1.38": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED5.2  K · PF13 ↔ P1.38  PF13",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-047",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.15::LED6.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED6.1  A ↔ BB1.L_PLUS.15 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-048",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "LED6.2::P1.10": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED6.2  K · PF0 ↔ P1.10  PF0",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-049",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.15::LED7.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED7.1  A ↔ BB1.L_PLUS.15 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-050",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "LED7.2::P1.9": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED7.2  K · PF1 ↔ P1.9  PF1",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-051",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.15::LED8.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED8.1  A ↔ BB1.L_PLUS.15 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-052",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "LED8.2::P1.12": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED8.2  K · PF2 ↔ P1.12  PF2",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-053",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.15::LED9.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED9.1  A ↔ BB1.L_PLUS.15 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-054",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "LED9.2::P1.11": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED9.2  K · PF3 ↔ P1.11  PF3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-055",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.15::LED10.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED10.1  A ↔ BB1.L_PLUS.15 · 3V3",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-056",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "LED10.2::P1.14": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：LED10.2  K · PF4 ↔ P1.14  PF4",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-057",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "connectionRule / examples[]",
+            "quote": "LEDn.1 (A) 接相邻的 BB1 正极电源轨；LEDn.2 (K) 接指定 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "LED1_ON 至 LED10_ON",
+            "quote": "LED1_ON 至 LED10_ON 通过 GPIO_ResetBits 点亮，低电平有效"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "Sheet1 PC2/PF0-PF4/PF12-PF15",
+            "quote": "PC2、PF0-PF4、PF12-PF15"
+          }
+        ],
+        "independentValidation": "工程代码验证了对应 GPIO 和低电平点亮逻辑，3.3V 裸灯珠直连属于用户明确约定，电流安全没有在工程文档中独立证明。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_MINUS.01::VOUT1.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：VOUT1.1  GND ↔ BB1.L_MINUS.01 · GND",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-058",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "powerConnections / examples[]",
+            "quote": "BB1 左侧 3.3V/GND，右侧 5V/GND，器件统一从面包板电源轨取电"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "VOUT1/VOUT2 note",
+            "quote": "三组电源和地；不可直接给电机或风扇供电"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.R_MINUS.01::VOUT2.3": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：VOUT2.3  GND ↔ BB1.R_MINUS.01 · GND",
+      "color": "none",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-059",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LED氛围灯/接线.json",
+            "locator": "powerConnections / examples[]",
+            "quote": "BB1 左侧 3.3V/GND，右侧 5V/GND，器件统一从面包板电源轨取电"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "VOUT1/VOUT2 note",
+            "quote": "三组电源和地；不可直接给电机或风扇供电"
+          }
+        ],
+        "independentValidation": "接入点 ID、信号名称和电源方向相容，仍需按备注中的资料缺口做实物复核。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "PCUSB3.1::PC_HUB.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "电脑 USB-A3 → USB 拓展坞上行口",
+      "color": "none",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "wire-060",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/电脑 USB连接/接线.json",
+            "locator": "connections[]",
+            "quote": "PCUSB3.1 -> PC_HUB.1 | USB 上行"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/电脑 USB连接/接线.json",
+            "locator": "connections[]",
+            "quote": "USB 上行、USB 串口、USB-C、ASR USB、USB D− / D+"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.PC_HUB",
+            "quote": "USB 集线器 HUB1；可连接上行 USB 端口与多个下行 USB 端口"
+          }
+        ],
+        "independentValidation": "USB 连接方向符合上行/下行拓扑，但拓展坞端口功能、供电能力和 ASR USB VBUS 并联风险缺少实物规格确认。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "PC_HUB.2::USB1.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "战舰 V4 USB 串口 → USB 拓展坞 USB1",
+      "color": "none",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "wire-061",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/电脑 USB连接/接线.json",
+            "locator": "connections[]",
+            "quote": "USB1.1 -> PC_HUB.2 | USB 串口"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/电脑 USB连接/接线.json",
+            "locator": "connections[]",
+            "quote": "USB 上行、USB 串口、USB-C、ASR USB、USB D− / D+"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.PC_HUB",
+            "quote": "USB 集线器 HUB1；可连接上行 USB 端口与多个下行 USB 端口"
+          }
+        ],
+        "independentValidation": "USB 连接方向符合上行/下行拓扑，但拓展坞端口功能、供电能力和 ASR USB VBUS 并联风险缺少实物规格确认。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "PC_HUB.3::USB3.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "小车 USB-C → USB 拓展坞 USB2",
+      "color": "none",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "wire-062",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/电脑 USB连接/接线.json",
+            "locator": "connections[]",
+            "quote": "USB3.1 -> PC_HUB.3 | USB-C"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/电脑 USB连接/接线.json",
+            "locator": "connections[]",
+            "quote": "USB 上行、USB 串口、USB-C、ASR USB、USB D− / D+"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.PC_HUB",
+            "quote": "USB 集线器 HUB1；可连接上行 USB 端口与多个下行 USB 端口"
+          }
+        ],
+        "independentValidation": "USB 连接方向符合上行/下行拓扑，但拓展坞端口功能、供电能力和 ASR USB VBUS 并联风险缺少实物规格确认。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ASR.19::PC_HUB.4": {
+      "status": "wired",
+      "locked": true,
+      "note": "连接 ASR02 USB 调试/升级口。ASRP 外接 5V 供电时，先确认 USB VBUS 不会与外部 5V 并联。",
+      "color": "none",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "wire-063",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/电脑 USB连接/接线.json",
+            "locator": "connections[]",
+            "quote": "ASR.19 -> PC_HUB.4 | USB"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/电脑 USB连接/接线.json",
+            "locator": "connections[]",
+            "quote": "USB 上行、USB 串口、USB-C、ASR USB、USB D− / D+"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.PC_HUB",
+            "quote": "USB 集线器 HUB1；可连接上行 USB 端口与多个下行 USB 端口"
+          }
+        ],
+        "independentValidation": "USB 连接方向符合上行/下行拓扑，但拓展坞端口功能、供电能力和 ASR USB VBUS 并联风险缺少实物规格确认。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "APDS.1::BB1.L_PLUS.12": {
+      "status": "planned",
+      "locked": true,
+      "note": "APDS-9960 VL 接面包板左侧 3.3V 电源轨。GY-9960 板上 VL/VCC 是否已短接需按实物焊桥确认。",
+      "color": "blue",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "wire-068",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/环境光采集/接线.json",
+            "locator": "connections[]",
+            "quote": "APDS.1 -> BB1.L_PLUS.12 | VL → 3.3V"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/环境光采集/接线.json",
+            "locator": "connections[]",
+            "quote": "VL → 3.3V; GND → GND; VCC → 3.3V"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/光色传感/README.txt",
+            "locator": "全文",
+            "quote": "APDS-9960（GY-9960）手势 / 光感 / RGB 模块"
+          }
+        ],
+        "independentValidation": "APDS-9960 的 VL/GND/VCC 电源极性合理，但 VL 与 VCC 是否已在模块上短接、以及 I²C 信号方案尚未确认。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "APDS.2::BB1.L_MINUS.12": {
+      "status": "planned",
+      "locked": true,
+      "note": "APDS-9960 GND 接面包板左侧 GND 电源轨。",
+      "color": "blue",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "wire-069",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/环境光采集/接线.json",
+            "locator": "connections[]",
+            "quote": "APDS.2 -> BB1.L_MINUS.12 | GND → GND"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/环境光采集/接线.json",
+            "locator": "connections[]",
+            "quote": "VL → 3.3V; GND → GND; VCC → 3.3V"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/光色传感/README.txt",
+            "locator": "全文",
+            "quote": "APDS-9960（GY-9960）手势 / 光感 / RGB 模块"
+          }
+        ],
+        "independentValidation": "APDS-9960 的 VL/GND/VCC 电源极性合理，但 VL 与 VCC 是否已在模块上短接、以及 I²C 信号方案尚未确认。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "APDS.3::BB1.L_PLUS.13": {
+      "status": "planned",
+      "locked": true,
+      "note": "APDS-9960 VCC 接面包板左侧 3.3V 电源轨。",
+      "color": "blue",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "wire-070",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/环境光采集/接线.json",
+            "locator": "connections[]",
+            "quote": "APDS.3 -> BB1.L_PLUS.13 | VCC → 3.3V"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/环境光采集/接线.json",
+            "locator": "connections[]",
+            "quote": "VL → 3.3V; GND → GND; VCC → 3.3V"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/光色传感/README.txt",
+            "locator": "全文",
+            "quote": "APDS-9960（GY-9960）手势 / 光感 / RGB 模块"
+          }
+        ],
+        "independentValidation": "APDS-9960 的 VL/GND/VCC 电源极性合理，但 VL 与 VCC 是否已在模块上短接、以及 I²C 信号方案尚未确认。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "BB1.L_PLUS.15::LED11.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "LED11.1 阳极 A 接 BB1 左侧 3.3V 正极轨。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1() | 功能灯由 PA5 控制，应用调用为低电平点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 | PA5：车灯\n- docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx | Sheet1 | PA5 对应战舰 V4 排针/复用资源\n独立验证：源码控制逻辑为低电平点亮，按已确认裸灯珠接法，A 接 3.3V、K 接 GPIO 与该逻辑一致。\n结论：逻辑方向相符；GPIO 同时标注有板上复用资源，实际使用前需确认对应资源没有冲突。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- local/connect/五路功能灯/接线.json | connections[] | LED11.1 -> BB1.L_PLUS.15 | 3.3V → A\n- local/connect/五路功能灯/接线.json | examples[] | 五路功能灯的 A 接 3.3V，K 接对应 GPIO\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp | PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 PA5/PC5/PB1/PB2/PF11 | PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯\n独立验证：各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "yellow",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-071",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "connections[]",
+            "quote": "LED11.1 -> BB1.L_PLUS.15 | 3.3V → A"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "examples[]",
+            "quote": "五路功能灯的 A 接 3.3V，K 接对应 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp",
+            "quote": "PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮"
+          },
+          {
+            "type": "project-pin-plan",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "1-引脚总表 PA5/PC5/PB1/PB2/PF11",
+            "quote": "PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA5/PC5/PB1/PB2/PF11",
+            "quote": "GPIO 有板上复用资源，需按实际接线核对"
+          }
+        ],
+        "independentValidation": "各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-22T06:02:01Z"
+      }
+    },
+    "LED11.2::P1.28": {
+      "status": "planned",
+      "locked": true,
+      "note": "LED11.2 阴极 K 接战舰 V4 P1.28（PA5），GPIO 拉低点亮。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1() | 功能灯由 PA5 控制，应用调用为低电平点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 | PA5：车灯\n- docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx | Sheet1 | PA5 对应战舰 V4 排针/复用资源\n独立验证：源码控制逻辑为低电平点亮，按已确认裸灯珠接法，A 接 3.3V、K 接 GPIO 与该逻辑一致。\n结论：逻辑方向相符；GPIO 同时标注有板上复用资源，实际使用前需确认对应资源没有冲突。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- local/connect/五路功能灯/接线.json | connections[] | LED11.2 -> P1.28 | PA5 → K\n- local/connect/五路功能灯/接线.json | examples[] | 五路功能灯的 A 接 3.3V，K 接对应 GPIO\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp | PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 PA5/PC5/PB1/PB2/PF11 | PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯\n独立验证：各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "yellow",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-072",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "connections[]",
+            "quote": "LED11.2 -> P1.28 | PA5 → K"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "examples[]",
+            "quote": "五路功能灯的 A 接 3.3V，K 接对应 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp",
+            "quote": "PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮"
+          },
+          {
+            "type": "project-pin-plan",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "1-引脚总表 PA5/PC5/PB1/PB2/PF11",
+            "quote": "PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA5/PC5/PB1/PB2/PF11",
+            "quote": "GPIO 有板上复用资源，需按实际接线核对"
+          }
+        ],
+        "independentValidation": "各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-22T06:02:01Z"
+      }
+    },
+    "BB1.L_PLUS.15::LED12.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "LED12.1 阳极 A 接 BB1 左侧 3.3V 正极轨。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | Engine_Lamp() | 功能灯由 PC5 控制，应用调用为低电平点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 | PC5：发动机指示灯\n- docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx | Sheet1 | PC5 对应战舰 V4 排针/复用资源\n独立验证：源码控制逻辑为低电平点亮，按已确认裸灯珠接法，A 接 3.3V、K 接 GPIO 与该逻辑一致。\n结论：逻辑方向相符；GPIO 同时标注有板上复用资源，实际使用前需确认对应资源没有冲突。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- local/connect/五路功能灯/接线.json | connections[] | LED12.1 -> BB1.L_PLUS.15 | 3.3V → A\n- local/connect/五路功能灯/接线.json | examples[] | 五路功能灯的 A 接 3.3V，K 接对应 GPIO\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp | PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 PA5/PC5/PB1/PB2/PF11 | PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯\n独立验证：各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "yellow",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-073",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "connections[]",
+            "quote": "LED12.1 -> BB1.L_PLUS.15 | 3.3V → A"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "examples[]",
+            "quote": "五路功能灯的 A 接 3.3V，K 接对应 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp",
+            "quote": "PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮"
+          },
+          {
+            "type": "project-pin-plan",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "1-引脚总表 PA5/PC5/PB1/PB2/PF11",
+            "quote": "PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA5/PC5/PB1/PB2/PF11",
+            "quote": "GPIO 有板上复用资源，需按实际接线核对"
+          }
+        ],
+        "independentValidation": "各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-22T06:02:01Z"
+      }
+    },
+    "LED12.2::P1.32": {
+      "status": "planned",
+      "locked": true,
+      "note": "LED12.2 阴极 K 接战舰 V4 P1.32（PC5），GPIO 拉低点亮。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | Engine_Lamp() | 功能灯由 PC5 控制，应用调用为低电平点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 | PC5：发动机指示灯\n- docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx | Sheet1 | PC5 对应战舰 V4 排针/复用资源\n独立验证：源码控制逻辑为低电平点亮，按已确认裸灯珠接法，A 接 3.3V、K 接 GPIO 与该逻辑一致。\n结论：逻辑方向相符；GPIO 同时标注有板上复用资源，实际使用前需确认对应资源没有冲突。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- local/connect/五路功能灯/接线.json | connections[] | LED12.2 -> P1.32 | PC5 → K\n- local/connect/五路功能灯/接线.json | examples[] | 五路功能灯的 A 接 3.3V，K 接对应 GPIO\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp | PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 PA5/PC5/PB1/PB2/PF11 | PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯\n独立验证：各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "yellow",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-074",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "connections[]",
+            "quote": "LED12.2 -> P1.32 | PC5 → K"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "examples[]",
+            "quote": "五路功能灯的 A 接 3.3V，K 接对应 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp",
+            "quote": "PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮"
+          },
+          {
+            "type": "project-pin-plan",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "1-引脚总表 PA5/PC5/PB1/PB2/PF11",
+            "quote": "PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA5/PC5/PB1/PB2/PF11",
+            "quote": "GPIO 有板上复用资源，需按实际接线核对"
+          }
+        ],
+        "independentValidation": "各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-22T06:02:01Z"
+      }
+    },
+    "BB1.L_PLUS.15::LED13.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "LED13.1 阳极 A 接 BB1 左侧 3.3V 正极轨。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | Front_Lamp() | 功能灯由 PB1 控制，应用调用为低电平点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 | PB1：前除雾指示灯\n- docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx | Sheet1 | PB1 对应战舰 V4 排针/复用资源\n独立验证：源码控制逻辑为低电平点亮，按已确认裸灯珠接法，A 接 3.3V、K 接 GPIO 与该逻辑一致。\n结论：逻辑方向相符；GPIO 同时标注有板上复用资源，实际使用前需确认对应资源没有冲突。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- local/connect/五路功能灯/接线.json | connections[] | LED13.1 -> BB1.L_PLUS.15 | 3.3V → A\n- local/connect/五路功能灯/接线.json | examples[] | 五路功能灯的 A 接 3.3V，K 接对应 GPIO\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp | PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 PA5/PC5/PB1/PB2/PF11 | PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯\n独立验证：各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "yellow",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-075",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "connections[]",
+            "quote": "LED13.1 -> BB1.L_PLUS.15 | 3.3V → A"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "examples[]",
+            "quote": "五路功能灯的 A 接 3.3V，K 接对应 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp",
+            "quote": "PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮"
+          },
+          {
+            "type": "project-pin-plan",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "1-引脚总表 PA5/PC5/PB1/PB2/PF11",
+            "quote": "PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA5/PC5/PB1/PB2/PF11",
+            "quote": "GPIO 有板上复用资源，需按实际接线核对"
+          }
+        ],
+        "independentValidation": "各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-22T06:02:01Z"
+      }
+    },
+    "LED13.2::P1.34": {
+      "status": "planned",
+      "locked": true,
+      "note": "LED13.2 阴极 K 接战舰 V4 P1.34（PB1），GPIO 拉低点亮。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | Front_Lamp() | 功能灯由 PB1 控制，应用调用为低电平点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 | PB1：前除雾指示灯\n- docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx | Sheet1 | PB1 对应战舰 V4 排针/复用资源\n独立验证：源码控制逻辑为低电平点亮，按已确认裸灯珠接法，A 接 3.3V、K 接 GPIO 与该逻辑一致。\n结论：逻辑方向相符；GPIO 同时标注有板上复用资源，实际使用前需确认对应资源没有冲突。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- local/connect/五路功能灯/接线.json | connections[] | LED13.2 -> P1.34 | PB1 → K\n- local/connect/五路功能灯/接线.json | examples[] | 五路功能灯的 A 接 3.3V，K 接对应 GPIO\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp | PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 PA5/PC5/PB1/PB2/PF11 | PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯\n独立验证：各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "yellow",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-076",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "connections[]",
+            "quote": "LED13.2 -> P1.34 | PB1 → K"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "examples[]",
+            "quote": "五路功能灯的 A 接 3.3V，K 接对应 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp",
+            "quote": "PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮"
+          },
+          {
+            "type": "project-pin-plan",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "1-引脚总表 PA5/PC5/PB1/PB2/PF11",
+            "quote": "PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA5/PC5/PB1/PB2/PF11",
+            "quote": "GPIO 有板上复用资源，需按实际接线核对"
+          }
+        ],
+        "independentValidation": "各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-22T06:02:01Z"
+      }
+    },
+    "BB1.L_PLUS.15::LED14.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "LED14.1 阳极 A 接 BB1 左侧 3.3V 正极轨。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | AC_Lamp() | 功能灯由 PB2 控制，应用调用为低电平点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 | PB2：空调指示灯\n- docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx | Sheet1 | PB2 对应战舰 V4 排针/复用资源\n独立验证：源码控制逻辑为低电平点亮，按已确认裸灯珠接法，A 接 3.3V、K 接 GPIO 与该逻辑一致。\n结论：逻辑方向相符；GPIO 同时标注有板上复用资源，实际使用前需确认对应资源没有冲突。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- local/connect/五路功能灯/接线.json | connections[] | LED14.1 -> BB1.L_PLUS.15 | 3.3V → A\n- local/connect/五路功能灯/接线.json | examples[] | 五路功能灯的 A 接 3.3V，K 接对应 GPIO\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp | PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 PA5/PC5/PB1/PB2/PF11 | PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯\n独立验证：各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "yellow",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-077",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "connections[]",
+            "quote": "LED14.1 -> BB1.L_PLUS.15 | 3.3V → A"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "examples[]",
+            "quote": "五路功能灯的 A 接 3.3V，K 接对应 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp",
+            "quote": "PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮"
+          },
+          {
+            "type": "project-pin-plan",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "1-引脚总表 PA5/PC5/PB1/PB2/PF11",
+            "quote": "PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA5/PC5/PB1/PB2/PF11",
+            "quote": "GPIO 有板上复用资源，需按实际接线核对"
+          }
+        ],
+        "independentValidation": "各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-22T06:02:01Z"
+      }
+    },
+    "LED14.2::P1.33": {
+      "status": "planned",
+      "locked": true,
+      "note": "LED14.2 阴极 K 接战舰 V4 P1.33（PB2），GPIO 拉低点亮。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | AC_Lamp() | 功能灯由 PB2 控制，应用调用为低电平点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 | PB2：空调指示灯\n- docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx | Sheet1 | PB2 对应战舰 V4 排针/复用资源\n独立验证：源码控制逻辑为低电平点亮，按已确认裸灯珠接法，A 接 3.3V、K 接 GPIO 与该逻辑一致。\n结论：逻辑方向相符；GPIO 同时标注有板上复用资源，实际使用前需确认对应资源没有冲突。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- local/connect/五路功能灯/接线.json | connections[] | LED14.2 -> P1.33 | PB2 → K\n- local/connect/五路功能灯/接线.json | examples[] | 五路功能灯的 A 接 3.3V，K 接对应 GPIO\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp | PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 PA5/PC5/PB1/PB2/PF11 | PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯\n独立验证：各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "yellow",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-078",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "connections[]",
+            "quote": "LED14.2 -> P1.33 | PB2 → K"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "examples[]",
+            "quote": "五路功能灯的 A 接 3.3V，K 接对应 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp",
+            "quote": "PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮"
+          },
+          {
+            "type": "project-pin-plan",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "1-引脚总表 PA5/PC5/PB1/PB2/PF11",
+            "quote": "PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA5/PC5/PB1/PB2/PF11",
+            "quote": "GPIO 有板上复用资源，需按实际接线核对"
+          }
+        ],
+        "independentValidation": "各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-22T06:02:01Z"
+      }
+    },
+    "BB1.L_PLUS.15::LED15.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "LED15.1 阳极 A 接 BB1 左侧 3.3V 正极轨。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | foot_Lamp() | 功能灯由 PF11 控制，应用调用为低电平点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 | PF11：吹面/吹足指示灯\n- docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx | Sheet1 | PF11 对应战舰 V4 排针/复用资源\n独立验证：源码控制逻辑为低电平点亮，按已确认裸灯珠接法，A 接 3.3V、K 接 GPIO 与该逻辑一致。\n结论：逻辑方向相符；GPIO 同时标注有板上复用资源，实际使用前需确认对应资源没有冲突。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- local/connect/五路功能灯/接线.json | connections[] | LED15.1 -> BB1.L_PLUS.15 | 3.3V → A\n- local/connect/五路功能灯/接线.json | examples[] | 五路功能灯的 A 接 3.3V，K 接对应 GPIO\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp | PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 PA5/PC5/PB1/PB2/PF11 | PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯\n独立验证：各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "yellow",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-079",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "connections[]",
+            "quote": "LED15.1 -> BB1.L_PLUS.15 | 3.3V → A"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "examples[]",
+            "quote": "五路功能灯的 A 接 3.3V，K 接对应 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp",
+            "quote": "PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮"
+          },
+          {
+            "type": "project-pin-plan",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "1-引脚总表 PA5/PC5/PB1/PB2/PF11",
+            "quote": "PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA5/PC5/PB1/PB2/PF11",
+            "quote": "GPIO 有板上复用资源，需按实际接线核对"
+          }
+        ],
+        "independentValidation": "各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-22T06:02:01Z"
+      }
+    },
+    "LED15.2::P1.36": {
+      "status": "planned",
+      "locked": true,
+      "note": "LED15.2 阴极 K 接战舰 V4 P1.36（PF11），GPIO 拉低点亮。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | foot_Lamp() | 功能灯由 PF11 控制，应用调用为低电平点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 | PF11：吹面/吹足指示灯\n- docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx | Sheet1 | PF11 对应战舰 V4 排针/复用资源\n独立验证：源码控制逻辑为低电平点亮，按已确认裸灯珠接法，A 接 3.3V、K 接 GPIO 与该逻辑一致。\n结论：逻辑方向相符；GPIO 同时标注有板上复用资源，实际使用前需确认对应资源没有冲突。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- local/connect/五路功能灯/接线.json | connections[] | LED15.2 -> P1.36 | PF11 → K\n- local/connect/五路功能灯/接线.json | examples[] | 五路功能灯的 A 接 3.3V，K 接对应 GPIO\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c | fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp | PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮\n- docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx | 1-引脚总表 PA5/PC5/PB1/PB2/PF11 | PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯\n独立验证：各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "yellow",
+      "confidence": "low",
+      "audit": {
+        "wireId": "wire-080",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "connections[]",
+            "quote": "LED15.2 -> P1.36 | PF11 → K"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/五路功能灯/接线.json",
+            "locator": "examples[]",
+            "quote": "五路功能灯的 A 接 3.3V，K 接对应 GPIO"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/LED/led.c",
+            "locator": "fun1 / Engine_Lamp / Front_Lamp / AC_Lamp / foot_Lamp",
+            "quote": "PA5、PC5、PB1、PB2、PF11 功能灯 GPIO 输出低电平时点亮"
+          },
+          {
+            "type": "project-pin-plan",
+            "file": "docs/STM32F103ZE_引脚分配与PWM资源规划表.xlsx",
+            "locator": "1-引脚总表 PA5/PC5/PB1/PB2/PF11",
+            "quote": "PA5 车灯；PC5 发动机灯；PB1 前除雾灯；PB2 空调灯；PF11 吹面吹足灯"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA5/PC5/PB1/PB2/PF11",
+            "quote": "GPIO 有板上复用资源，需按实际接线核对"
+          }
+        ],
+        "independentValidation": "各功能灯调用最终把对应 GPIO 拉低作为点亮状态，按用户确认的裸灯珠接法，A 接 3.3V、K 接 GPIO 与控制极性一致；战舰 V4 IO 表列有复用用途，需核对实际资源占用。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "checkedAt": "2026-12-22T06:02:01Z"
+      }
+    },
+    "DHT.1::U6.1": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：DHT.1  VCC ↔ U6.1  3V3",
+      "color": "none"
+    },
+    "DHT.4::U6.4": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：DHT.4  GND ↔ U6.4  GND",
+      "color": "none"
+    },
+    "ASR.1::BB1.R_PLUS.02": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：ASR.1  5V ↔ BB1.R_PLUS.02 · 5V",
+      "color": "none"
+    },
+    "ASR.2::BB1.R_MINUS.02": {
+      "status": "planned",
+      "locked": true,
+      "note": "待补充：ASR.2  GND ↔ BB1.R_MINUS.02 · GND",
+      "color": "none"
+    }
+  },
+  "fixedWires": {
+    "TFTLCD.35::LCD.1": {
+      "note": "34 针 LCD 固定排线，TFTLCD.35  LCD排线 ↔ LCD.1  LCD排线。请按实物核对接口方向、供电和信号。",
+      "color": "none",
+      "locked": true,
+      "status": "wired"
+    },
+    "JTAG.21::STLINK.2": {
+      "note": "JTAG/SWD 固定连接 ST-LINK 下载器，整组插头按位置对应。\n[审计]\n置信度：high（none 荧光）\n出处：\n- local/仿真资产/仿真资产画布.html | parts.JTAG.fixedPorts | 下载器连接\n- docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx | Sheet1 PA13/PA14 | PA13 JTMS/SWDIO; PA14 JTCK/SWCLK\n独立验证：固定组件的接口名称和方向与项目资料一致。\n结论：连接方向与资料一致",
+      "color": "none",
+      "locked": true,
+      "status": "wired",
+      "confidence": "high",
+      "audit": {
+        "wireId": "preset-02",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.JTAG.fixedPorts",
+            "quote": "下载器连接"
+          },
+          {
+            "type": "board-document",
+            "file": "docs/物料/STM32F战舰板/3，原理图/战舰V4 IO引脚分配表.xlsx",
+            "locator": "Sheet1 PA13/PA14",
+            "quote": "PA13 JTMS/SWDIO; PA14 JTCK/SWCLK"
+          }
+        ],
+        "independentValidation": "固定组件的接口名称和方向与项目资料一致。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "STLINK.1::PCUSB1.1": {
+      "note": "下载器 USB 固定连接电脑，STLINK.1  USB ↔ PCUSB1.1  USB。请按实物核对接口方向、供电和信号。",
+      "color": "none",
+      "locked": true,
+      "status": "wired"
+    },
+    "CAN.1::CANBOX.1": {
+      "note": "CANH 固定接 CAN 分析仪 CANH，保持高线对高线。\n[审计]\n置信度：high（none 荧光）\n出处：\n- local/connect/CAN总线通信/接线.json | connections[] | CAN.1 -> CANBOX.1 | CANH\n- local/connect/CAN总线通信/接线.json | connections[] | CANH / CANL 固定接 CAN 分析仪同名端子\n- docs/物料/CAN分析仪/README.txt | 全文 | CANH、CANL 接战舰 CAN\n独立验证：固定组件的接口名称和方向与项目资料一致。\n结论：连接方向与资料一致",
+      "color": "none",
+      "locked": true,
+      "status": "wired",
+      "confidence": "high",
+      "audit": {
+        "wireId": "preset-04",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/CAN总线通信/接线.json",
+            "locator": "connections[]",
+            "quote": "CAN.1 -> CANBOX.1 | CANH"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/CAN总线通信/接线.json",
+            "locator": "connections[]",
+            "quote": "CANH / CANL 固定接 CAN 分析仪同名端子"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/CAN分析仪/README.txt",
+            "locator": "全文",
+            "quote": "CANH、CANL 接战舰 CAN"
+          }
+        ],
+        "independentValidation": "固定组件的接口名称和方向与项目资料一致。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "CAN.2::CANBOX.2": {
+      "note": "CANL 固定接 CAN 分析仪 CANL，保持低线对低线。\n[审计]\n置信度：high（none 荧光）\n出处：\n- local/connect/CAN总线通信/接线.json | connections[] | CAN.2 -> CANBOX.2 | CANL\n- local/connect/CAN总线通信/接线.json | connections[] | CANH / CANL 固定接 CAN 分析仪同名端子\n- docs/物料/CAN分析仪/README.txt | 全文 | CANH、CANL 接战舰 CAN\n独立验证：固定组件的接口名称和方向与项目资料一致。\n结论：连接方向与资料一致",
+      "color": "none",
+      "locked": true,
+      "status": "wired",
+      "confidence": "high",
+      "audit": {
+        "wireId": "preset-05",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/CAN总线通信/接线.json",
+            "locator": "connections[]",
+            "quote": "CAN.2 -> CANBOX.2 | CANL"
+          },
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/CAN总线通信/接线.json",
+            "locator": "connections[]",
+            "quote": "CANH / CANL 固定接 CAN 分析仪同名端子"
+          },
+          {
+            "type": "material-document",
+            "file": "docs/物料/CAN分析仪/README.txt",
+            "locator": "全文",
+            "quote": "CANH、CANL 接战舰 CAN"
+          }
+        ],
+        "independentValidation": "固定组件的接口名称和方向与项目资料一致。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "AC1.1::ADAPTER.1": {
+      "note": "墙插 AC1 给开发板电源适配器提供交流输入。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/仿真资产/仿真资产画布.html | power components | 插座、适配器、DC 圆头和 USB-C 供电组件为画布模型\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "none",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-06",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "power components",
+            "quote": "插座、适配器、DC 圆头和 USB-C 供电组件为画布模型"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ADAPTER.2::DCJACK.1": {
+      "note": "电源适配器直流输出接 DC 圆头线。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/仿真资产/仿真资产画布.html | power components | 插座、适配器、DC 圆头和 USB-C 供电组件为画布模型\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "none",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-07",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "power components",
+            "quote": "插座、适配器、DC 圆头和 USB-C 供电组件为画布模型"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "DCJACK.2::DC.1": {
+      "note": "DC 圆头 → 开发板直流输入，DCJACK.2  DC_IN ↔ DC.1  DC_IN。请按实物核对接口方向、供电和信号。",
+      "color": "none",
+      "locked": true,
+      "status": "wired"
+    },
+    "AC2.1::USBCHARGER.1": {
+      "note": "墙插 AC2 给 USB-C 电源适配器提供交流输入。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/仿真资产/仿真资产画布.html | power components | 插座、适配器、DC 圆头和 USB-C 供电组件为画布模型\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "none",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-09",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "power components",
+            "quote": "插座、适配器、DC 圆头和 USB-C 供电组件为画布模型"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "PCC2.1::CABLECHG.1": {
+      "note": "电脑 USB-C → USB-C 供电线，PCC2.1  USB ↔ CABLECHG.1  USB-C。请按实物核对接口方向、供电和信号。",
+      "color": "none",
+      "locked": true,
+      "status": "wired"
+    },
+    "CABLECHG.2::USBCHARGER.2": {
+      "note": "USB-C 供电线另一端接电源适配器。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/仿真资产/仿真资产画布.html | power components | 插座、适配器、DC 圆头和 USB-C 供电组件为画布模型\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "none",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-11",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "power components",
+            "quote": "插座、适配器、DC 圆头和 USB-C 供电组件为画布模型"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "U5.1::ESP8266.1": {
+      "note": "U5 ATK 接点 1 固定插接 WiFi 模块，U5.1  PA15 · LED ↔ ESP8266.1  VCC。请按实物核对接口方向、供电和信号。",
+      "color": "none",
+      "locked": true,
+      "status": "wired"
+    },
+    "U5.2::ESP8266.2": {
+      "note": "U5 ATK 接点 2 固定插接 WiFi 模块，U5.2  PA4 · KEY ↔ ESP8266.2  GND。请按实物核对接口方向、供电和信号。",
+      "color": "none",
+      "locked": true,
+      "status": "wired"
+    },
+    "U5.3::ESP8266.3": {
+      "note": "U5 ATK 接点 3 固定插接 WiFi 模块，U5.3  GBC_RX ↔ ESP8266.3  TXD。请按实物核对接口方向、供电和信号。",
+      "color": "none",
+      "locked": true,
+      "status": "wired"
+    },
+    "U5.4::ESP8266.4": {
+      "note": "U5 ATK 接点 4 固定插接 WiFi 模块，U5.4  GBC_TX ↔ ESP8266.4  RXD。请按实物核对接口方向、供电和信号。",
+      "color": "none",
+      "locked": true,
+      "status": "wired"
+    },
+    "U5.5::ESP8266.5": {
+      "note": "U5 ATK 接点 5 固定插接 WiFi 模块，U5.5  GND ↔ ESP8266.5  RST。请按实物核对接口方向、供电和信号。",
+      "color": "none",
+      "locked": true,
+      "status": "wired"
+    },
+    "U5.6::ESP8266.6": {
+      "note": "U5 ATK 接点 6 固定插接 WiFi 模块，U5.6  5V ↔ ESP8266.6  IO0。请按实物核对接口方向、供电和信号。",
+      "color": "none",
+      "locked": true,
+      "status": "wired"
+    },
+    "LCD.1::TFTLCD.35": {
+      "note": "战舰 V4 液晶排线固定连接 LCD 模块，保持整组排针关系，不单独拆分。\n[审计]\n置信度：high（none 荧光）\n出处：\n- local/connect/LCD显示/接线.json | connectionModel | TFTLCD.35 ↔ LCD.1；34 针 LCD 固定排线\n- local/仿真资产/仿真资产画布.html | parts.TFTLCD | 战舰 V4.8 原理图 · 第 2、7 页\n独立验证：固定组件的接口名称和方向与项目资料一致。\n结论：连接方向与资料一致",
+      "color": "none",
+      "locked": true,
+      "status": "wired",
+      "confidence": "high",
+      "audit": {
+        "wireId": "preset-01",
+        "confidence": "high",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/LCD显示/接线.json",
+            "locator": "connectionModel",
+            "quote": "TFTLCD.35 ↔ LCD.1；34 针 LCD 固定排线"
+          },
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "parts.TFTLCD",
+            "quote": "战舰 V4.8 原理图 · 第 2、7 页"
+          }
+        ],
+        "independentValidation": "固定组件的接口名称和方向与项目资料一致。",
+        "conclusion": "连接方向与资料一致",
+        "evidenceStatus": "complete",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "PCUSB1.1::STLINK.1": {
+      "note": "ST-LINK USB 线固定接电脑 USB-A1，用于下载和调试。\n[审计]\n置信度：low（yellow 荧光）\n出处：\n- local/connect/电脑 USB连接/接线.json | connections[] | 电脑 USB-A 端口与设备 USB 连接\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "yellow",
+      "locked": true,
+      "status": "wired",
+      "confidence": "low",
+      "audit": {
+        "wireId": "preset-03",
+        "confidence": "low",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/电脑 USB连接/接线.json",
+            "locator": "connections[]",
+            "quote": "电脑 USB-A 端口与设备 USB 连接"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "DC.1::DCJACK.2": {
+      "note": "DC 圆头线接战舰 V4 直流输入，为主板供电。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/仿真资产/仿真资产画布.html | power components | 插座、适配器、DC 圆头和 USB-C 供电组件为画布模型\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "red",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-08",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "power components",
+            "quote": "插座、适配器、DC 圆头和 USB-C 供电组件为画布模型"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "CABLECHG.1::PCC2.1": {
+      "note": "电脑 USB-C 接 USB-C 供电线的一端。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/仿真资产/仿真资产画布.html | power components | 插座、适配器、DC 圆头和 USB-C 供电组件为画布模型\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "red",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-10",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "asset-model",
+            "file": "local/仿真资产/仿真资产画布.html",
+            "locator": "power components",
+            "quote": "插座、适配器、DC 圆头和 USB-C 供电组件为画布模型"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ESP8266.1::U5.1": {
+      "note": "U5 ATK 插座与 ATK-ESP8266 模块整组固定插接，按 1 到 6 脚一一对应。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/connect/ATK-ESP8266无线网络/接线.json | connections[] | ESP8266 与 U5 六针固定插接\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c | lines 5 and 38 | USART3(PB10_TX/PB11_RX); PA4 复位\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "red",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-12",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ATK-ESP8266无线网络/接线.json",
+            "locator": "connections[]",
+            "quote": "ESP8266 与 U5 六针固定插接"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c",
+            "locator": "lines 5 and 38",
+            "quote": "USART3(PB10_TX/PB11_RX); PA4 复位"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ESP8266.2::U5.2": {
+      "note": "U5 ATK 插座与 ATK-ESP8266 模块整组固定插接，按 1 到 6 脚一一对应。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/connect/ATK-ESP8266无线网络/接线.json | connections[] | ESP8266 与 U5 六针固定插接\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c | lines 5 and 38 | USART3(PB10_TX/PB11_RX); PA4 复位\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "red",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-12",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ATK-ESP8266无线网络/接线.json",
+            "locator": "connections[]",
+            "quote": "ESP8266 与 U5 六针固定插接"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c",
+            "locator": "lines 5 and 38",
+            "quote": "USART3(PB10_TX/PB11_RX); PA4 复位"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ESP8266.3::U5.3": {
+      "note": "U5 ATK 插座与 ATK-ESP8266 模块整组固定插接，按 1 到 6 脚一一对应。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/connect/ATK-ESP8266无线网络/接线.json | connections[] | ESP8266 与 U5 六针固定插接\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c | lines 5 and 38 | USART3(PB10_TX/PB11_RX); PA4 复位\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "red",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-12",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ATK-ESP8266无线网络/接线.json",
+            "locator": "connections[]",
+            "quote": "ESP8266 与 U5 六针固定插接"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c",
+            "locator": "lines 5 and 38",
+            "quote": "USART3(PB10_TX/PB11_RX); PA4 复位"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ESP8266.4::U5.4": {
+      "note": "U5 ATK 插座与 ATK-ESP8266 模块整组固定插接，按 1 到 6 脚一一对应。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/connect/ATK-ESP8266无线网络/接线.json | connections[] | ESP8266 与 U5 六针固定插接\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c | lines 5 and 38 | USART3(PB10_TX/PB11_RX); PA4 复位\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "red",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-12",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ATK-ESP8266无线网络/接线.json",
+            "locator": "connections[]",
+            "quote": "ESP8266 与 U5 六针固定插接"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c",
+            "locator": "lines 5 and 38",
+            "quote": "USART3(PB10_TX/PB11_RX); PA4 复位"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ESP8266.5::U5.5": {
+      "note": "U5 ATK 插座与 ATK-ESP8266 模块整组固定插接，按 1 到 6 脚一一对应。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/connect/ATK-ESP8266无线网络/接线.json | connections[] | ESP8266 与 U5 六针固定插接\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c | lines 5 and 38 | USART3(PB10_TX/PB11_RX); PA4 复位\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "red",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-12",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ATK-ESP8266无线网络/接线.json",
+            "locator": "connections[]",
+            "quote": "ESP8266 与 U5 六针固定插接"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c",
+            "locator": "lines 5 and 38",
+            "quote": "USART3(PB10_TX/PB11_RX); PA4 复位"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    },
+    "ESP8266.6::U5.6": {
+      "note": "U5 ATK 插座与 ATK-ESP8266 模块整组固定插接，按 1 到 6 脚一一对应。\n[审计]\n置信度：weak（red 荧光）\n出处：\n- local/connect/ATK-ESP8266无线网络/接线.json | connections[] | ESP8266 与 U5 六针固定插接\n- 8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c | lines 5 and 38 | USART3(PB10_TX/PB11_RX); PA4 复位\n独立验证：固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。\n结论：可按当前拓扑使用，但证据不完整",
+      "color": "red",
+      "locked": true,
+      "status": "wired",
+      "confidence": "weak",
+      "audit": {
+        "wireId": "preset-12",
+        "confidence": "weak",
+        "sourceEvidence": [
+          {
+            "type": "project-wiring-record",
+            "file": "local/connect/ATK-ESP8266无线网络/接线.json",
+            "locator": "connections[]",
+            "quote": "ESP8266 与 U5 六针固定插接"
+          },
+          {
+            "type": "project-code",
+            "file": "8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/HARDWARE/wifi/wifi.c",
+            "locator": "lines 5 and 38",
+            "quote": "USART3(PB10_TX/PB11_RX); PA4 复位"
+          }
+        ],
+        "independentValidation": "固定组件的连接方向在画布模型中成立，但外部线缆规格或插座逐脚资料不足。",
+        "conclusion": "可按当前拓扑使用，但证据不完整",
+        "evidenceStatus": "partial",
+        "endpointIssue": null,
+        "checkedAt": "2026-12-21T15:44:10Z"
+      }
+    }
+  },
+  "fixedBends": {
+    "STLINK.1::PCUSB1.1": [
+      [
+        -244.23425531868807,
+        688.5963583955258
+      ],
+      [
+        557.6828207716871,
+        625.070349072734
+      ]
+    ],
+    "JTAG.21::STLINK.2": [],
+    "TFTLCD.35::LCD.1": [],
+    "DCJACK.2::DC.1": [
+      [
+        1423.0772283579736,
+        -272.06788356333476
+      ]
+    ],
+    "ADAPTER.2::DCJACK.1": [],
+    "AC1.1::ADAPTER.1": [],
+    "AC2.1::USBCHARGER.1": [
+      [
+        1680.1136472592925,
+        188.59478539657363
+      ]
+    ],
+    "CAN.1::CANBOX.1": [
+      [
+        58.87633955156518,
+        5.166253364927016
+      ],
+      [
+        628.8968151012191,
+        -318.7240887394661
+      ]
+    ],
+    "CAN.2::CANBOX.2": [
+      [
+        -40.011438752476316,
+        -4.162814926932782
+      ],
+      [
+        772.6175313700694,
+        -504.2840241188431
+      ],
+      [
+        1066.717777060177,
+        -380.6877514842948
+      ]
+    ],
+    "U5.1::ESP8266.1": [
+      [
+        545.2475632661467,
+        300.3645842190927
+      ]
+    ],
+    "U5.2::ESP8266.2": [
+      [
+        545.2475632661467,
+        309.5148888774137
+      ]
+    ],
+    "U5.3::ESP8266.3": [
+      [
+        546.5318068727349,
+        319.14672667405296
+      ]
+    ],
+    "U5.4::ESP8266.4": [
+      [
+        543.9410345290901,
+        331.5868892690611
+      ]
+    ],
+    "U5.5::ESP8266.5": [
+      [
+        545.3363672214525,
+        340.51700604491134
+      ]
+    ],
+    "U5.6::ESP8266.6": [
+      [
+        545.4061307422533,
+        351.4005885900689
+      ]
+    ],
+    "PCC2.1::CABLECHG.1": []
+  },
+  "preview": null
+}

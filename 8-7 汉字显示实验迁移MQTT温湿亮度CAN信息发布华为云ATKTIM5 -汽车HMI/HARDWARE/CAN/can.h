@@ -30,6 +30,9 @@ u8 Can_Send_Msg(u8* msg,u8 len,u32 StdId);						//发送数据
 
 u8 Can_Receive_Msg(u8 *buf,u32 *StdId);							//接收数据
 extern volatile u32 can72aCnt;	/* 诊断：中断收到的 0x72A 帧计数 */
+extern volatile u32 canIrqTotal;
+extern volatile u32 canUnknownTotal;
+extern volatile u32 canLastRawId;
 
 #if CAN_RX0_INT_ENABLE
 u8 Can_GetShadow(u8 idx, u32 *id, u8 *buf);					//取影子缓存的最新一帧

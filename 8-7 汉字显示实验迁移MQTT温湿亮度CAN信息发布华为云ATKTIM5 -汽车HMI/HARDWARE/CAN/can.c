@@ -116,6 +116,9 @@ static const u32 canShadowIdTab[CAN_SHADOW_NUM] =
 	0x72F,	/* 空调控制（解析后回 0x672）       */
 };
 volatile u32 can72aCnt = 0;	/* 诊断：中断收到的 0x72A 帧计数 */
+volatile u32 canIrqTotal = 0;	/* 诊断：CAN RX0 中断收到的总帧数 */
+volatile u32 canUnknownTotal = 0;	/* 诊断：收到但未列入影子表的标准帧数 */
+volatile u32 canLastRawId = 0;	/* 诊断：最近收到的原始标准帧 ID */
 
 static u8 canShadowDlc[CAN_SHADOW_NUM];
 static u8 canShadowBuf[CAN_SHADOW_NUM][8];
@@ -128,6 +131,8 @@ void USB_LP_CAN1_RX0_IRQHandler(void)
 	u8 i, k;
 
 	CAN_Receive(CAN1, CAN_FIFO0, &RxMessage);		/* 读走一帧，FIFO 腾一格 */
+	canIrqTotal++;
+	canLastRawId = RxMessage.StdId;
 
 	if(RxMessage.IDE != CAN_Id_Standard) return;	/* 只认标准帧 */
 
@@ -142,7 +147,8 @@ void USB_LP_CAN1_RX0_IRQHandler(void)
 			break;
 		}
 	}
-	/* 不在表里的 ID 直接丢掉：中断越短越好 */
+	if(k == CAN_SHADOW_NUM) canUnknownTotal++;
+	/* 不在表里的 ID 仍计数，便于区分接线故障和 ID 配置不匹配 */
 }
 
 /* 取一个槽位的最新数据。返回 DLC(>0) = 有新数据，0 = 这一拍没更新。

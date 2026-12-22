@@ -156,6 +156,7 @@ u8  carSpeed =0;//车速，最大为255
 static u16 spdRaw=0, spdLast=0xFFFF;  /* 车速显示调试：仅变化时打印 */
 u8  engyPer100 =0;//百公里耗电
 u8  carON =0;//引擎启动状态（仅由 CAN 0x324 / 云端 Engine 控制，上报 egnSt）
+volatile u8 voiceEngineHoldOn = 0; /* 语音启动保持：屏蔽持续的 CAN 0x324 OFF 帧，直到语音关闭 */
 u8  LampST=0;//汽车大灯状态 1=开灯 0=关灯（仅由 Light / 语音 0x01,0x02 控制，上报 lampSt）
 u8  speedLevel =0;//云端加减速档位 0~10，carSpeed=speedLevel*12
 static u8 carReportNow = 0;      // 引擎状态刚变化 -> 主循环本拍立即上报，不等 1s 周期
@@ -649,25 +650,26 @@ void MQTT_report()
 	 * 3) MQTT_Init：自建CONNECT报文 + 等CONNNACK + 订阅commands/# + 等SUBACK */
 	delay_ms(2000);
 	{
-		int wifi_init_ret, mqtt_init_ret;
+		int wifi_init_ret, mqtt_init_ret = -1;
 		wifi_init_ret = WIFI_Init();
 		if(wifi_init_ret == 0)
 		{
 			printf("WIFI init success!\r\n");
+
+			mqtt_init_ret = MQTT_Init();
+			if(mqtt_init_ret == 0)
+			{
+				printf("MQTT init success!\r\n");
+			}
+			else
+			{
+				printf("MQTT init failed code:%d\r\n", mqtt_init_ret);
+			}
 		}
 		else
 		{
 			printf("WIFI init fail code:%d\r\n", wifi_init_ret);
-		}
-
-		mqtt_init_ret = MQTT_Init();
-		if(mqtt_init_ret == 0)
-		{
-			printf("MQTT init success!\r\n");
-		}
-		else
-		{
-			printf("MQTT init failed code:%d\r\n", mqtt_init_ret);
+			printf("Skip MQTT init because WiFi init failed.\r\n");
 		}
 	}
  	
@@ -695,6 +697,7 @@ void MQTT_report()
 	 while (1)
 	{
 		delay_ms(10);
+		usart2_ProcessPendingEngineCommand();
 #if CAR_KEY_TEST
 		/* ---- 试车：KEY0 前进 40%，KEY1 停车。跑通后把 carrun.h 里 CAR_KEY_TEST 改回 0 ---- */
 		carkey = KEY_Scan(0);
@@ -722,8 +725,31 @@ void MQTT_report()
 			       speedLevel, (unsigned int)carCloudTick,
 			       carTarget, carDuty, CarRun_GetOutLeft(), CarRun_GetOutRight(),
 			       (unsigned long)canRxTotal, (unsigned long)canEngTotal);
+			/* A/B channel snapshot: command values, timer outputs, and physical MCU pin levels. */
+			printf("[DEBUG-MOTOR] en=%u left=%d right=%d ccrA=%u ccrB=%u pwmSel=%u tim4CR1=%04X tim4CCER=%04X tim4CCMR1=%04X PB6=%u PB7=%u PC_ODR=%04X PC_IDR=%04X GPIOB_CRL=%08lX\r\n",
+			       (unsigned)CarRun_IsEnabled(), (int)CarRun_GetLeft(), (int)CarRun_GetRight(),
+			       (unsigned)TIM4->CCR1, (unsigned)TIM4->CCR2, (unsigned)CAR_PWM_R, (unsigned)TIM4->CR1, (unsigned)TIM4->CCER, (unsigned)TIM4->CCMR1,
+			       (unsigned)((GPIOB->IDR & GPIO_Pin_6) != 0), (unsigned)((GPIOB->IDR & GPIO_Pin_7) != 0),
+			       (unsigned)(GPIOC->ODR & 0xFFFF), (unsigned)(GPIOC->IDR & 0xFFFF),
+			       (unsigned long)GPIOB->CRL);
+			printf("[DEBUG-A-SIGNALS] PB6(PWMA)=%u cfg=%X PB7(PWMB)=%u cfg=%X CNT=%u ARR=%u CCR1=%u CCR2=%u PC0(AIN1) ODR/IDR=%u/%u PC1(AIN2)=%u/%u PC3(BIN1)=%u/%u PC4(BIN2)=%u/%u PC_CRL=%08lX AFIO_MAPR=%08lX\r\n",
+			       (unsigned)((GPIOB->IDR & GPIO_Pin_6) != 0), (unsigned)((GPIOB->CRL >> 24) & 0xF),
+			       (unsigned)((GPIOB->IDR & GPIO_Pin_7) != 0), (unsigned)((GPIOB->CRL >> 28) & 0xF),
+			       (unsigned)TIM4->CNT, (unsigned)TIM4->ARR, (unsigned)TIM4->CCR1, (unsigned)TIM4->CCR2,
+			       (unsigned)((GPIOC->ODR & GPIO_Pin_0) != 0), (unsigned)((GPIOC->IDR & GPIO_Pin_0) != 0),
+			       (unsigned)((GPIOC->ODR & GPIO_Pin_1) != 0), (unsigned)((GPIOC->IDR & GPIO_Pin_1) != 0),
+			       (unsigned)((GPIOC->ODR & GPIO_Pin_3) != 0), (unsigned)((GPIOC->IDR & GPIO_Pin_3) != 0),
+			       (unsigned)((GPIOC->ODR & GPIO_Pin_4) != 0), (unsigned)((GPIOC->IDR & GPIO_Pin_4) != 0),
+			       (unsigned long)GPIOC->CRL, (unsigned long)AFIO->MAPR);
+			printf("[DEBUG-CANFRAME] appId=0x%03lX data=%02X %02X %02X %02X %02X %02X %02X %02X engFrames=%lu\r\n",
+			       (unsigned long)canLastId, (unsigned)canLastBuf[0], (unsigned)canLastBuf[1], (unsigned)canLastBuf[2], (unsigned)canLastBuf[3],
+			       (unsigned)canLastBuf[4], (unsigned)canLastBuf[5], (unsigned)canLastBuf[6], (unsigned)canLastBuf[7], (unsigned long)canEngTotal);
 			printf("[DIAG] can72a=%lu canRx=%lu\r\n", (unsigned long)can72aCnt, (unsigned long)canRxTotal);
-
+			printf("[DEBUG-CAN1] irq=%lu unknown=%lu lastId=0x%03lX\r\n",
+			       (unsigned long)canIrqTotal, (unsigned long)canUnknownTotal, (unsigned long)canLastRawId);
+			printf("[CANREG] MSR=%04X ESR=%08lX TSR=%08lX RF0R=%04X BTR=%04X IER=%04X PA11=%u\r\n",
+			       (unsigned)CAN1->MSR, (unsigned long)CAN1->ESR, (unsigned long)CAN1->TSR, (unsigned)CAN1->RF0R,
+			       (unsigned)CAN1->BTR, (unsigned)CAN1->IER, (unsigned)((GPIOA->IDR & GPIO_Pin_11) != 0));
 			MQTT_report();
 //			_net.SendString("Youcan Get:\r\n ");
 //			_net.SendString(A_JSON_Tree);
@@ -1943,17 +1969,19 @@ u8 parseCanValue(u8 *buf,u32 StdId)
 			//后除雾开关状态
 			break;
 		case 0x324:
-			/* ON 挡唤醒信号（协议 3.7）：Data[2] bit0
-			 *   1 = 已唤醒（Engine ON），0 = 未唤醒（Engine OFF）
-			 * 这是底盘的使能源：carON=0 时 CarCtrl_Update() 直接锁死车轮。
-			 * 以前写成 carON = buf[2]，整字节赋值，Data[2] 只要带别的位就
-			 * 变成非 1 的脏值，判断时容易出错，这里统一收成 0/1。 */
-			canEngTotal++;			/* 收到 0x0324 的次数，[PWR] 里看得到 */
+			/* 语音启动后，模拟器可能继续发送 bit0=0 的默认帧。
+			 * 这些 OFF 帧不能覆盖语音 ON，直到收到语音关闭。 */
+			canEngTotal++;
+			if(voiceEngineHoldOn && ((buf[2] & 0x01) == 0))
+			{
+				printf("[ENG-CAN] ignore OFF while voice ON hold\r\n");
+				break;
+			}
 #if ENG_DEBUG
 			if(carON != ((buf[2] & 0x01) ? 1 : 0))
 				printf("get the engin: state -> %d\r\n", (buf[2] & 0x01) ? 1 : 0);
 #endif
-			Engine_Apply((buf[2] & 0x01) ? 1 : 0);   /* 立即点灯 + 立即上报 */
+			Engine_Apply((buf[2] & 0x01) ? 1 : 0);
 			break;
 		case 0x725:
 //			整车工况能量流

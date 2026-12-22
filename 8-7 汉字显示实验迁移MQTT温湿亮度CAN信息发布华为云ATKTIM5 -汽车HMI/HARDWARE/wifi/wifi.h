@@ -6,7 +6,7 @@
 /*连接服务器宏定义*/
 #define TCP "TCP"
 #define UDP "UDP"
-#define IP  "117.78.5.125"   //wifi的ipv4地址
+#define IP  "172.18.227.186"   //wifi的ipv4地址
 #define PORT 1883
 
 /* 2026-11 改造：照搬 7-2 C8T6 项目接口，原来的 _net 函数指针结构体

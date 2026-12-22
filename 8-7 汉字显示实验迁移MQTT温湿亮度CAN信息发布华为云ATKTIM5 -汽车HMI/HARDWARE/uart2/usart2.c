@@ -28,8 +28,12 @@ extern  uint8_t carSpeed;
 extern u8 sendbuf[8]; //can发送缓冲数据 
 extern u8 fengspeeddang,condispeeddang,doorState,carON,condiON,demiON,faceON,carstatus;
 extern void Lamp_Apply(u8 on);//大灯控制：只改 LampST，绝不触碰 carON
+extern void Engine_Apply(u8 on);//引擎 ON/OFF 统一入口，由主循环调用
+extern volatile u8 voiceEngineHoldOn;
 uint8_t send_state_buf[6]={0};
 uint8_t voicest=0;
+static volatile uint8_t voice_engine_cmd = 0;
+static volatile uint8_t voice_engine_pending = 0;
 
 uint8_t temph,templ,humih,humil;   //温湿度
 uint8_t lumi;
@@ -220,9 +224,13 @@ void vioce_analysis(uint8_t info){
 				voicest=0x04;
 				break;
 			case 0x05://汽车点火
+				voice_engine_cmd = 1;
+				voice_engine_pending = 1;
 				voicest=0x05;
 				break;
 			case 0x06://汽车关火
+				voice_engine_cmd = 0;
+				voice_engine_pending = 1;
 				voicest=0x06;
 				break;
 			case 0x07://打开车门
@@ -399,6 +407,23 @@ void vioce_analysis(uint8_t info){
 	* @param	uint16_t len	发送的数组长度
   * @retval None
   */
+/* 语音中断只记录启动/熄火请求。Engine_Apply 会更新 LCD、CAN、MQTT，
+ * 在主循环调用，避免于 USART2_IRQHandler 中执行阻塞操作。 */
+void usart2_ProcessPendingEngineCommand(void)
+{
+	uint8_t on;
+
+	if (voice_engine_pending)
+	{
+		/* 先清标志再取值，新到的命令会重新置位，留待下一轮执行。 */
+		voice_engine_pending = 0;
+		on = voice_engine_cmd;
+		voiceEngineHoldOn = on ? 1 : 0;
+		printf("[VOICE-ENGINE] request=%s\r\n", on ? "ON" : "OFF");
+		Engine_Apply(on);
+	}
+}
+
 void usart_send2su_array(uint8_t *array, uint16_t len){
 	uint16_t i = 0;
 	for(i = 0; i < len; i++){

@@ -14,7 +14,7 @@
 #include "stdio.h"
 
 // ===================== WiFi 配置参数（沿用 ZET6 项目原热点） =====================
-#define WIFI_SSID            "chengblue1"                  // WiFi名称（热点名称）
+#define WIFI_SSID            "HONOR"                  // WiFi名称（热点名称）
 #define WIFI_PWD             "12345678"          // WiFi密码
 #define MQTT_BROKER_IP       "117.78.5.125"        // 华为云MQTT服务器IP
 #define MQTT_BROKER_PORT     1883                  // MQTT标准端口
@@ -53,15 +53,33 @@ int WIFI_Init(void)
 
     // 2. 关闭AT指令回显（避免接收数据混乱，关键配置）
     ret = wifi_SendATCmd("ATE0\r\n", "OK", 1000);
+    if(ret != 0) {
+        printf("WiFi ATE0 failed!\r\n");
+        return -1;
+    }
 
     // 3. 设置WiFi模式为Station模式（客户端模式，连接路由器）
     ret = wifi_SendATCmd("AT+CWMODE=1\r\n", "OK", 2000);
+    if(ret != 0) {
+        printf("WiFi CWMODE failed!\r\n");
+        return -1;
+    }
 
     // 4. 设置单连接模式（仅建立一个TCP连接）
     ret = wifi_SendATCmd("AT+CIPMUX=0\r\n", "OK", 2000);
+    if(ret != 0) {
+        printf("WiFi CIPMUX failed!\r\n");
+        return -1;
+    }
 
-    // 5. 组装WiFi连接指令并发送，等待获取IP
-    //    注：ESP8266 刚复位后扫描可能偶发找不到AP(+CWJAP:2/FAIL)，自动重试最多4次
+    // 5. 先扫描周边热点，串口日志可确认 ESP8266 是否能看到目标 SSID
+    //    CWLAP 扫描可能耗时较长，因此给 20 秒；无论扫描是否成功都继续尝试连接
+    ret = wifi_SendATCmd("AT+CWLAP\r\n", "OK", 20000);
+    if(ret != 0) {
+        printf("WiFi scan did not finish; continue with join test.\r\n");
+    }
+
+    // 6. 组装WiFi连接指令并发送，等待获取IP
     snprintf(connect_cmd, sizeof(connect_cmd), "AT+CWJAP=\"%s\",\"%s\"\r\n", WIFI_SSID, WIFI_PWD);
     {
         int tries;
@@ -83,13 +101,25 @@ int WIFI_Init(void)
     // 6. 组装TCP指令，连接MQTT服务器
     snprintf(tcp_cmd, sizeof(tcp_cmd), "AT+CIPSTART=\"TCP\",\"%s\",%d\r\n", MQTT_BROKER_IP, MQTT_BROKER_PORT);
     ret = wifi_SendATCmd(tcp_cmd, "CONNECT", 15000);
+    if(ret != 0) {
+        printf("WiFi TCP connect failed!\r\n");
+        return -1;
+    }
 
     // 7. 设置为透传模式（数据直接转发，无需指定长度）
     ret = wifi_SendATCmd("AT+CIPMODE=1\r\n", "OK", 2000);
+    if(ret != 0) {
+        printf("WiFi transparent mode failed!\r\n");
+        return -1;
+    }
     delay_ms(500);
 
     // 8. 进入透传发送状态
     ret = wifi_SendATCmd("AT+CIPSEND\r\n", ">", 3000);
+    if(ret != 0) {
+        printf("WiFi transparent send mode failed!\r\n");
+        return -1;
+    }
 
     printf("WiFi initialization successful for all!\r\n");
     return 0;
@@ -152,7 +182,12 @@ static int wifi_SendATCmd(char *cmd, char *resp, uint32_t timeout)
             }
         }
     }
-    printf("\r\n[AT_SEND]-> %s  (Timeout:%dms)\r\n", temp_cmd, timeout);
+    // CWJAP 指令带有热点密码，串口调试日志中将其隐藏
+    if(strncmp(temp_cmd, "AT+CWJAP=", 9) == 0) {
+        printf("\r\n[AT_SEND]-> AT+CWJAP=\"%s\",\"<hidden>\"  (Timeout:%dms)\r\n", WIFI_SSID, timeout);
+    } else {
+        printf("\r\n[AT_SEND]-> %s  (Timeout:%dms)\r\n", temp_cmd, timeout);
+    }
 
     wifi_ClearRxBuffer();       // 清空缓存
     Usart3_SendString((u8*)cmd); // 发送AT指令
@@ -165,6 +200,9 @@ static int wifi_SendATCmd(char *cmd, char *resp, uint32_t timeout)
 
         if (rx_len > 0)
         {
+            // 当前分包也补终止符；扫描列表较长时，最终 OK 可能已超出累计缓冲区
+            temp_buf[rx_len] = '\0';
+
             // 拼接分包数据（解决串口数据分段接收问题）
             if(total_len + rx_len < sizeof(rx_buf)-1)
             {
@@ -175,8 +213,8 @@ static int wifi_SendATCmd(char *cmd, char *resp, uint32_t timeout)
 
             printf("[AT_RECV] <- %s\r\n", rx_buf);
 
-            // 匹配预期响应字符串
-            if(strstr((char*)rx_buf, resp) != NULL)
+            // 匹配累计数据或当前分包，兼容较长的 CWLAP 扫描结果
+            if(strstr((char*)rx_buf, resp) != NULL || strstr((char*)temp_buf, resp) != NULL)
             {
                 printf("[AT_OK] Match: %s\r\n", resp);
                 wifi_ClearRxBuffer();
