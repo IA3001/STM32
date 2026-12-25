@@ -1,0 +1,23 @@
+{
+  "mapId": "mine-demo-v1",
+  "name": "露天矿卡运石演示矿区",
+  "nodes": [
+    { "id": "STAGE_A", "name": "待命点 A", "short": "A", "position": [-34, -6] },
+    { "id": "LOAD", "name": "装载区", "short": "装", "position": [-20, -6] },
+    { "id": "STAGE_B", "name": "待命点 B", "short": "B", "position": [-26, -24] },
+    { "id": "FORK", "name": "岔路口", "short": "岔", "position": [-2, -2] },
+    { "id": "MAIN", "name": "主路中段", "short": "主", "position": [13, -13] },
+    { "id": "BYPASS", "name": "绕行中段", "short": "绕", "position": [11, 15] },
+    { "id": "UNLOAD", "name": "卸料区", "short": "卸", "position": [32, 0] }
+  ],
+  "roads": [
+    { "id": "stage-a-load", "from": "STAGE_A", "to": "LOAD", "seconds": 12, "kind": "approach", "points": [[-34, -6], [-27, -6], [-20, -6]] },
+    { "id": "stage-b-load", "from": "STAGE_B", "to": "LOAD", "seconds": 20, "kind": "approach", "points": [[-26, -24], [-24, -13], [-20, -6]] },
+    { "id": "load-fork", "from": "LOAD", "to": "FORK", "seconds": 8, "kind": "main", "points": [[-20, -6], [-11, -4], [-2, -2]] },
+    { "id": "fork-main", "from": "FORK", "to": "MAIN", "seconds": 6, "kind": "main", "points": [[-2, -2], [5, -8], [13, -13]] },
+    { "id": "main-unload", "from": "MAIN", "to": "UNLOAD", "seconds": 8, "kind": "main", "points": [[13, -13], [23, -9], [32, 0]] },
+    { "id": "fork-bypass", "from": "FORK", "to": "BYPASS", "seconds": 10, "kind": "bypass", "points": [[-2, -2], [2, 8], [11, 15]] },
+    { "id": "bypass-unload", "from": "BYPASS", "to": "UNLOAD", "seconds": 12, "kind": "bypass", "points": [[11, 15], [23, 12], [32, 0]] },
+    { "id": "unload-return", "from": "UNLOAD", "to": "LOAD", "seconds": 28, "kind": "return", "points": [[32, 0], [34, -23], [4, -31], [-19, -22], [-20, -6]] }
+  ]
+}

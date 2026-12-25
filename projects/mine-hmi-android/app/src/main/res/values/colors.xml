@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#111615</color>
+    <color name="rail">#0C100F</color>
+    <color name="panel">#1A211F</color>
+    <color name="panel_alt">#222B28</color>
+    <color name="stroke">#34413D</color>
+    <color name="text">#ECF0EB</color>
+    <color name="muted">#9BA8A2</color>
+    <color name="amber">#E5AA3C</color>
+    <color name="amber_dark">#5B4318</color>
+    <color name="green">#39C78E</color>
+    <color name="red">#EF6C62</color>
+    <color name="black">#000000</color>
+    <color name="white">#FFFFFF</color>
+</resources>

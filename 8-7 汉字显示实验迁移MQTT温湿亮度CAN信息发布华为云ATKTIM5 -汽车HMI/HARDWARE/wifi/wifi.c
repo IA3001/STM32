@@ -14,8 +14,8 @@
 #include "stdio.h"
 
 // ===================== WiFi 配置参数（沿用 ZET6 项目原热点） =====================
-#define WIFI_SSID            "HONOR"                  // WiFi名称（热点名称）
-#define WIFI_PWD             "12345678"          // WiFi密码
+#define WIFI_SSID            "<YOUR_WIF>"                  // WiFi名称（热点名称）
+#define WIFI_PWD             "<YOUR_PASSWORD>"          // WiFi密码
 #define MQTT_BROKER_IP       "117.78.5.125"        // 华为云MQTT服务器IP
 #define MQTT_BROKER_PORT     1883                  // MQTT标准端口
 

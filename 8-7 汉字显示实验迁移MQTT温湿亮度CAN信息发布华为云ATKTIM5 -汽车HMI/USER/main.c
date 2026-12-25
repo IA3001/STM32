@@ -1,6 +1,7 @@
 #include "sys.h"
 #include "delay.h"
 #include "string.h"
+#include <stdlib.h>
 #include "main.h"
 #include "usart.h" 
 #include "usart2.h" 
@@ -1100,6 +1101,36 @@ static void Can_Ac_72F_Apply(u8 *buf)
 	       fan, tempd, ac, heat, front, mode, cycle);
 }
 
+/* Cloud JSON can put paras before command_name. Read the degree key directly. */
+static int HuaweiCmd_ReadDegree(const char *payload, u16 *degree)
+{
+	const char *value = strstr(payload, "\"degree\"");
+	char *end;
+	long parsed;
+	int quoted;
+
+	if (value == NULL) return 0;
+	value += sizeof("\"degree\"") - 1;
+	value += strspn(value, " \t\r\n");
+	if (*value != ':') return 0;
+	value++;
+	value += strspn(value, " \t\r\n");
+	quoted = (*value == '"');
+	if (quoted) value++;
+	if (*value < '0' || *value > '9') return 0;
+	parsed = strtol(value, &end, 10);
+	if (quoted)
+	{
+		if (*end != '"') return 0;
+		end++;
+	}
+	end += strspn(end, " \t\r\n");
+	if (*end != '}' && *end != ',') return 0;
+
+	*degree = (u16)(parsed > 9 ? 9 : parsed);
+	return 1;
+}
+
 /*==============================================================
  * 函数：Parse_HuaweiCmd
  * 说明：解析华为云下发命令（照搬7-2 C8T6的结构，命令处理逻辑与原来一一对应）。
@@ -1107,7 +1138,7 @@ static void Can_Ac_72F_Apply(u8 *buf)
  *   原来：从 USART3_RX_BUF_BK 固定偏移(+4/+6/[128]/[131])砍字节判断命令，
  *         报文一旦分段/偏移漂移，命令就解析失败甚至误触发。
  *   现在：payload 是完整命令报文里的 JSON，直接 strstr 匹配命令名，
- *         数值用 getthenumber() 从 "key":后面解析，与偏移无关。
+ *         空调档位从 degree 字段读取，兼容云端调整字段顺序。
  *   所有分支处理完后统一回一条命令响应（等价于原来的 Do_command_response）。
  *==============================================================*/
 void Parse_HuaweiCmd(char *topic, char *payload)
@@ -1116,8 +1147,12 @@ void Parse_HuaweiCmd(char *topic, char *payload)
 	char *start2 = NULL;
 	u8 i = 0;
 	u16 v = 0;
+	int fan_command, temperature_command;
+	char *result = "success";
 
 	if (topic == NULL || payload == NULL) return;
+	fan_command = (strstr(payload, "\"Fen\"") != NULL);
+	temperature_command = (strstr(payload, "\"Temp\"") != NULL);
 	printf("topic=%s\r\n", topic);
 	printf("payload=%s\r\n", payload);
 
@@ -1134,11 +1169,14 @@ void Parse_HuaweiCmd(char *topic, char *payload)
 		printf("request_id not found\r\n");
 	}
 
-	// ---- 风量档位命令 ----
-	if (strstr(payload, "Fen") != NULL)
+	if ((fan_command || temperature_command) && !HuaweiCmd_ReadDegree(payload, &v))
 	{
-		v = getthenumber(strstr(payload, "Fen"), 60);
-		if (v > 9) v = 9;
+		printf("[HVAC CMD] %s invalid degree\r\n", fan_command ? "Fen" : "Temp");
+		result = "fail";
+	}
+	// ---- 风量档位命令 ----
+	else if (fan_command)
+	{
 		fengspeeddang = (u8)v;
 		usart_su_TXpacket[0] = 0XAA;
 		usart_su_TXpacket[1] = 0X55;
@@ -1151,15 +1189,14 @@ void Parse_HuaweiCmd(char *topic, char *payload)
 		usart_su_TXpacket[8] = 0XAA;
 		usart_send2su_array(usart_su_TXpacket, 9);
 		Motor_FengSpeed(ROUND_TO_UINT16(fengspeeddang*100/7));
-		sendbuf[0]=fengspeeddang;
+		sendbuf[0] = (sendbuf[0] & 0xF0) | fengspeeddang;
 		Can_Send_Msg(sendbuf,8,0x672);
-		printf("风速发生变化  tempFanspeed=%d\r\n",fengspeeddang);
+		carReportNow = 1;
+		printf("[HVAC CMD] Fen degree=%u\r\n", (unsigned)fengspeeddang);
 	}
 	// ---- 空调温度档位命令 ----
-	else if (strstr(payload, "Temp") != NULL)
+	else if (temperature_command)
 	{
-		v = getthenumber(strstr(payload, "Temp"), 60);
-		if (v > 9) v = 9;
 		condispeeddang = (u8)v;
 
 		if(condispeeddang < 4)
@@ -1188,9 +1225,10 @@ void Parse_HuaweiCmd(char *topic, char *payload)
 			usart_su_TXpacket[8] = 0XAA;
 			usart_send2su_array(usart_su_TXpacket, 9);
 		}
-		sendbuf[1]=condispeeddang;
+		sendbuf[1] = (sendbuf[1] & 0xF0) | condispeeddang;
 		Can_Send_Msg(sendbuf,8,0x672);
-		printf("Condition Temp open\r\n");
+		carReportNow = 1;
+		printf("[HVAC CMD] Temp degree=%u\r\n", (unsigned)condispeeddang);
 	}
 	// ---- 空调AC开关命令 ----
 	else if (strstr(payload, "ACon") != NULL)
@@ -1208,6 +1246,7 @@ void Parse_HuaweiCmd(char *topic, char *payload)
 
 			sendbuf[1]=sendbuf[1]|0x20; //0x40是上送风 0x20是空调AC开关
 			Can_Send_Msg(sendbuf,8,0x672);
+			carReportNow = 1;
 			printf("Condition Ac open\r\n");
 		}
 		else if(strstr(payload, "OFF") != NULL)
@@ -1224,6 +1263,7 @@ void Parse_HuaweiCmd(char *topic, char *payload)
 
 			sendbuf[1]=sendbuf[1]&0XDF; //0x20 0010 0000 -> 1101 1111 清AC位
 			Can_Send_Msg(sendbuf,8,0x672);
+			carReportNow = 1;
 			printf("Condition AC close\r\n");
 		}
 	}
@@ -1446,7 +1486,7 @@ void Parse_HuaweiCmd(char *topic, char *payload)
 	// ---- 统一回命令响应给云平台（等价于原来的 Do_command_response） ----
 	if (strlen(request_id) > 0)
 	{
-		int resp_ret = MQTT_SendCmdResp(request_id, "success");
+		int resp_ret = MQTT_SendCmdResp(request_id, result);
 		if (resp_ret == 0)
 			printf("command response sent, request_id:%s\r\n", request_id);
 		else

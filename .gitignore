@@ -34,6 +34,8 @@ CLAUDE.md
 *.a
 *.class
 *.jar
+!projects/mine-hmi-android/gradle/wrapper/gradle-wrapper.jar
+!projects/**/models/*.obj
 *.pyc
 __pycache__/
 *.o
@@ -92,3 +94,8 @@ target/
 local
 
 newappcom
+
+1-STM32/
+2-HMI/
+3-Vue/
+8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/

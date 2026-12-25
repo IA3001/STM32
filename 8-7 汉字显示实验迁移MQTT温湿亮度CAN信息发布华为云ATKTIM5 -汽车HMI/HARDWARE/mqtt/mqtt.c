@@ -27,8 +27,6 @@
 #define MQTT_CMD_RESP_TOPIC  "$oc/devices/6b2564397f2e6c302fb7f819_7890/sys/commands/response/request_id=" // 命令响应主题
 
 // ===================== MQTT 协议全局变量 =====================
-static uint8_t  mqtt_recv_buf[1024];  // MQTT 数据接收缓冲区
-static uint16_t mqtt_recv_len;        // 接收数据长度
 static uint16_t mqtt_pkt_id = 1;      // MQTT 报文ID（每发一条自增）
 static uint8_t  mqtt_connected = 0;   // MQTT 连接状态：0=未连接 1=已连接
 
@@ -226,69 +224,85 @@ static uint16_t mqtt_BuildPingreqPacket(uint8_t *buf)
     return 2;
 }
 
-/**
-  * @brief  等待 MQTT 连接应答 CONNACK
-  */
-static int mqtt_WaitConnAck(uint32_t timeout)
+/* CONNACK and the SUBACK for one topic have a one-byte Remaining Length. */
+static int mqtt_WaitAck(uint8_t packet_type, uint8_t *body, uint8_t body_len,
+                        uint32_t timeout_ms, const char *name)
 {
-    uint32_t rem_len = 0;
-    uint8_t rem_len_bytes = 0;
-    uint16_t count = 0;
+    uint32_t elapsed_ms = 0;
+    uint32_t bytes_read = 0;
+    uint8_t received = 0;
+    uint8_t byte;
 
-    delay_ms(200);
-    while ((count*100) < timeout)
+    for (;;)
     {
-        count++;
-        // 读取WiFi数据
-        mqtt_recv_len = WIFI_ReadData(mqtt_recv_buf, sizeof(mqtt_recv_buf));
-
-        if (mqtt_recv_len < 4) continue;
-
-        // 判断是否为CONNACK
-        if (mqtt_recv_buf[0] != 0x20) continue;
-
-        // 解码长度
-        rem_len_bytes = mqtt_DecodeRemainingLength(&mqtt_recv_buf[1], &rem_len);
-
-        // 返回码=0表示连接成功
-        if (mqtt_recv_buf[1 + rem_len_bytes + 1] == 0x00)
+        /* Stop at the ACK boundary so the next packet stays in the UART ring. */
+        while (WIFI_ReadData(&byte, 1) == 1)
         {
-            mqtt_connected = 1;
-            printf("[MQTT] CONNACK rc=0\r\n");
-            return 0;
+            bytes_read++;
+            if (received == 0)
+            {
+                if (byte == packet_type) received = 1;
+            }
+            else if (received == 1)
+            {
+                if (byte == body_len) received = 2;
+                else received = (byte == packet_type) ? 1 : 0;
+            }
+            else
+            {
+                body[received - 2] = byte;
+                received++;
+                if (received == body_len + 2) return 0;
+            }
         }
-        else
-        {
-            printf("[MQTT] CONNACK rejected rc=%d\r\n", mqtt_recv_buf[1 + rem_len_bytes + 1]);
-            return -1;
-        }
+
+        if (elapsed_ms >= timeout_ms) break;
+        delay_ms(10);
+        elapsed_ms += 10;
     }
-    printf("[MQTT] CONNACK timeout\r\n");
+
+    printf("[MQTT] %s timeout after %lu ms (USART3 rx=%lu bytes)\r\n",
+           name, (unsigned long)elapsed_ms, (unsigned long)bytes_read);
     return -1;
 }
 
-/**
-  * @brief  等待订阅应答 SUBACK
-  */
-static int mqtt_WaitSubAck(uint32_t timeout)
+static int mqtt_WaitConnAck(uint32_t timeout_ms)
 {
-    uint16_t count = 0;
+    uint8_t body[2];
 
-    delay_ms(200);
-    while ((count*100) < timeout)
+    if (mqtt_WaitAck(0x20, body, sizeof(body), timeout_ms, "CONNACK") != 0)
     {
-        mqtt_recv_len = WIFI_ReadData(mqtt_recv_buf, sizeof(mqtt_recv_buf));
-        if (mqtt_recv_len < 4) {count++;continue;}
-
-        // 判断是否为订阅应答
-        if (mqtt_recv_buf[0] == 0x90)
-        {
-            return 0;
-        }
-        count++;
+        return -1;
     }
-    printf("[MQTT] SUBACK timeout\r\n");
-    return -1;
+    if (body[1] != 0)
+    {
+        printf("[MQTT] CONNACK rejected rc=%u\r\n", (unsigned)body[1]);
+        return -1;
+    }
+
+    mqtt_connected = 1;
+    printf("[MQTT] CONNACK rc=0\r\n");
+    return 0;
+}
+
+static int mqtt_WaitSubAck(uint32_t timeout_ms, uint16_t expected_id)
+{
+    uint8_t body[3];
+    uint16_t packet_id;
+
+    if (mqtt_WaitAck(0x90, body, sizeof(body), timeout_ms, "SUBACK") != 0)
+    {
+        return -1;
+    }
+    packet_id = ((uint16_t)body[0] << 8) | body[1];
+    if (packet_id != expected_id || body[2] != MQTT_QOS)
+    {
+        printf("[MQTT] SUBACK rejected id=%u expected=%u rc=0x%02X\r\n",
+               (unsigned)packet_id, (unsigned)expected_id, (unsigned)body[2]);
+        return -1;
+    }
+
+    return 0;
 }
 
 /**
@@ -299,6 +313,9 @@ int MQTT_Init(void)
 {
     uint8_t mqtt_buf[1024] = {0};
     uint16_t pkt_len = 0;
+    uint16_t sub_packet_id;
+
+    mqtt_connected = 0;
 
     // 1. 发送连接包
     pkt_len = mqtt_BuildConnectPacket(mqtt_buf);
@@ -315,12 +332,13 @@ int MQTT_Init(void)
 
     // 3. 订阅命令主题
     memset(mqtt_buf, 0, sizeof(mqtt_buf));
+    sub_packet_id = mqtt_pkt_id;
     pkt_len = mqtt_BuildSubscribePacket(mqtt_buf, MQTT_SUB_TOPIC, 1);
     WIFI_SendData(mqtt_buf, pkt_len);
     printf("Send MQTT subscribe packet, length:%d\r\n", pkt_len);
 
     // 4. 等待订阅应答
-    if (mqtt_WaitSubAck(3000) != 0)
+    if (mqtt_WaitSubAck(3000, sub_packet_id) != 0)
     {
         printf("MQTT subscribe topic failed!\r\n");
         return -2;
@@ -486,7 +504,7 @@ resync:
 int MQTT_SendCmdResp(char *request_id, char *result)
 {
     char resp_topic[160] = {0};    // Response topic buffer
-    char resp_payload[64] = {0};   // Response payload buffer
+    char resp_payload[96] = {0};   // Response payload buffer
     uint8_t mqtt_buf[256] = {0};   // MQTT message send buffer
     uint16_t pkt_len = 0;          // MQTT packet length
 
@@ -501,7 +519,8 @@ int MQTT_SendCmdResp(char *request_id, char *result)
 
     // 2. Build response JSON
     snprintf(resp_payload, sizeof(resp_payload),
-             "{\"result_code\":0,\"response_name\":\"COMMAND_RESPONSE\",\"paras\":{\"result\":\"%s\"}}", result);
+             "{\"result_code\":%d,\"response_name\":\"COMMAND_RESPONSE\",\"paras\":{\"result\":\"%s\"}}",
+             strcmp(result, "success") == 0 ? 0 : 1, result);
 
     // 3. Build MQTT publish packet
     pkt_len = mqtt_BuildPublishPacket(mqtt_buf, resp_topic, resp_payload);
