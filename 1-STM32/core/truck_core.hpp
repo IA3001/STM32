@@ -36,6 +36,9 @@ constexpr uint32_t kBeeperOnMs = 200;
 // 前照灯滞回阈值（契约 4.2）：LightPct 不高于 30 点亮，不低于 40 熄灭。
 constexpr uint8_t kHeadlightOnPct = 30;
 constexpr uint8_t kHeadlightOffPct = 40;
+// 风扇曲线（契约 4.2）：30.0 °C 起转，45.0 °C 满速，之间线性；单位是十分之一摄氏度。
+constexpr int16_t kFanStartDeciC = 300;
+constexpr int16_t kFanFullDeciC = 450;
 
 class TruckCore {
 public:
@@ -49,6 +52,9 @@ public:
 
     // 光敏亮度百分比，0 最暗、100 最亮。
     void onLightSample(uint8_t lightPct, uint32_t nowMs);
+
+    // 一次 DHT11 采样；校验失败的采样不改变温度和湿度。
+    void onClimateSample(const ClimateSample &sample, uint32_t nowMs);
 
     // 处理一条 IoTDA 命令载荷：校验、生效并经端口下发回执。两个视图只在调用期间有效。
     CommandOutcome onCommand(std::string_view requestId, std::string_view json, uint32_t nowMs);
@@ -79,6 +85,10 @@ private:
     EdgePolicy policy_;
     uint8_t lightPct_ = 100;  // 取得第一个采样前按明亮处理
     bool headlightOn_ = false;
+    bool hasClimate_ = false;  // 取得第一个有效采样前不上报温湿度
+    int16_t tempDeciC_ = 0;
+    uint8_t humidityPct_ = 0;
+    uint8_t fanPct_ = 0;
     char receipt_[160];
 };
 

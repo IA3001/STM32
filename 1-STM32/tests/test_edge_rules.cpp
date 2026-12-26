@@ -193,3 +193,36 @@ TEST(turning_auto_headlight_back_on_applies_the_current_light_reading_at_once)
 
     CHECK_EQ(port.outputs().lampMask, 3);  // 不等下一次采样
 }
+
+TEST(fan_follows_a_linear_curve_between_30_and_45_degrees)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 0}));
+    CHECK_EQ(port.outputs().lampMask, 2);  // 风冷灯灭
+
+    core.onClimateSample(climate(300, 56), 10);  // 30.0 °C 起转温度：仍为 0
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 0}));
+    CHECK_EQ(port.outputs().lampMask, 2);
+
+    core.onClimateSample(climate(310, 56), 20);  // 31.0 °C：100 × 1 / 15 = 6.67 → 7
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 7}));
+    CHECK_EQ(port.outputs().lampMask, 10);  // 锁定灯 2 + 风冷灯 8
+
+    core.onClimateSample(climate(330, 56), 30);  // 33.0 °C：20
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 20}));
+
+    core.onClimateSample(climate(370, 56), 40);  // 37.0 °C：46.67 → 47
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 47}));
+
+    core.onClimateSample(climate(450, 56), 50);  // 45.0 °C 满速
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 100}));
+
+    core.onClimateSample(climate(500, 56), 60);  // 超过满速温度仍为 100
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 100}));
+
+    core.onClimateSample(climate(250, 56), 70);  // 25.0 °C：停转，风冷灯灭
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 0}));
+    CHECK_EQ(port.outputs().lampMask, 2);
+}

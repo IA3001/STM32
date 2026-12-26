@@ -15,6 +15,21 @@ bool reached(uint32_t now, uint32_t deadline)
     return static_cast<int32_t>(now - deadline) >= 0;
 }
 
+// 风扇曲线（契约 4.2）：FanPct = round(100 × (Temp − 30.0) / 15.0)，两端截到 0 和 100。
+// 温度用十分之一摄氏度的整数运算：先乘 2 再加分母的一半，使恰好一半时向上取整。
+uint8_t fanCurve(int16_t tempDeciC)
+{
+    if (tempDeciC <= kFanStartDeciC) {
+        return 0;
+    }
+    if (tempDeciC >= kFanFullDeciC) {
+        return 100;
+    }
+    const int span = kFanFullDeciC - kFanStartDeciC;
+    const int scaled = (tempDeciC - kFanStartDeciC) * 100;
+    return static_cast<uint8_t>((2 * scaled + span) / (2 * span));
+}
+
 // 把带符号百分比裁剪到 ±limit 后变成轮子输出；0 表示滑行（PWM 与方向脚全低）。
 WheelOutput toWheel(int signedPct, int limit)
 {
@@ -59,6 +74,20 @@ void TruckCore::onLightSample(uint8_t lightPct, uint32_t nowMs)
     refreshOutputs();
 }
 
+void TruckCore::onClimateSample(const ClimateSample &sample, uint32_t nowMs)
+{
+    now_ = nowMs;
+    runTimers();
+    if (!sample.valid) {
+        return;  // 校验失败时保持上一次有效值
+    }
+    hasClimate_ = true;
+    tempDeciC_ = sample.tempDeciC;
+    humidityPct_ = sample.humidityPct;
+    applyEdgeRules();
+    refreshOutputs();
+}
+
 // 边缘自治规则。策略关闭的那一项保持当时的输出不变。
 void TruckCore::applyEdgeRules()
 {
@@ -69,6 +98,9 @@ void TruckCore::applyEdgeRules()
         } else if (lightPct_ >= kHeadlightOffPct) {
             headlightOn_ = false;
         }
+    }
+    if (policy_.autoFan) {
+        fanPct_ = fanCurve(tempDeciC_);
     }
 }
 
@@ -158,6 +190,10 @@ void TruckCore::refreshOutputs()
     }
     if (actuatorMode_ == ActuatorMode::Load || actuatorMode_ == ActuatorMode::Dump) {
         outputs.lampMask |= static_cast<uint8_t>(Lamp::Load);
+    }
+    outputs.fan.powerPct = fanPct_;
+    if (fanPct_ > 0) {
+        outputs.lampMask |= static_cast<uint8_t>(Lamp::Fan);
     }
     outputs.beeperOn = alarm_ && (now_ - alarmStartedAt_) % kBeeperPeriodMs < kBeeperOnMs;
     // 告警且鸣响时五对灯全亮并暂停流水，其余时候跟随 AmbientOn 开关。
