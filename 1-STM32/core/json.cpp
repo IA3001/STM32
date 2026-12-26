@@ -157,6 +157,7 @@ bool value(Cursor &c)
             return true;
         }
         for (;;) {
+            skipSpace(c);  // 开头或逗号之后的空白；逗号后直接是结束括号会在下面因缺少成员而失败
             if (ch == '{') {
                 if (c.pos >= c.text.size() || c.text[c.pos] != '"' || !string(c)) {
                     return false;
@@ -175,7 +176,7 @@ bool value(Cursor &c)
                 return c.ok = false;
             }
             if (c.text[c.pos] == ',') {
-                ++c.pos;  // 尾随逗号会在下一轮因为缺少成员而失败
+                ++c.pos;
                 continue;
             }
             if (c.text[c.pos] == close) {
@@ -264,6 +265,7 @@ bool Object::next(Member &member)
         return false;
     }
     ++c.pos;
+    skipSpace(c);  // 值的原文从第一个非空白字符开始
     const size_t valueStart = c.pos;
     if (!value(c)) {
         done_ = true;

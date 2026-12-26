@@ -206,7 +206,13 @@ std::string_view commandName(CommandKind kind)
 
 bool parseCommand(std::string_view jsonText, Command &command)
 {
-    // 规则 1：可解析，且顶层是一个对象。
+    // 规则 1：可解析，且顶层是一个对象（允许 JSON 规定的前导空白）。
+    size_t start = 0;
+    while (start < jsonText.size() && (jsonText[start] == ' ' || jsonText[start] == '\t' ||
+                                       jsonText[start] == '\n' || jsonText[start] == '\r')) {
+        ++start;
+    }
+    jsonText = jsonText.substr(start);
     if (jsonText.empty() || jsonText.front() != '{' || !json::isValid(jsonText)) {
         return false;
     }
@@ -216,10 +222,8 @@ bool parseCommand(std::string_view jsonText, Command &command)
     std::string_view name;
     std::string_view paras;
     Type parasType = Type::Null;
-    for (int count = 0; top.next(member); ++count) {
-        if (count >= 3) {
-            return false;  // 顶层恰好三个字段
-        }
+    // 顶层恰好三个字段：多出的字段不是未知键就是重复键，都会在下面被拒绝。
+    for (; top.next(member);) {
         std::string_view *slot = nullptr;
         if (member.key == "service_id") {
             slot = &service;
