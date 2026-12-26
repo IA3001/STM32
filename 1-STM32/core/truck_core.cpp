@@ -166,6 +166,12 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
     return true;
 }
 
+void TruckCore::setCloudSubscribed(bool subscribed, uint32_t nowMs)
+{
+    cloudSubscribed_ = subscribed;
+    tick(nowMs);
+}
+
 void TruckCore::reportProperties(uint32_t nowMs)
 {
     tick(nowMs);
@@ -250,6 +256,9 @@ void TruckCore::refreshOutputs()
     }
     if (actuatorMode_ == ActuatorMode::Load || actuatorMode_ == ActuatorMode::Dump) {
         outputs.lampMask |= static_cast<uint8_t>(Lamp::Load);
+    }
+    if (cloudSubscribed_) {
+        outputs.lampMask |= static_cast<uint8_t>(Lamp::Cloud);
     }
     outputs.fan.powerPct = fanPct_;
     if (fanPct_ > 0) {

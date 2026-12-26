@@ -56,6 +56,7 @@ public:
 
     // 上报当前快照。由链路适配器在订阅成功时和在线期间调用。
     void reportProperties(uint32_t nowMs);
+    void setCloudSubscribed(bool subscribed, uint32_t nowMs);
 
 private:
     // 把已校验的命令作用到状态上，返回 Executed 或 Rejected。
@@ -73,6 +74,7 @@ private:
     bool motorArmed_ = false;
     bool ambientOn_ = true;
     bool safetyHold_ = false;
+    bool cloudSubscribed_ = false;
     ActuatorMode actuatorMode_ = ActuatorMode::Idle;
     bool alarm_ = false;
     uint32_t alarmStartedAt_ = 0;
