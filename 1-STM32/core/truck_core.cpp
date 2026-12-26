@@ -151,6 +151,12 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
             command.durationMs = motor->ttl100ms * 100;
             applyCommand(command, nowMs);
         }
+    } else if (const auto actuator = decodeActuatorCan(frame)) {
+        command.kind = CommandKind::ActuatorAction;
+        command.mode = actuator->mode;
+        command.alarm = actuator->alarm;
+        applyCommand(command, nowMs);
+        policy_.speedLimitPct = static_cast<uint8_t>(actuator->speedLimitPct);
     } else {
         return false;
     }

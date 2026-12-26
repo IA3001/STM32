@@ -9,7 +9,7 @@
 namespace smartmine {
 
 // 装卸动作模式，属性 ActuatorMode 的四个取值。
-enum class ActuatorMode :uint8_t { Idle, Load, Dump, Alarm };
+enum class ActuatorMode : uint8_t { Idle = 0, Load = 1, Dump = 2, Alarm = 3 };
 
 // 命令回执的 result_code，含义见契约 2.3。
 enum class ResultCode :uint8_t { Executed = 0, Invalid = 1, Rejected = 2 };

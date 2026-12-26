@@ -54,3 +54,40 @@ TEST(motor_can_decodes_signed_bytes_and_uses_the_same_watchdog_and_lock_as_mqtt)
     CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
     CHECK_EQ(port.outputs().lampMask, 2);
 }
+
+TEST(actuator_can_limits_speed_without_reenabling_automatic_policies_and_latches_safety)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onCommand("p", R"({"service_id":"SmartCockpit","command_name":"EdgePolicy","paras":{"auto_headlight":false,"auto_fan":false,"speed_limit_pct":100}})", 1);
+    core.onLightSample(10, 2);
+    core.onClimateSample({true, 450, 56}, 3);
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "013C0005"), 4));
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE03, "010028"), 5));
+    CHECK_EQ(port.outputs().lampMask, 4);
+    CHECK_EQ(port.outputs().fan.powerPct, 0);
+    CHECK_EQ(port.outputs().leftWheel.powerPct, 40);
+
+    const auto encoded = encodeCan(ActuatorCan{ActuatorMode::Alarm, true, 40});
+    CHECK(encoded.has_value());
+    CHECK_EQ(encoded->id, 0x1ABCDE03u);
+    CHECK(encoded->extended && !encoded->remote);
+    CHECK_EQ(encoded->size, 3);
+    CHECK_EQ(encoded->data[0], 3);
+    CHECK_EQ(encoded->data[1], 1);
+    CHECK_EQ(encoded->data[2], 0x28);
+    CHECK(!encodeCan(ActuatorCan{ActuatorMode::Load, false, 19}));
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE03, "030128"), 6));
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().lampMask, 2);
+    CHECK(port.outputs().beeperOn);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::HoldAllOn);
+    CHECK(!core.onCanFrame(canFrame(0x1ABCDE02, "013C0005"), 7));
+    CHECK(!core.onCanFrame(canFrame(0x1ABCDE02, "00000001"), 8));
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE03, "020028"), 9));
+    CHECK_EQ(port.outputs().lampMask, 6);
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "013C0005"), 10));
+    CHECK_EQ(port.outputs().leftWheel.powerPct, 40);
+}

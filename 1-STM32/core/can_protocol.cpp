@@ -20,6 +20,12 @@ bool validMotor(MotorCan command)
            command.ttl100ms >= 1 && command.ttl100ms <= 20;
 }
 
+bool validActuator(ActuatorCan command)
+{
+    return command.mode <= ActuatorMode::Alarm &&
+           command.speedLimitPct >= 20 && command.speedLimitPct <= 100;
+}
+
 }  // 匿名命名空间
 
 CanFrame encodeCan(AmbientCan command)
@@ -52,6 +58,25 @@ std::optional<MotorCan> decodeMotorCan(const CanFrame &frame)
     }
     const MotorCan command{frame.data[0] == 1, signedByte(frame.data[1]), signedByte(frame.data[2]), frame.data[3]};
     return validMotor(command) ? std::optional<MotorCan>{command} : std::nullopt;
+}
+
+std::optional<CanFrame> encodeCan(ActuatorCan command)
+{
+    if (!validActuator(command)) {
+        return std::nullopt;
+    }
+    return CanFrame{kActuatorCanId, true, false, 3,
+                    {static_cast<uint8_t>(command.mode), static_cast<uint8_t>(command.alarm),
+                     static_cast<uint8_t>(command.speedLimitPct)}};
+}
+
+std::optional<ActuatorCan> decodeActuatorCan(const CanFrame &frame)
+{
+    if (!matches(frame, kActuatorCanId, 3) || frame.data[1] > 1) {
+        return std::nullopt;
+    }
+    const ActuatorCan command{static_cast<ActuatorMode>(frame.data[0]), frame.data[1] == 1, frame.data[2]};
+    return validActuator(command) ? std::optional<ActuatorCan>{command} : std::nullopt;
 }
 
 }  // namespace smartmine

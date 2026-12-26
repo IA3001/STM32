@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/commands.hpp"
+
 #include <cstdint>
 #include <optional>
 
@@ -15,6 +17,7 @@ struct CanFrame {
 
 constexpr uint32_t kAmbientCanId = 0x1ABCDE01;
 constexpr uint32_t kMotorCanId = 0x1ABCDE02;
+constexpr uint32_t kActuatorCanId = 0x1ABCDE03;
 
 struct AmbientCan {
     bool on;
@@ -32,5 +35,14 @@ struct MotorCan {
 
 std::optional<CanFrame> encodeCan(MotorCan command);
 std::optional<MotorCan> decodeMotorCan(const CanFrame &frame);
+
+struct ActuatorCan {
+    ActuatorMode mode;
+    bool alarm;
+    int speedLimitPct;
+};
+
+std::optional<CanFrame> encodeCan(ActuatorCan command);
+std::optional<ActuatorCan> decodeActuatorCan(const CanFrame &frame);
 
 }  // namespace smartmine
