@@ -1,0 +1,180 @@
+BL51 BANKED LINKER/LOCATER V6.22.2.0                                                    05/26/2020  10:06:41  PAGE 1
+
+
+BL51 BANKED LINKER/LOCATER V6.22.2.0, INVOKED BY:
+D:\KEIL_V5\C51\BIN\BL51.EXE ..\Output\main.obj, ..\Output\delay.obj TO ..\Output\BKM51 PRINT (..\Listing\BKM51.m51) RAMS
+>> IZE (256)
+
+
+MEMORY MODEL: SMALL
+
+
+INPUT MODULES INCLUDED:
+  ..\Output\main.obj (MAIN)
+  ..\Output\delay.obj (DELAY)
+  D:\KEIL_V5\C51\LIB\C51S.LIB (?C_STARTUP)
+  D:\KEIL_V5\C51\LIB\C51S.LIB (?C?CLDPTR)
+
+
+LINK MAP OF MODULE:  ..\Output\BKM51 (MAIN)
+
+
+            TYPE    BASE      LENGTH    RELOCATION   SEGMENT NAME
+            -----------------------------------------------------
+
+            * * * * * * *   D A T A   M E M O R Y   * * * * * * *
+            REG     0000H     0008H     ABSOLUTE     "REG BANK 0"
+            DATA    0008H     0003H     UNIT         _DATA_GROUP_
+            IDATA   000BH     0001H     UNIT         ?STACK
+
+            * * * * * * *   C O D E   M E M O R Y   * * * * * * *
+            CODE    0000H     0003H     ABSOLUTE     
+            CODE    0003H     001EH     UNIT         ?PR?_DELAY_MS?DELAY
+                    0021H     0002H                  *** GAP ***
+            CODE    0023H     0003H     ABSOLUTE     
+            CODE    0026H     0049H     UNIT         ?PR?MAIN?MAIN
+            CODE    006FH     002DH     UNIT         ?CO?MAIN
+            CODE    009CH     002BH     UNIT         ?PR?_UART_SENDSTRING?MAIN
+            CODE    00C7H     0019H     UNIT         ?C?LIB_CODE
+            CODE    00E0H     0015H     UNIT         ?PR?UART_INIT?MAIN
+            CODE    00F5H     000CH     UNIT         ?C_C51STARTUP
+            CODE    0101H     0008H     UNIT         ?PR?_UART_SENDDATA?MAIN
+            CODE    0109H     0006H     UNIT         ?PR?UART_ISR?MAIN
+
+
+
+OVERLAY MAP OF MODULE:   ..\Output\BKM51 (MAIN)
+
+
+SEGMENT                             DATA_GROUP 
+  +--> CALLED SEGMENT             START    LENGTH
+-------------------------------------------------
+?C_C51STARTUP                     -----    -----
+  +--> ?PR?MAIN?MAIN
+
+?PR?MAIN?MAIN                     -----    -----
+  +--> ?PR?UART_INIT?MAIN
+  +--> ?CO?MAIN
+  +--> ?PR?_UART_SENDSTRING?MAIN
+  +--> ?PR?_DELAY_MS?DELAY
+
+?PR?_UART_SENDSTRING?MAIN         0008H    0003H
+BL51 BANKED LINKER/LOCATER V6.22.2.0                                                  05/26/2020  10:06:41  PAGE 2
+
+
+  +--> ?CO?MAIN
+  +--> ?PR?_UART_SENDDATA?MAIN
+
+
+
+SYMBOL TABLE OF MODULE:  ..\Output\BKM51 (MAIN)
+
+  VALUE           TYPE          NAME
+  ----------------------------------
+
+  -------         MODULE        MAIN
+  C:0000H         SYMBOL        _ICE_DUMMY_
+  B:00A8H.7       PUBLIC        EA
+  B:00A8H.4       PUBLIC        ES
+  B:0098H.0       PUBLIC        RI
+  B:0098H.1       PUBLIC        TI
+  C:00A2H         PUBLIC        _UART_SendString
+  C:0026H         PUBLIC        main
+  C:0101H         PUBLIC        _UART_SendData
+  D:0099H         PUBLIC        SBUF
+  C:00E0H         PUBLIC        UART_Init
+  D:0098H         PUBLIC        SCON
+  D:0089H         PUBLIC        TMOD
+  B:00A8H.3       PUBLIC        ET1
+  C:0109H         PUBLIC        UART_Isr
+  D:008DH         PUBLIC        TH1
+  D:008BH         PUBLIC        TL1
+  B:0088H.6       PUBLIC        TR1
+  -------         PROC          UART_INIT
+  C:00E0H         LINE#         22
+  C:00E0H         LINE#         23
+  C:00E0H         LINE#         24
+  C:00E3H         LINE#         25
+  C:00E6H         LINE#         26
+  C:00E9H         LINE#         27
+  C:00ECH         LINE#         28
+  C:00EEH         LINE#         29
+  C:00F0H         LINE#         30
+  C:00F2H         LINE#         31
+  C:00F4H         LINE#         32
+  -------         ENDPROC       UART_INIT
+  -------         PROC          _UART_SENDDATA
+  D:0007H         SYMBOL        dat
+  C:0101H         LINE#         34
+  C:0101H         LINE#         35
+  C:0101H         LINE#         36
+  C:0103H         LINE#         37
+  C:0106H         LINE#         38
+  C:0108H         LINE#         39
+  -------         ENDPROC       _UART_SENDDATA
+  -------         PROC          L?0014
+  -------         ENDPROC       L?0014
+  -------         PROC          _UART_SENDSTRING
+  D:0008H         SYMBOL        s
+  C:00A2H         LINE#         41
+  C:00A8H         LINE#         42
+  C:00A8H         LINE#         43
+BL51 BANKED LINKER/LOCATER V6.22.2.0                                                  05/26/2020  10:06:41  PAGE 3
+
+
+  C:00B3H         LINE#         44
+  C:00B3H         LINE#         45
+  C:00C4H         LINE#         46
+  C:00C6H         LINE#         47
+  -------         ENDPROC       _UART_SENDSTRING
+  -------         PROC          MAIN
+  C:0026H         LINE#         50
+  C:0026H         LINE#         51
+  C:0026H         LINE#         52
+  C:0029H         LINE#         54
+  C:0029H         LINE#         55
+  C:0029H         LINE#         58
+  C:0032H         LINE#         59
+  C:0039H         LINE#         63
+  C:0042H         LINE#         64
+  C:0049H         LINE#         65
+  C:004CH         LINE#         66
+  C:0053H         LINE#         67
+  C:005CH         LINE#         68
+  C:0063H         LINE#         69
+  C:0066H         LINE#         70
+  C:006DH         LINE#         73
+  -------         ENDPROC       MAIN
+  -------         PROC          UART_ISR
+  C:0109H         LINE#         76
+  C:0109H         LINE#         78
+  C:010CH         LINE#         79
+  C:010CH         LINE#         80
+  C:010EH         LINE#         81
+  C:010EH         LINE#         82
+  -------         ENDPROC       UART_ISR
+  -------         ENDMOD        MAIN
+
+  -------         MODULE        DELAY
+  C:0000H         SYMBOL        _ICE_DUMMY_
+  C:0003H         PUBLIC        _delay_ms
+  -------         PROC          _DELAY_MS
+  D:0006H         SYMBOL        ms
+  -------         DO            
+  D:0006H         SYMBOL        a
+  D:0004H         SYMBOL        b
+  -------         ENDDO         
+  C:0003H         LINE#         5
+  C:0003H         LINE#         6
+  C:0003H         LINE#         8
+  C:000CH         LINE#         9
+  C:0020H         LINE#         10
+  -------         ENDPROC       _DELAY_MS
+  -------         ENDMOD        DELAY
+
+  -------         MODULE        ?C?CLDPTR
+  C:00C7H         PUBLIC        ?C?CLDPTR
+  -------         ENDMOD        ?C?CLDPTR
+
+Program Size: data=12.0 xdata=0 code=269
+LINK/LOCATE RUN COMPLETE.  0 WARNING(S),  0 ERROR(S)

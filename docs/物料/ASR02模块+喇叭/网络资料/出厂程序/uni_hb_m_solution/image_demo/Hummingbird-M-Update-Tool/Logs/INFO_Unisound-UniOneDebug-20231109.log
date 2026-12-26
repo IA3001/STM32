@@ -1,0 +1,20 @@
+Log file created at: 2023/11/09 15:17:54  PID: 13912
+Running on machine: SD-20220426SDPK
+Log line format: [IWEF]mmdd hh:mm:ss.uuuuuu threadid file:line] msg
+I1109 15:17:54.173689 13124 code_page.cpp:268] in function[Unisound::OutputDebugPrintf], version: V1.0.1 
+ 
+I1109 15:22:12.666474 13124 UniOneDebugToolDlg.cpp:957] in function[CUniOneDebugToolDlg::StartBurn], opening Serial Port 3 
+I1109 15:22:12.675474 13124 code_page.cpp:268] in function[Unisound::OutputDebugPrintf], COM put_setting 921600, N, 8, 1 port:3 
+ 
+Log file created at: 2023/11/09 15:24:25  PID: 14160
+Running on machine: SD-20220426SDPK
+Log line format: [IWEF]mmdd hh:mm:ss.uuuuuu threadid file:line] msg
+I1109 15:24:25.404067 15324 code_page.cpp:268] in function[Unisound::OutputDebugPrintf], version: V1.0.1 
+ 
+I1109 15:27:07.681349 15324 UniOneDebugToolDlg.cpp:957] in function[CUniOneDebugToolDlg::StartBurn], opening Serial Port 3 
+I1109 15:27:07.689348 15324 code_page.cpp:268] in function[Unisound::OutputDebugPrintf], COM put_setting 921600, N, 8, 1 port:3 
+ 
+I1109 15:28:12.171036 14968 code_page.cpp:268] in function[Unisound::OutputDebugPrintf], COM3 XmodermSendFile detected CCC, start send file 
+ 
+I1109 15:28:12.178037 14968 code_page.cpp:268] in function[Unisound::OutputDebugPrintf], COM3 ReadSendFile uni_app_release_update.bin m_iTransferTimes finished 1269 
+ 
