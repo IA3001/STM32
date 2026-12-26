@@ -136,6 +136,38 @@ bool parseActuatorAction(std::string_view paras, Command &command)
     return haveMode && haveAlarm;
 }
 
+bool parseEdgePolicy(std::string_view paras, Command &command)
+{
+    constexpr int kMinSpeedLimit = 20;
+    constexpr int kMaxSpeedLimit = 100;
+    Object object(paras);
+    Member member;
+    bool haveHeadlight = false;
+    bool haveFan = false;
+    bool haveLimit = false;
+    while (object.next(member)) {
+        if (member.key == "auto_headlight" && !haveHeadlight &&
+            (member.type == Type::True || member.type == Type::False)) {
+            haveHeadlight = true;
+            command.policy.autoHeadlight = member.type == Type::True;
+        } else if (member.key == "auto_fan" && !haveFan &&
+                   (member.type == Type::True || member.type == Type::False)) {
+            haveFan = true;
+            command.policy.autoFan = member.type == Type::True;
+        } else if (member.key == "speed_limit_pct" && !haveLimit && member.type == Type::Number) {
+            int limit = 0;
+            if (!json::parseInt(member.raw, limit) || limit < kMinSpeedLimit || limit > kMaxSpeedLimit) {
+                return false;
+            }
+            haveLimit = true;
+            command.policy.speedLimitPct = static_cast<uint8_t>(limit);
+        } else {
+            return false;
+        }
+    }
+    return haveHeadlight && haveFan && haveLimit;
+}
+
 struct CommandSpec {
     std::string_view name;
     CommandKind kind;
@@ -147,6 +179,7 @@ constexpr CommandSpec kCommands[] = {
     {"CarEnable", CommandKind::CarEnable, parseCarEnable},
     {"VehicleMotion", CommandKind::VehicleMotion, parseVehicleMotion},
     {"ActuatorAction", CommandKind::ActuatorAction, parseActuatorAction},
+    {"EdgePolicy", CommandKind::EdgePolicy, parseEdgePolicy},
 };
 
 const CommandSpec *findCommand(std::string_view name)
@@ -244,6 +277,14 @@ size_t formatReceipt(const Command &command, ResultCode code, char *out, size_t 
             length = std::snprintf(out, capacity,
                                    "{\"result_code\":0,\"paras\":{\"throttle\":%d,\"steer\":%d,\"duration_ms\":%d}}",
                                    command.throttle, command.steer, command.durationMs);
+            break;
+        case CommandKind::EdgePolicy:
+            length = std::snprintf(out, capacity,
+                                   "{\"result_code\":0,\"paras\":{\"auto_headlight\":%s,\"auto_fan\":%s,"
+                                   "\"speed_limit_pct\":%d}}",
+                                   command.policy.autoHeadlight ? "true" : "false",
+                                   command.policy.autoFan ? "true" : "false",
+                                   command.policy.speedLimitPct);
             break;
         case CommandKind::ActuatorAction: {
             const std::string_view mode = modeName(command.mode);

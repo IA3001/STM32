@@ -118,7 +118,8 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
         ambientOn_ = command.on;
         return ResultCode::Executed;
     case CommandKind::EdgePolicy:
-        return ResultCode::Invalid;
+        policy_ = command.policy;  // 整体替换，立即作用于正在进行的运动
+        return ResultCode::Executed;
     }
     return ResultCode::Invalid;
 }
