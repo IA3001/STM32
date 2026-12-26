@@ -7,6 +7,18 @@
 /backup/
 /docs/dev/
 
+# STM32 构建产物和本机工具链
+/1-STM32/build/
+/1-STM32/build-*/
+/1-STM32/cmake-build-*/
+/1-STM32/OBJ/
+/1-STM32/toolchains/
+/1-STM32/CMakeUserPresets.json
+
+# Python 虚拟环境和字节码缓存
+.venv/
+__pycache__/
+
 # 部署凭据和固件镜像中可能包含的设备密钥
 .env
 .env.*
@@ -25,7 +37,7 @@ secrets.properties
 *.elf
 *.bin
 
-# 课程资料的本机副本。沿用 master 对安装包、媒体和生成物的忽略规则。
+# 课程资料的本机副本，包括安装包、媒体和生成物。
 /docs/**/*.a
 /docs/**/*.bak
 /docs/**/*.dll

@@ -1,6 +1,6 @@
 # Kotlin 车机
 
-车机用 Kotlin 和 Jetpack Compose 提供「车况、控制、设置」三个入口。宽屏左侧显示菜单，窄屏在底部显示菜单。实验 APK 使用独立包名 `com.miningtruck.experiment.hmi`，可以和 `master` 的车机同时安装。
+车机用 Kotlin 和 Jetpack Compose 提供「车况、控制、设置」三个入口。宽屏左侧显示菜单，窄屏在底部显示菜单。实验 APK 使用独立包名 `com.miningtruck.experiment.hmi`，可以和 `course-archive` 标签中的课程版车机同时安装。
 
 上手顺序是先运行本地样例，再导入本组配置，最后与板子验收氛围灯。相机和车内直连的分工见 [2-HMI 开发入口](../README.md)。
 
