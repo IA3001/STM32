@@ -24,3 +24,23 @@ secrets.properties
 *.hex
 *.elf
 *.bin
+
+# 课程资料的本机副本。沿用 master 对安装包、媒体和生成物的忽略规则。
+/docs/**/*.a
+/docs/**/*.bak
+/docs/**/*.dll
+/docs/**/*.exe
+/docs/**/*.lnp
+/docs/**/*.lst
+/docs/**/*.mp3
+/docs/**/*.mp4
+/docs/**/*.obj
+/docs/**/*.plg
+/docs/**/*.pyc
+/docs/**/*.uvguix.*
+/docs/**/*.wav
+/docs/**/*.wmv
+/docs/**/*.zip
+/docs/**/OBJ/
+/docs/**/Thumbs.db
+/tools/**/*.exe

@@ -13,6 +13,12 @@
 | [3-Vue](3-Vue/README.md) | 开放矿区仿真，以及后续的实车数字孪生与调度界面 | 在目录里运行 `start.ps1` 或 `start.bat`。按终端地址打开首页，接管作业员并试驾。 |
 | [CAN 台架](can-simulator/README.md) | 从 CLI 或浏览器复现氛围灯命令并查看回执 | 在根目录运行 `python can-simulator/src/can_tool.py demo`。虚拟模式只需 Python。 |
 
+## 课程资料与联调记录
+
+- 课程任务和模板在 [`icongyou/`](icongyou/)，课堂转写在 [`records/`](records/)。
+- CAN 手册、引脚表、板卡说明和供应商例程在 [`docs/`](docs/)，文档转换工具的源码在 [`tools/`](tools/)。
+- 云端配置、MCP、CAN 和三端联调过程见[联调经验](notes/智慧矿卡_联调经验.md)。
+
 ## 通信架构
 
 ```mermaid
