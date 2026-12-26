@@ -17,7 +17,12 @@ TEST(ambient_can_and_mqtt_share_the_same_switch_and_duplicate_frames_do_not_rest
     CHECK(core.onCanFrame(canFrame(0x1ABCDE01, "01"), 3));
     CHECK_EQ(port.applyCount(), writes);
     CHECK_EQ(port.receipts().size(), 1u);  // CAN 不发送 MQTT 回执
-    CHECK_EQ(encodeCan(AmbientCan{true}).data[0], 1);
+    const auto encoded = encodeCan(AmbientCan{true});
+    CHECK_EQ(encoded.id, 0x1ABCDE01u);
+    CHECK(encoded.extended && !encoded.remote);
+    CHECK_EQ(encoded.size, 1);
+    CHECK_EQ(encoded.data[0], 1);
+    CHECK_EQ(encodeCan(AmbientCan{false}).data[0], 0);
 }
 
 TEST(motor_can_decodes_signed_bytes_and_uses_the_same_watchdog_and_lock_as_mqtt)
