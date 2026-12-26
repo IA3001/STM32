@@ -5,6 +5,93 @@
 using namespace smartmine;
 using smartmine::test::FakePort;
 
+namespace {
+
+// 构造并下发一条 VehicleMotion 命令。
+CommandOutcome motion(TruckCore &core, int throttle, int steer, int durationMs, uint32_t nowMs)
+{
+    char json[160];
+    std::snprintf(json, sizeof(json),
+                  "{\"service_id\":\"SmartCockpit\",\"command_name\":\"VehicleMotion\","
+                  "\"paras\":{\"throttle\":%d,\"steer\":%d,\"duration_ms\":%d}}",
+                  throttle, steer, durationMs);
+    return core.onCommand("motion", json, nowMs);
+}
+
+CommandOutcome enable(TruckCore &core, bool armed, uint32_t nowMs)
+{
+    return core.onCommand("enable",
+                          armed ? R"({"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"armed":true}})"
+                                : R"({"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"armed":false}})",
+                          nowMs);
+}
+
+}  // 匿名命名空间
+
+TEST(watchdog_zeroes_the_wheels_when_the_accepted_duration_elapses_and_keeps_drive_armed)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    enable(core, true, 0);
+    motion(core, 40, 0, 300, 10);
+
+    core.tick(309);
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 40}));
+
+    core.tick(310);
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Coast, 0}));
+    CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Coast, 0}));
+    CHECK_EQ(port.outputs().lampMask, 0);  // 看门狗到期不改变 MotorArmed，锁定灯保持熄灭
+}
+
+TEST(watchdog_caps_the_effective_duration_at_500_ms)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    enable(core, true, 0);
+    motion(core, 40, 0, 2000, 10);
+
+    core.tick(509);
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 40}));
+
+    core.tick(510);  // 10 + min(2000, 500)
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Coast, 0}));
+}
+
+TEST(a_new_motion_command_restarts_the_watchdog)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    enable(core, true, 0);
+    motion(core, 40, 0, 500, 0);
+    motion(core, 40, 0, 500, 400);
+
+    core.tick(899);
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 40}));
+
+    core.tick(900);
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Coast, 0}));
+}
+
+TEST(a_shorter_motion_command_shortens_the_watchdog_instead_of_extending_it)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    enable(core, true, 0);
+    motion(core, 40, 0, 500, 0);
+    motion(core, 40, 0, 100, 400);  // 看门狗重置为 400 + 100
+
+    core.tick(499);
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 40}));
+
+    core.tick(500);
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Coast, 0}));
+}
+
 TEST(boot_keeps_drive_locked_with_zero_outputs)
 {
     FakePort port;

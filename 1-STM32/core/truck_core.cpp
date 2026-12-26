@@ -4,8 +4,15 @@ namespace smartmine {
 
 namespace {
 
-int clamp(int value, int low, int high){
+int clamp(int value, int low, int high)
+{
     return value < low ? low : (value > high ? high : value);
+}
+
+// 毫秒计时对 32 位回绕安全：now 不早于 deadline 时为 true。
+bool reached(uint32_t now, uint32_t deadline)
+{
+    return static_cast<int32_t>(now - deadline) >= 0;
 }
 
 // 把带符号百分比裁剪到 ±limit 后变成轮子输出；0 表示滑行（PWM 与方向脚全低）。
@@ -34,6 +41,20 @@ void TruckCore::init(uint32_t nowMs)
 {
     now_ = nowMs;
     refreshOutputs();
+}
+
+void TruckCore::tick(uint32_t nowMs)
+{
+    now_ = nowMs;
+    runTimers();
+    refreshOutputs();
+}
+
+void TruckCore::runTimers()
+{
+    if (motionActive_ && reached(now_, motionDeadline_)) {
+        motionActive_ = false;  // 看门狗到期：油门和转向归零，MotorArmed 不变
+    }
 }
 
 CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view json, uint32_t nowMs)

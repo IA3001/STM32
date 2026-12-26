@@ -38,12 +38,17 @@ public:
     // 上电：输出全部为零、动力锁定、只有锁定灯亮、氛围灯按 v0.1 自动流水。
     void init(uint32_t nowMs);
 
+    // 主循环每轮调用：推进与时间有关的规则（看门狗等到期归零等）。
+    void tick(uint32_t nowMs);
+
     // 处理一条 IoTDA 命令载荷：校验、生效并经端口下发回执。两个视图只在调用期间有效。
     CommandOutcome onCommand(std::string_view requestId, std::string_view json, uint32_t nowMs);
 
 private:
     // 把已校验的命令作用到状态上，返回 Executed 或 Rejected。
     ResultCode applyCommand(const Command &command, uint32_t nowMs);
+    // 推进与时间有关的规则。
+    void runTimers();
     // 由状态推导执行器输出，有变化时才下发。
     void refreshOutputs();
 
