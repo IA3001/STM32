@@ -14,7 +14,7 @@ uv run --locked python -E src/can_tool.py demo
 
 ## 实物台架
 
-按[固件验收步骤](../README.md#台架测试帧)连接 CAN 总线，保持电机动力供电断开。使用课程 CAN 模拟器配套的 `driver/x64/ControlCAN.dll`，各组在本机通过 `CAN_CONTROL_DLL` 指定路径。台架参数为设备类型 `4`、通道 `0`、`500 kbit/s`。适配器和 STM32 是台架上的仅有两个节点时，使用 `-BenchCanAck` 构建并烧录固件。使用 `--verify-port` 前，先释放该串口。
+按[固件验收步骤](../README.md#台架测试帧)连接 CAN 总线，保持电机动力供电断开。这一步针对 v0.1 的氛围灯固件，它不驱动电机；v0.2 起的动力帧见[跨端协议契约](../../docs/smartmine-contract.md)。使用课程 CAN 模拟器配套的 `driver/x64/ControlCAN.dll`，各组在本机通过 `CAN_CONTROL_DLL` 指定路径。台架参数为设备类型 `4`、通道 `0`、`500 kbit/s`。适配器和 STM32 是台架上的仅有两个节点时，使用 `-BenchCanAck` 构建并烧录固件。使用 `--verify-port` 前，先释放该串口。
 
 ```powershell
 $env:CAN_CONTROL_DLL = 'D:\path\to\ControlCAN.dll'
