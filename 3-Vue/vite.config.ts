@@ -1,16 +1,34 @@
 import { fileURLToPath, URL } from 'node:url'
 
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
-// https://vite.dev/config/
-export default defineConfig({
+function developmentServer(mode: string) {
+  const root = fileURLToPath(new URL('.', import.meta.url))
+  const configuredPort = loadEnv(mode, root, 'VUE_DEV_PORT').VUE_DEV_PORT?.trim()
+  if (!configuredPort) return {}
+  const port = Number(configuredPort)
+  if (!/^\d+$/.test(configuredPort) || port < 1 || port > 65535) {
+    throw new Error('VUE_DEV_PORT must be a whole number from 1 to 65535.')
+  }
+  return { port, strictPort: true }
+}
+
+// Vite 配置参考 https://vite.dev/config/
+export default defineConfig(({ command, isPreview, mode }) => ({
   plugins: [vue()],
+  server: command === 'serve' && !isPreview ? developmentServer(mode) : undefined,
   build: {
     rolldownOptions: {
       input: {
-        dashboard: fileURLToPath(new URL('./index.html', import.meta.url)),
+        world: fileURLToPath(new URL('./index.html', import.meta.url)),
+        telemetry: fileURLToPath(new URL('./telemetry.html', import.meta.url)),
         can: fileURLToPath(new URL('./can.html', import.meta.url)),
+      },
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ }],
+        },
       },
     },
   },
@@ -19,4 +37,4 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
-})
+}))

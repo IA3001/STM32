@@ -1,4 +1,4 @@
-// TSConfig for modules that run in Node.js environment via either transpilation or type-stripping.
+// 供 Node.js 环境运行的模块使用，可先转译，也可直接剥离类型。
 {
   "extends": "@tsconfig/node26/tsconfig.json",
   "include": [
@@ -9,20 +9,20 @@
     "eslint.config.*"
   ],
   "compilerOptions": {
-    // Most tools use transpilation instead of Node.js's native type-stripping.
-    // Bundler mode provides a smoother developer experience.
+    // 多数工具会先转译源码，而非使用 Node.js 自带的类型剥离。
+    // 使用打包器模式解析模块导入。
     "module": "preserve",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
 
-    // Include Node.js types and avoid accidentally including other `@types/*` packages.
+    // 只自动引入 Node.js 类型，避免把其他 `@types/*` 包一并加载。
     "types": ["node"],
 
-    // Disable emitting output during `vue-tsc --build`, which is used for type-checking only.
+    // `vue-tsc --build` 只检查类型，不生成编译产物。
     "noEmit": true,
 
-    // `vue-tsc --build` produces a .tsbuildinfo file for incremental type-checking.
-    // Specified here to keep it out of the root directory.
+    // `vue-tsc --build` 生成 .tsbuildinfo 文件，用于增量类型检查。
+    // 将该文件放在依赖目录中，避免出现在项目根目录。
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo"
   }
 }

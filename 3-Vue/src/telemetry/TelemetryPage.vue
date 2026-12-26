@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { sampleReadings } from './telemetry'
+import { sampleReadings } from './samples'
 
 const sampleIndex = ref<0 | 1>(0)
 const reading = computed(() => sampleReadings[sampleIndex.value])

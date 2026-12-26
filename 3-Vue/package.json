@@ -10,11 +10,13 @@
     "type-check": "vue-tsc --build"
   },
   "dependencies": {
+    "three": "0.170.0",
     "vue": "^3.5.47"
   },
   "devDependencies": {
     "@tsconfig/node26": "^26.0.2",
     "@types/node": "^26.6.11",
+    "@types/three": "0.170.0",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/tsconfig": "^0.9.1",
     "typescript": "~6.0.0",

@@ -1,4 +1,4 @@
-export interface VehicleReading {
+interface VehicleReading {
   deviceId: string
   sampledAt: string
   temperatureC: number

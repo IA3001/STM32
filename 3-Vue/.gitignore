@@ -1,4 +1,4 @@
-# Logs
+# 日志文件
 logs
 *.log
 npm-debug.log*
@@ -17,7 +17,7 @@ coverage
 .env.*
 !.env.example
 
-# Editor directories and files
+# 编辑器的目录和文件
 .vscode/*
 !.vscode/extensions.json
 .idea
@@ -31,12 +31,13 @@ coverage
 
 .eslintcache
 
-# Cypress
+# Cypress 测试产物
 /cypress/videos/
 /cypress/screenshots/
 
-# Vitest
+# Vitest 测试产物
 __screenshots__/
 
-# Vite
+# Vite 临时文件和运行日志
 *.timestamp-*-*.mjs
+/.runtime/
