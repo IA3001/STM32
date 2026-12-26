@@ -44,8 +44,7 @@ if ($listener) {
     return
 }
 
-$python = (Get-Command python.exe -CommandType Application -TotalCount 1).Source
-$serveArgs = @(('"{0}"' -f $canScript.Replace('/', '\')), 'serve', '--port', $Port)
+$serveArgs = @('-E', ('"{0}"' -f $canScript.Replace('/', '\')), 'serve', '--port', $Port)
 if ($Hardware) {
     if (!$Dll) { $Dll = $env:CAN_CONTROL_DLL }
     if (!$Dll -or !(Test-Path -LiteralPath $Dll -PathType Leaf)) {
@@ -55,6 +54,11 @@ if ($Hardware) {
     $serveArgs += '--mode', 'hardware', '--dll', ('"{0}"' -f $dllPath)
     if ($VerifyPort) { $serveArgs += '--verify-port', $VerifyPort }
 }
+
+$uv = Get-Command uv.exe -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
+if (!$uv) { throw 'Install uv and add it to PATH.' }
+$python = & $uv.Source run --locked --project $canRoot python -E -c 'import sys; print(sys.executable)'
+if ($LASTEXITCODE -ne 0 -or !$python) { throw 'uv could not prepare the CAN simulator Python environment.' }
 
 $logDir = Join-Path $canRoot '.runtime'
 $null = New-Item -ItemType Directory -Path $logDir -Force
@@ -70,13 +74,20 @@ while ((Get-Date) -lt $deadline -and !$server.HasExited) {
         Start-Sleep -Milliseconds 150
         continue
     }
-    if ($status.virtual.mode -eq 'virtual' -and [bool]$status.hardware -eq [bool]$Hardware -and
-        (Get-CanListener -Port $Port).OwningProcess -eq $server.Id) {
-        Write-Host "CAN simulator (PID $($server.Id)) at $url"
+    $listener = Get-CanListener -Port $Port
+    $service = Get-CanServiceProcess -Listener $listener -LauncherId $server.Id
+    if ($service -and $status.virtual.mode -eq 'virtual' -and [bool]$status.hardware -eq [bool]$Hardware) {
+        Write-Host "CAN simulator (PID $($service.Id)) at $url"
         return
     }
     Start-Sleep -Milliseconds 150
 }
 
+$listener = Get-CanListener -Port $Port
+$service = Get-CanServiceProcess -Listener $listener -LauncherId $server.Id
+if ($service) {
+    Stop-Process -InputObject $service
+    $null = $server.WaitForExit(1000)
+}
 if (!$server.HasExited) { Stop-Process -InputObject $server }
 throw "CAN simulator failed to start. See $log."

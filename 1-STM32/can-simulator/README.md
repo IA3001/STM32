@@ -1,13 +1,13 @@
 # 矿卡 CAN 台架工具
 
-在 `1-STM32/can-simulator/` 运行，使用 Python 3.11 或更新版本。CLI 和 Vue 页面共用氛围灯命令，开灯对应扩展帧 `1ABCDE01#01`，关灯对应 `1ABCDE01#00`。
+在 `1-STM32/can-simulator/` 运行。先安装 `uv` 并将它加入 `PATH`。首次启动时，`uv` 会选用 Python 3.11 或更新版本，在本目录创建 `.venv`，并按 `uv.lock` 安装 `pyserial`。CLI 和 Vue 页面共用氛围灯命令，开灯对应扩展帧 `1ABCDE01#01`，关灯对应 `1ABCDE01#00`。
 
 ## 虚拟模式
 
 ```powershell
-python src/can_tool.py ambient off
-python src/can_tool.py ambient on
-python src/can_tool.py demo
+uv run --locked python -E src/can_tool.py ambient off
+uv run --locked python -E src/can_tool.py ambient on
+uv run --locked python -E src/can_tool.py demo
 ```
 
 单次 CLI 命令输出一行 JSON。每次启动创建一辆初始开灯的虚拟矿卡，`demo` 在同一辆矿卡上依次执行关灯、开灯。网页服务在一个进程里保留虚拟灯的状态。
@@ -17,10 +17,9 @@ python src/can_tool.py demo
 按[固件验收步骤](../README.md#台架测试帧)连接 CAN 总线，保持电机动力供电断开。适配器使用老师模拟器附带的 64 位 `ControlCAN.dll`，设备类型 `4`、通道 `0`、`500 kbit/s`。默认固件使用静默监听。只有一个 USB-CAN 适配器时可用提供 ACK 的台架构建。若使用 `--verify-port`，先释放该串口再运行命令。
 
 ```powershell
-python -m pip install pyserial==3.5
 $env:CAN_CONTROL_DLL = 'D:\path\to\ControlCAN.dll'
-python src/can_tool.py ambient off --mode hardware --verify-port COM7
-python src/can_tool.py ambient on --mode hardware --verify-port COM7
+uv run --locked python -E src/can_tool.py ambient off --mode hardware --verify-port COM7
+uv run --locked python -E src/can_tool.py ambient on --mode hardware --verify-port COM7
 ```
 
 用本机的 DLL 路径和板载 CH340 端口替换示例值。也可以通过 `--dll` 传入 DLL 路径。`pyserial` 只用于 `--verify-port`。省略该选项时，工具返回适配器受理结果。
@@ -51,7 +50,7 @@ agent 可同时判断进程退出码和 JSON 的 `status`。本次执行成功�
 ```powershell
 npm --prefix ../../3-Vue ci
 npm --prefix ../../3-Vue run build
-python src/can_tool.py serve
+uv run --locked python -E src/can_tool.py serve
 ```
 
 打开 `http://localhost:8765/`。若要在网页上切换虚拟设备和真实设备，给 `serve` 传入 `--mode hardware --verify-port COM7`，并在本机配置 DLL。页面初始选择「虚拟设备」，点「真实设备」后再点击开灯或关灯，即可把命令发到战舰板。两个模式各自显示灯效状态和报文记录。

@@ -12,14 +12,17 @@ function Get-CanListener {
 }
 
 function Get-CanServiceProcess {
-    param($Listener)
+    param($Listener, [int]$LauncherId)
 
     $WhatIfPreference = $false
-    if ($Listener.LocalAddress -ne '127.0.0.1') { return }
+    if (!$Listener -or $Listener.LocalAddress -ne '127.0.0.1') { return }
     $process = Get-Process -Id $Listener.OwningProcess -ErrorAction SilentlyContinue
     if (!$process -or $process.ProcessName -ne 'python') { return }
 
     $details = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($process.Id)"
+    # Windows 虚拟环境的 Python 启动器会派生实际监听端口的解释器进程。
+    if ($LauncherId -and $process.Id -ne $LauncherId -and $details.ParentProcessId -ne $LauncherId) { return }
+
     # 兼容调整目录前启动的服务，让启停脚本仍能识别这些进程。
     $scriptPaths = @(
         [regex]::Escape($canScript)
@@ -28,7 +31,7 @@ function Get-CanServiceProcess {
         '(?:(?:1-STM32[/\\])?can-simulator[/\\](?:src[/\\])?|src[/\\])can_tool\.py'
     ) -join '|'
     $scriptArgument = '(?:"(?:{0})"|(?:{0}))' -f $scriptPaths
-    if ($details.CommandLine -match ('^\s*(?:"[^"]+"|\S+)\s+' + $scriptArgument + '\s+serve(?:\s|$)')) {
+    if ($details.CommandLine -match ('^\s*(?:"[^"]+"|\S+)\s+(?:-E\s+)?' + $scriptArgument + '\s+serve(?:\s|$)')) {
         $process
     }
 }

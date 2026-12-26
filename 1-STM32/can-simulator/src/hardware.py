@@ -85,7 +85,7 @@ def stm32_console(port_name):
     try:
         from serial import Serial
     except ImportError as error:
-        raise RuntimeError("Install pyserial to use --verify-port.") from error
+        raise RuntimeError("请通过 uv 启动 CAN 台架，以加载串口回读依赖 pyserial。") from error
 
     port = Serial(baudrate=115200, timeout=0.15)
     port.port = port_name

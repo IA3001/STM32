@@ -11,7 +11,7 @@
 | [1-STM32](1-STM32/README.md) | 战舰板、灯效、CAN 收帧和 IoTDA 设备侧接入 | 在目录里运行 `build.ps1` 或 `build.bat`。按固件说明烧录后先看 USART1 启动日志和心跳。 |
 | [2-HMI](2-HMI/README.md) | Android 车机、车况、车辆控制和后续的平板相机识别 | 在 Android Studio 打开 `2-HMI/android/`，用 JDK 17 构建运行。先在「车况」切换两条样例。 |
 | [3-Vue](3-Vue/README.md) | 开放矿区仿真，以及后续的实车数字孪生与调度界面 | 在目录里运行 `start.ps1` 或 `start.bat`。按终端地址打开首页，接管作业员并试驾。 |
-| [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器复现氛围灯命令并查看回执 | 在根目录运行 `python 1-STM32/can-simulator/src/can_tool.py demo`。虚拟模式只需 Python。 |
+| [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器复现氛围灯命令并查看回执 | 安装 `uv` 后，在根目录运行 `uv run --locked --project 1-STM32/can-simulator python -E 1-STM32/can-simulator/src/can_tool.py demo`。 |
 
 ## 课程资料与联调记录
 
