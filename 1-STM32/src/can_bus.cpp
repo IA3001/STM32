@@ -11,7 +11,7 @@ bool startInMode(uint32_t mode)
 {
     can.Instance = CAN1;
     can.Init.Mode = mode;
-    // PCLK1 = 8 MHz, with 1 sync + 13 segment 1 + 2 segment 2 quanta per bit.
+    // PCLK1 为 8 MHz。每位包含同步段 1 个时间量子、时间段 1 的 13 个及时间段 2 的 2 个。
     can.Init.Prescaler = 1;
     can.Init.SyncJumpWidth = CAN_SJW_1TQ;
     can.Init.TimeSeg1 = CAN_BS1_13TQ;
@@ -59,7 +59,7 @@ bool checkLoopback()
            rx.DLC == tx.DLC && received[0] == sent[0] && received[1] == sent[1];
 }
 
-}  // namespace
+}  // 匿名命名空间
 
 extern "C" void HAL_CAN_MspInit(CAN_HandleTypeDef *handle)
 {

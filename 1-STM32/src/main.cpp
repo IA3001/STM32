@@ -1,5 +1,6 @@
 #include "ambient_light.hpp"
 #include "can_bus.hpp"
+#include "iotda_link.hpp"
 #include "stm32f1xx_hal.h"
 
 #include <cstdio>
@@ -49,7 +50,7 @@ void printStartupMessage(const char *message)
                       std::strlen(message), kSerialTimeoutMs);
 }
 
-}  // namespace
+}  // 匿名命名空间
 
 extern "C" void SysTick_Handler()
 {
@@ -121,6 +122,8 @@ int main()
     uint32_t ambientCommands = 0;
     int lastAmbientPayload = -1;
     ambientLight.init(lastHeartbeatAt);
+    Iotda::start();
+    const char *printedCloudStatus = nullptr;
 
     while (true) {
         if (canListening) {
@@ -138,6 +141,11 @@ int main()
 
         const uint32_t now = HAL_GetTick();
         ambientLight.tick(now);
+        Iotda::poll(ambientLight);
+        if (Iotda::status() != printedCloudStatus && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {
+            printedCloudStatus = Iotda::status();
+            printStartupMessage(printedCloudStatus);
+        }
         if (now - lastHeartbeatAt >= kHeartbeatIntervalMs && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {
             lastHeartbeatAt = now;
             char lastAmbientFrame[12] = "none";

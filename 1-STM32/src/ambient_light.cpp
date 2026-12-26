@@ -34,7 +34,7 @@ void setPair(int pairIndex, GPIO_PinState state)
     HAL_GPIO_WritePin(GPIOF, pair.portFPin, state);
 }
 
-}  // namespace
+}  // 匿名命名空间
 
 void AmbientLight::init(uint32_t now)
 {
@@ -49,7 +49,7 @@ void AmbientLight::init(uint32_t now)
         }
     }
 
-    // The LEDs are active low. Set the output latch high before enabling output mode.
+    // 低电平点亮 LED，切换引脚为输出模式前先将输出锁存器置高。
     HAL_GPIO_WritePin(GPIOC, GPIO_PIN_2, GPIO_PIN_SET);
     HAL_GPIO_WritePin(GPIOF, portFPins, GPIO_PIN_SET);
 

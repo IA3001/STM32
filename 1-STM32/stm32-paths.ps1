@@ -6,7 +6,7 @@ function Get-Stm32Paths {
     $local = Join-Path $repo 'local'
     $defaultBuild = Join-Path $source $(if ($BenchCanAck) { 'build-bench' } else { 'build' })
 
-    # Reuse the existing ASCII junction only if it points into this checkout.
+    # 仅当现有的纯 ASCII 目录联接指向当前工作树时才复用。
     $parent = Split-Path -Parent $repo
     $junction = Get-Item -LiteralPath (Join-Path $parent 'experiment-firmware') -ErrorAction SilentlyContinue
     if ($junction -and $junction.LinkType -eq 'Junction' -and $junction.Target -eq $source) {

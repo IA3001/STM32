@@ -20,4 +20,4 @@ struct Frame {
 StartupResult start(bool benchAck);
 bool receive(Frame &frame);
 
-}  // namespace CanBus
+}  // CanBus 命名空间
