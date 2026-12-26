@@ -30,6 +30,9 @@ struct ClimateSample {
 
 // 运动看门狗（契约 4.2）：自最近一条被接受的运动指令起算，到期归零。
 constexpr uint32_t kMotionWatchdogMs = 500;
+// 蜂鸣器脉冲（契约 4.1）：响 200 ms、停 300 ms，循环。
+constexpr uint32_t kBeeperPeriodMs = 500;
+constexpr uint32_t kBeeperOnMs = 200;
 
 class TruckCore {
 public:
@@ -60,6 +63,7 @@ private:
     bool safetyHold_ = false;
     ActuatorMode actuatorMode_ = ActuatorMode::Idle;
     bool alarm_ = false;
+    uint32_t alarmStartedAt_ = 0;
     int throttle_ = 0;
     int steer_ = 0;
     bool motionActive_ = false;

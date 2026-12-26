@@ -102,6 +102,9 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
     }
     case CommandKind::ActuatorAction:
         actuatorMode_ = command.mode;
+        if (command.alarm && !alarm_) {
+            alarmStartedAt_ = nowMs;  // 重复下发同一条命令幂等，不重启脉冲相位
+        }
         alarm_ = command.alarm;
         if (command.mode == ActuatorMode::Alarm) {
             safetyHold_ = true;  // 锁存：切断动力，直到把 mode 切出 ALARM
@@ -126,6 +129,7 @@ void TruckCore::refreshOutputs()
     if (actuatorMode_ == ActuatorMode::Load || actuatorMode_ == ActuatorMode::Dump) {
         outputs.lampMask |= static_cast<uint8_t>(Lamp::Load);
     }
+    outputs.beeperOn = alarm_ && (now_ - alarmStartedAt_) % kBeeperPeriodMs < kBeeperOnMs;
     outputs.ambient = ambientOn_ ? AmbientMode::Flow : AmbientMode::Off;
     const int limit = policy_.speedLimitPct;
     if (motorArmed_ && motionActive_) {

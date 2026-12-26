@@ -26,6 +26,17 @@ CommandOutcome enable(TruckCore &core, bool armed, uint32_t nowMs)
                           nowMs);
 }
 
+// 构造一条 ActuatorAction 命令载荷。
+std::string actuator(std::string_view mode, bool alarm)
+{
+    char json[120];
+    std::snprintf(json, sizeof(json),
+                  "{\"service_id\":\"SmartCockpit\",\"command_name\":\"ActuatorAction\","
+                  "\"paras\":{\"mode\":\"%.*s\",\"alarm\":%s}}",
+                  static_cast<int>(mode.size()), mode.data(), alarm ? "true" : "false");
+    return json;
+}
+
 }  // 匿名命名空间
 
 TEST(watchdog_zeroes_the_wheels_when_the_accepted_duration_elapses_and_keeps_drive_armed)
@@ -188,6 +199,61 @@ TEST(leaving_alarm_clears_safety_hold_but_the_drive_stays_locked_until_rearmed)
     CHECK_EQ(enable(core, true, 20).code, ResultCode::Executed);
     CHECK_EQ(motion(core, 40, 0, 300, 30).code, ResultCode::Executed);
     CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 40}));
+}
+
+TEST(load_and_dump_light_the_loading_lamp_and_idle_turns_it_off)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+
+    core.onCommand("req-6", actuator("LOAD", false), 10);
+    CHECK_EQ(port.outputs().lampMask, 6);  // 锁定灯 2 + 装卸灯 4
+
+    core.onCommand("req-7", actuator("DUMP", false), 20);
+    CHECK_EQ(port.outputs().lampMask, 6);
+
+    core.onCommand("req-8", actuator("IDLE", false), 30);
+    CHECK_EQ(port.outputs().lampMask, 2);
+}
+
+TEST(alarm_true_pulses_the_beeper_200_ms_on_and_300_ms_off)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    CHECK_EQ(port.outputs().beeperOn, false);
+
+    core.onCommand("req-9", actuator("LOAD", true), 1000);
+    CHECK_EQ(port.outputs().beeperOn, true);
+
+    core.tick(1199);
+    CHECK_EQ(port.outputs().beeperOn, true);
+    core.tick(1200);
+    CHECK_EQ(port.outputs().beeperOn, false);
+    core.tick(1499);
+    CHECK_EQ(port.outputs().beeperOn, false);
+    core.tick(1500);
+    CHECK_EQ(port.outputs().beeperOn, true);
+    core.tick(1699);
+    CHECK_EQ(port.outputs().beeperOn, true);
+    core.tick(1700);
+    CHECK_EQ(port.outputs().beeperOn, false);
+
+    core.onCommand("req-10", actuator("LOAD", false), 1800);
+    CHECK_EQ(port.outputs().beeperOn, false);
+}
+
+TEST(repeating_the_same_alarm_command_does_not_restart_the_pulse_phase)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onCommand("req-11", actuator("DUMP", true), 0);
+
+    core.onCommand("req-12", actuator("DUMP", true), 250);  // 幂等：此刻应处于停的部分
+
+    CHECK_EQ(port.outputs().beeperOn, false);
 }
 
 TEST(boot_keeps_drive_locked_with_zero_outputs)
