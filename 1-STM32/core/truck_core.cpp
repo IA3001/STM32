@@ -135,16 +135,27 @@ CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view
 
 bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
 {
-    const auto ambient = decodeAmbientCan(frame);
-    if (!ambient) {
+    Command command;
+    if (const auto ambient = decodeAmbientCan(frame)) {
+        command.kind = CommandKind::AmbientStrip;
+        command.on = ambient->on;
+        applyCommand(command, nowMs);
+    } else if (const auto motor = decodeMotorCan(frame); motor && !safetyHold_) {
+        command.kind = CommandKind::CarEnable;
+        command.armed = motor->armed;
+        applyCommand(command, nowMs);
+        if (motor->armed) {
+            command.kind = CommandKind::VehicleMotion;
+            command.throttle = motor->throttle;
+            command.steer = motor->steer;
+            command.durationMs = motor->ttl100ms * 100;
+            applyCommand(command, nowMs);
+        }
+    } else {
         return false;
     }
     now_ = nowMs;
     runTimers();
-    Command command;
-    command.kind = CommandKind::AmbientStrip;
-    command.on = ambient->on;
-    applyCommand(command, nowMs);
     refreshOutputs();
     return true;
 }
