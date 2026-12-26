@@ -47,6 +47,19 @@ WheelOutput toWheel(int signedPct, int limit)
     return wheel;
 }
 
+// 最长八个数据字节：8 位 ID、#、16 位数据、NUL。
+void frameText(const CanFrame &frame, char (&text)[26])
+{
+    if (frame.size == 0) {
+        std::snprintf(text, sizeof(text), "none");
+        return;
+    }
+    std::snprintf(text, sizeof(text), "%08lX#", static_cast<unsigned long>(frame.id));
+    for (unsigned i = 0; i < frame.size; ++i) {
+        std::snprintf(text + 9 + 2 * i, 3, "%02X", static_cast<unsigned>(frame.data[i]));
+    }
+}
+
 }  // 匿名命名空间
 
 TruckCore::TruckCore(HardwarePort &port)
@@ -124,8 +137,9 @@ CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view
     } else {
         outcome.commandName = commandName(command.kind);
         outcome.code = applyCommand(command, nowMs);
-        refreshOutputs();
+        outcome.ambientOn = command.on;
     }
+    refreshOutputs();
     const size_t length = formatReceipt(command, outcome.code, receipt_, sizeof(receipt_));
     if (length != 0) {
         port_.publishCommandResult(requestId, std::string_view(receipt_, length));
@@ -135,13 +149,17 @@ CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view
 
 bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
 {
+    ++canRx_;
     Command command;
     if (const auto ambient = decodeAmbientCan(frame)) {
         command.kind = CommandKind::AmbientStrip;
+        ++ambientCommands_;
+        lastAmbient_ = frame;
         command.on = ambient->on;
         applyCommand(command, nowMs);
     } else if (const auto motor = decodeMotorCan(frame); motor && !safetyHold_) {
         command.kind = CommandKind::CarEnable;
+        ++motorCommands_;
         command.armed = motor->armed;
         applyCommand(command, nowMs);
         if (motor->armed) {
@@ -153,6 +171,7 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
         }
     } else if (const auto actuator = decodeActuatorCan(frame)) {
         command.kind = CommandKind::ActuatorAction;
+        ++actuatorCommands_;
         command.mode = actuator->mode;
         command.alarm = actuator->alarm;
         applyCommand(command, nowMs);
@@ -160,10 +179,27 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
     } else {
         return false;
     }
-    now_ = nowMs;
-    runTimers();
-    refreshOutputs();
+    lastFrame_ = frame;
+    tick(nowMs);
     return true;
+}
+
+void TruckCore::reportCanHeartbeat() const
+{
+    char ambient[26];
+    char last[26];
+    frameText(lastAmbient_, ambient);
+    frameText(lastFrame_, last);
+    char heartbeat[240];
+    const int length = std::snprintf(heartbeat, sizeof(heartbeat),
+        "heartbeat can_rx=%lu ambient_cmds=%lu last_ambient=%s\r\n"
+        "heartbeat can_rx=%lu ambient_cmds=%lu motor_cmds=%lu actuator_cmds=%lu last_frame=%s\r\n",
+        static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_), ambient,
+        static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_),
+        static_cast<unsigned long>(motorCommands_), static_cast<unsigned long>(actuatorCommands_), last);
+    if (length > 0 && static_cast<size_t>(length) < sizeof(heartbeat)) {
+        port_.log(std::string_view(heartbeat, static_cast<size_t>(length)));
+    }
 }
 
 void TruckCore::setCloudSubscribed(bool subscribed, uint32_t nowMs)

@@ -42,6 +42,7 @@ struct Command {
 struct CommandOutcome {
     std::string_view commandName;  // 报文里不是五条命令之一时为空
     ResultCode code = ResultCode::Invalid;
+    bool ambientOn = false;  // 仅 AmbientStrip 执行成功时用于兼容原串口日志
 };
 
 // 按契约 2.3 的四条规则校验一条 MQTT 命令载荷。通过时填充 command 并返回 true。

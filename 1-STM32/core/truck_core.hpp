@@ -53,6 +53,7 @@ public:
 
     // 验证并原子执行整帧；返回 true 表示可记入该帧的业务回读计数。
     bool onCanFrame(const CanFrame &frame, uint32_t nowMs);
+    void reportCanHeartbeat() const;
 
     // 上报当前快照。由链路适配器在订阅成功时和在线期间调用。
     void reportProperties(uint32_t nowMs);
@@ -89,6 +90,12 @@ private:
     int16_t tempDeciC_ = 0;
     uint8_t humidityPct_ = 0;
     uint8_t fanPct_ = 0;
+    uint32_t canRx_ = 0;
+    uint32_t ambientCommands_ = 0;
+    uint32_t motorCommands_ = 0;
+    uint32_t actuatorCommands_ = 0;
+    CanFrame lastAmbient_;
+    CanFrame lastFrame_;
     char receipt_[160];
 };
 
