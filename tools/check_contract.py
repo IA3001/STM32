@@ -368,8 +368,7 @@ def parse_range(text: str):
 # ---- AC1 ----
 def ac1_contract(env: Env, md: str, blocks):
     env.ac = "AC1"
-    env.check("contract.exists", md is not None, f"缺少 {CONTRACT}")
-    if md is None:
+    if md is None:  # 契约不存在时由 run() 统一报告
         return
     env.check("json.parse", not env.parse_errors,
               "JSON 样例无法解析: " + "; ".join(f"第 {n} 行: {m}" for n, m in env.parse_errors[:5]))
@@ -1379,9 +1378,16 @@ def run(root: Path, only=()) -> Env:
         ("ac2", ac2_pins, (env, md)), ("ac2", ac2_consistency, (env, md, blocks)),
         ("ac3", ac3_outdated, (env,)), ("ac4", ac4_index, (env, md)),
     )
+    reported = set()
     for group, check, arguments in steps:
-        if not only or group in only:
-            check(*arguments)
+        if only and group not in only:
+            continue
+        if md is None and group != "ac3":  # 契约不存在：依赖它的每一组都报失败，单独跑一组时也不能显示通过
+            if group not in reported:
+                env.failures.append((group.upper(), "contract.exists", f"缺少 {CONTRACT}"))
+                reported.add(group)
+            continue
+        check(*arguments)
     return env
 
 
