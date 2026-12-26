@@ -59,6 +59,45 @@ TEST(actuator_action_with_an_undefined_mode_is_rejected)
     CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"STOP","alarm":true}})");
 }
 
+TEST(invalid_actuator_actions_preserve_an_active_safety_hold_and_its_outputs)
+{
+    constexpr std::string_view invalidParas[] = {
+        R"({"mode":"STOP","mode":"IDLE","alarm":false})",
+        R"({"mode":1,"alarm":false,"mode":"LOAD"})",
+        R"({"mode":"IDLE","mode":"STOP","alarm":false})",
+        R"({"mode":"IDLE","mode":"IDLE","alarm":false})",
+        R"({"mode":"IDLE","alarm":false,"alarm":true})",
+        R"({"mode":"IDLE","alarm":1,"alarm":false})",
+        R"({"mode":"STOP","alarm":false})",
+    };
+
+    for (const std::string_view paras : invalidParas) {
+        FakePort port;
+        TruckCore core(port);
+        core.init(0);
+        CHECK_EQ(core.onCommand(
+            "hold", R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"ALARM","alarm":true}})", 10).code,
+            ResultCode::Executed);
+        // 保持在同一蜂鸣器脉冲内，只观察命令本身的影响。
+        core.reportProperties(10);
+        const auto heldReport = port.lastReport();
+        const auto heldOutputs = port.outputs();
+        const int applies = port.applyCount();
+        CHECK(heldReport.find(R"("SafetyHold":true)") != std::string::npos);
+        CHECK_EQ(heldOutputs.beeperOn, true);
+        CHECK_EQ(heldOutputs.ambient, AmbientMode::HoldAllOn);
+
+        const std::string json =
+            R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":)" + std::string(paras) + "}";
+        CHECK_EQ(core.onCommand("invalid", json, 20).code, ResultCode::Invalid);
+        CHECK_EQ(port.lastReceipt(), R"({"result_code":1})");
+        core.reportProperties(20);
+        CHECK_EQ(port.lastReport(), heldReport);
+        CHECK_EQ(port.outputs(), heldOutputs);
+        CHECK_EQ(port.applyCount(), applies);
+    }
+}
+
 TEST(edge_policy_with_speed_limit_below_20_is_rejected)
 {
     CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"EdgePolicy","paras":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":10}})");

@@ -114,7 +114,10 @@ bool parseActuatorAction(std::string_view paras, Command &command)
     bool haveAlarm = false;
     while (object.next(member)) {
         if (member.key == "mode" && !haveMode) {
-            haveMode = parseMode(member.raw, command.mode);
+            if (!parseMode(member.raw, command.mode)) {
+                return false;
+            }
+            haveMode = true;
         } else if (member.key == "alarm" && !haveAlarm &&
                    (member.type == Type::True || member.type == Type::False)) {
             haveAlarm = true;
