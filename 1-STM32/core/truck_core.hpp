@@ -57,6 +57,9 @@ private:
     uint32_t now_ = 0;
     bool motorArmed_ = false;
     bool ambientOn_ = true;
+    bool safetyHold_ = false;
+    ActuatorMode actuatorMode_ = ActuatorMode::Idle;
+    bool alarm_ = false;
     int throttle_ = 0;
     int steer_ = 0;
     bool motionActive_ = false;

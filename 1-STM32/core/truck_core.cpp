@@ -97,8 +97,18 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
         motionActive_ = true;
         return ResultCode::Executed;
     }
-    case CommandKind::AmbientStrip:
     case CommandKind::ActuatorAction:
+        actuatorMode_ = command.mode;
+        alarm_ = command.alarm;
+        if (command.mode == ActuatorMode::Alarm) {
+            safetyHold_ = true;  // 锁存：切断动力，直到把 mode 切出 ALARM
+            motorArmed_ = false;
+            motionActive_ = false;
+        } else {
+            safetyHold_ = false;
+        }
+        return ResultCode::Executed;
+    case CommandKind::AmbientStrip:
     case CommandKind::EdgePolicy:
         return ResultCode::Invalid;
     }
@@ -110,6 +120,9 @@ void TruckCore::refreshOutputs()
 {
     ActuatorOutputs outputs;
     outputs.lampMask = motorArmed_ ? 0 : static_cast<uint8_t>(Lamp::Lock);
+    if (actuatorMode_ == ActuatorMode::Load || actuatorMode_ == ActuatorMode::Dump) {
+        outputs.lampMask |= static_cast<uint8_t>(Lamp::Load);
+    }
     outputs.ambient = ambientOn_ ? AmbientMode::Flow : AmbientMode::Off;
     const int limit = policy_.speedLimitPct;
     if (motorArmed_ && motionActive_) {

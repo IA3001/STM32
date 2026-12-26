@@ -73,6 +73,64 @@ bool parseVehicleMotion(std::string_view paras, Command &command)
     return parseIntParas(paras, kMotionParams, 3, command);
 }
 
+struct ModeName {
+    std::string_view name;
+    ActuatorMode mode;
+};
+
+constexpr ModeName kModeNames[] = {
+    {"IDLE", ActuatorMode::Idle},
+    {"LOAD", ActuatorMode::Load},
+    {"DUMP", ActuatorMode::Dump},
+    {"ALARM", ActuatorMode::Alarm},
+};
+
+std::string_view modeName(ActuatorMode mode)
+{
+    for (const ModeName &item : kModeNames) {
+        if (item.mode == mode) {
+            return item.name;
+        }
+    }
+    return {};
+}
+
+// 把带引号的 JSON 字符串原文换成枚举；不是四个枚举之一时返回 false。
+bool parseMode(std::string_view raw, ActuatorMode &mode)
+{
+    if (raw.size() < 2 || raw.front() != '"' || raw.back() != '"') {
+        return false;
+    }
+    const std::string_view text = raw.substr(1, raw.size() - 2);
+    for (const ModeName &item : kModeNames) {
+        if (text == item.name) {
+            mode = item.mode;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool parseActuatorAction(std::string_view paras, Command &command)
+{
+    Object object(paras);
+    Member member;
+    bool haveMode = false;
+    bool haveAlarm = false;
+    while (object.next(member)) {
+        if (member.key == "mode" && !haveMode) {
+            haveMode = parseMode(member.raw, command.mode);
+        } else if (member.key == "alarm" && !haveAlarm &&
+                   (member.type == Type::True || member.type == Type::False)) {
+            haveAlarm = true;
+            command.alarm = member.type == Type::True;
+        } else {
+            return false;
+        }
+    }
+    return haveMode && haveAlarm;
+}
+
 struct CommandSpec {
     std::string_view name;
     CommandKind kind;
@@ -82,6 +140,7 @@ struct CommandSpec {
 constexpr CommandSpec kCommands[] = {
     {"CarEnable", CommandKind::CarEnable, parseCarEnable},
     {"VehicleMotion", CommandKind::VehicleMotion, parseVehicleMotion},
+    {"ActuatorAction", CommandKind::ActuatorAction, parseActuatorAction},
 };
 
 const CommandSpec *findCommand(std::string_view name)
@@ -176,6 +235,12 @@ size_t formatReceipt(const Command &command, ResultCode code, char *out, size_t 
                                    "{\"result_code\":0,\"paras\":{\"throttle\":%d,\"steer\":%d,\"duration_ms\":%d}}",
                                    command.throttle, command.steer, command.durationMs);
             break;
+        case CommandKind::ActuatorAction: {
+            const std::string_view mode = modeName(command.mode);
+            length = std::snprintf(out, capacity, "{\"result_code\":0,\"paras\":{\"mode\":\"%.*s\",\"alarm\":%s}}",
+                                   static_cast<int>(mode.size()), mode.data(), command.alarm ? "true" : "false");
+            break;
+        }
         default:
             break;
         }

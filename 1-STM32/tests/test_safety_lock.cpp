@@ -125,6 +125,27 @@ TEST(rearming_after_a_stop_does_not_resume_the_old_motion)
     CHECK_EQ(port.outputs().lampMask, 0);
 }
 
+TEST(actuator_action_alarm_engages_safety_hold_and_cuts_the_drive)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    enable(core, true, 0);
+    motion(core, 40, 0, 500, 10);
+
+    const CommandOutcome outcome = core.onCommand(
+        "req-4",
+        R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"ALARM","alarm":false}})",
+        20);
+
+    CHECK_EQ(outcome.code, ResultCode::Executed);
+    CHECK_EQ(outcome.commandName, "ActuatorAction");
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"mode":"ALARM","alarm":false}})");
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Coast, 0}));
+    CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Coast, 0}));
+    CHECK_EQ(port.outputs().lampMask, 2);  // 动力已锁定：锁定灯亮，装卸灯灭
+}
+
 TEST(boot_keeps_drive_locked_with_zero_outputs)
 {
     FakePort port;
