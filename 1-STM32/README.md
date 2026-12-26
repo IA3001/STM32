@@ -1,6 +1,31 @@
 # STM32 实验固件
 
-目标芯片为 **STM32F103ZET6（LQFP144）**。启动文件使用 ST 的 `startup_stm32f103xe.s`，链接文件按 512 KiB 内部 Flash 和 64 KiB SRAM 配置。型号由原 Keil 工程的 `STM32F103ZE` 和战舰 V4+ 硬件手册交叉确认。
+本模块负责战舰板上的真实执行、CAN 收帧和 IoTDA 设备侧通信。目标芯片为 **STM32F103ZET6（LQFP144）**。启动文件使用 ST 的 `startup_stm32f103xe.s`，链接文件按 512 KiB 内部 Flash 和 64 KiB SRAM 配置。型号由原 Keil 工程的 `STM32F103ZE` 和战舰 V4+ 硬件手册交叉确认。 [总项目与三端通信](../README.md)
+
+## 第一次上手
+
+1. 在 `1-STM32/` 执行 `.\build.ps1` 或双击 `build.bat`，确认生成 `mining_truck.hex`。空云配置也可构建。
+2. 按[烧录说明](#烧录)确认目标板和供电。通过 ST-Link 烧录后打开板载 CH340 对应的串口，以 `115200 8N1` 查看启动、CAN 自检和心跳。确认氛围灯流水效果。
+3. 按[台架测试帧](#台架测试帧)先验收一条关灯、一条开灯。再填本组 MQTT 配置，重新构建、烧录，通过 Android 验收一遍同样的动作。
+
+## 模块与通信
+
+```text
+电脑台架 → USB-CAN 转接器 → CANH/CANL → CAN1 收帧 ──┐
+IoTDA ↔ MQTT ↔ ESP8266 ↔ USART3 ↔ 命令解析 ─────────┴→ AmbientLight → GPIO → 灯
+主循环 → USART1 → 电脑串口终端（启动、心跳和执行日志）
+```
+
+| 模块 | 职责 |
+| --- | --- |
+| [`main.cpp`](src/main.cpp) | 初始化时钟和调试串口，驱动 CAN 接收、灯效、IoTDA 和心跳。 |
+| [`can_bus.cpp`](src/can_bus.cpp) | 使用 HAL 初始化 CAN1、执行静默内回环自检，并从接收 FIFO 取帧。 |
+| [`ambient_light.cpp`](src/ambient_light.cpp) | 管理五对 GPIO 灯脚与灯效。CAN 和 MQTT 共用 `AmbientLight::setEnabled()`。 |
+| [`iotda_link.cpp`](src/iotda_link.cpp) | 通过 USART3 向 ESP8266 发 AT 指令并处理 MQTT 连接、订阅和回执，复用 Paho MQTTPacket。 |
+| [`iotda_ambient_command.cpp`](src/iotda_ambient_command.cpp) | 使用 coreJSON 校验服务、命令和布尔参数。 |
+| [HAL 配置](include/stm32f1xx_hal_conf.h) · [链接脚本](cmake/stm32f103zet6.ld) | 记录启用的 HAL 模块和目标芯片的存储布局。 |
+
+CAN 收帧只提供 ID、帧类型、长度和载荷，灯怎么动作取决于本项目的约定。USART1 用来观察固件处理结果。课程版的 PWM 电机控制可按[总项目说明](../README.md#can-在哪一段)对照。
 
 ## 构建
 
@@ -30,7 +55,7 @@ cmake --build D:/Code/STM32/local/build-firmware --parallel
 
 ## 烧录
 
-将 ST-Link 接到战舰板的 SWD 接口，给主板供电。在 `1-STM32/` 执行：
+将 ST-Link 接到战舰板的 SWD 接口。验证氛围灯时给主板供电，断开电机动力供电，并确认这次要烧录的板子和探针。在 `1-STM32/` 执行：
 
 ```powershell
 .\flash.ps1 -WhatIf
@@ -39,7 +64,31 @@ cmake --build D:/Code/STM32/local/build-firmware --parallel
 
 也可以用 `.\flash.bat`。脚本让 OpenOCD 通过 ST-Link/SWD 烧录已构建的 `mining_truck.hex`，随后校验 Flash 并复位。使用台架 ACK 固件或自定义构建目录时，烧录传入与构建相同的 `-BenchCanAck` 或 `-BuildDir`。电脑接了多只 ST-Link 时，可用 `-ProbeSerial` 指定目标探针。OpenOCD 可从 PATH 获取，也可用 `STM32_OPENOCD` 指定 `openocd.exe`。
 
+## 配置 IoTDA
+
+先在本组实例下配置产品、`SmartCockpit.AmbientStrip` 和设备。各组在 `1-STM32/` 从模板创建本机配置，已有配置时直接编辑 `include/deployment_config.local.h`。 [查设备侧 MQTT 地址与端口](../docs/iotda-console-guide.md#找区域实例和接入地址) · [查设备 ID、Client ID 和连接密码](../docs/iotda-console-guide.md#配产品并注册设备)
+
+```powershell
+Copy-Item include/deployment_config.example.h include/deployment_config.local.h
+```
+
+| 配置项 | 填写内容 |
+| --- | --- |
+| `DEPLOY_WIFI_SSID`、`DEPLOY_WIFI_PASSWORD` | 本组 2.4 GHz 热点的名称和密码 |
+| `DEPLOY_MQTT_HOST`、`DEPLOY_MQTT_PORT` | 本组 IoTDA 实例的设备侧 MQTT 地址和端口，填写纯主机名。本次台架使用 TCP 1883 |
+| `DEPLOY_IOTDA_DEVICE_ID` | IoTDA 设备 ID，与本组车机的目标设备一致 |
+| `DEPLOY_MQTT_CLIENT_ID`、`DEPLOY_MQTT_PASSWORD` | 该设备的 MQTT Client ID 和连接密码，MQTT 用户名使用设备 ID |
+
+固件构建时读取 `.local.h`，修改配置后重新构建、烧录。Git 忽略 `.local.h`。编译产物和 Flash 备份也应留在本机，因为其中可能有凭据。配置为空时固件保持 CAN 和本地灯效可用。字符串里的双引号写成 `\"`，反斜杠写成 `\\`。
+
+战舰板上 ESP8266 使用 USART3，`PB10` 是 TX，`PB11` 是 RX，串口为 115200、8N1。`PA4` 连接模块复位。烧录后通过板载调试串口 USART1 查看 `cloud: Wi-Fi connected` 和 `cloud: IoTDA online, subscribed`。固件会尝试重连。产品物模型和云端验收见[氛围灯控制接口](../docs/ambient-strip.md)。
+
+- 看不到 Wi-Fi 连接时，先核对本组热点、密码和板载模组串口。Wi-Fi 已连但 MQTT 未订阅时，核对设备侧地址、端口、完整设备 ID 和认证信息。
+- 已订阅时，用车机下发关灯、开灯，同时看 `cloud: ambient off` / `cloud: ambient on` 和车机回执。设备影子里的温湿度及时间依赖实际属性上报，当前实验固件的采样和上报待接入。
+
 ## CAN 和氛围灯
+
+[氛围灯云端接口](../docs/ambient-strip.md)定义了 MQTT 命令和回执。MQTT 和 CAN 共用 `AmbientLight::setEnabled()`。台架使用下面的 CAN 测试帧。
 
 主循环每轮最多从 CAN1 收四帧，再推进氛围灯和串口心跳。灯效用 `HAL_GetTick()` 计时，串口心跳用中断发送，两者都不用 `HAL_Delay()`。
 
@@ -52,7 +101,7 @@ cmake --build D:/Code/STM32/local/build-firmware --parallel
 
 发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。其他 ID、标准帧、远程帧、错误长度和未知数据只计入 `can_rx`。
 
-`ambient_cmds` 统计格式正确的氛围灯命令。`last_ambient` 记录最近一次有效命令的 ID 和数据，例如 `1ABCDE01#00`。如果 `can_rx` 有变化而 `ambient_cmds` 没变化，核对帧格式、ID、DLC 和数据。
+`ambient_cmds` 统计格式正确的氛围灯命令。`last_ambient` 记录最近一次有效命令的 ID 和数据，例如 `1ABCDE01#00`。如果 `can_rx` 有变化而 `ambient_cmds` 没变化，核对帧格式、ID、DLC 和数据。适配器受理和总线 ACK 各自只能证明该层接收，业务成功看串口回执和实物。
 
 ## 实板验证
 
@@ -71,8 +120,10 @@ heartbeat can_rx=0 ambient_cmds=0 last_ambient=none
 
 外部 CAN 也已通过实板验证。Windows 用 `usbser.inf` 识别 CAN_LIN_Tool（本机 COM9）。用老师模拟器附带的 64 位 `ControlCAN.dll` 打开设备类型 `4`、通道 `0`，以 500 kbit/s 单发两条测试帧。台架测试期间通过 SWD 暂时将 CAN1 切到正常模式以提供 ACK。COM7 先报告 `can_rx=1 ambient_cmds=1 last_ambient=1ABCDE01#00`，再报告 `can_rx=2 ambient_cmds=2 last_ambient=1ABCDE01#01`。SWD 确认首次发帧后灯脚全灭，第二次发帧后恢复轮换。测试结束复位回静默监听，Flash 中的固件还是原来的监听版本。
 
-- [`src/main.cpp`](src/main.cpp) 初始化时钟和串口，驱动主循环。
-- [`src/can_bus.cpp`](src/can_bus.cpp) 用 HAL 配置 CAN1、自检并从接收 FIFO 取帧。
-- [`src/ambient_light.cpp`](src/ambient_light.cpp) 管理五对氛围灯的 GPIO 与节奏。
-- [`include/stm32f1xx_hal_conf.h`](include/stm32f1xx_hal_conf.h) 配置 HAL 所需的外设模块。
-- [`cmake/stm32f103zet6.ld`](cmake/stm32f103zet6.ld) 定义 Flash、SRAM 和启动所需的段。
+## 固件组接下来做什么
+
+1. 增加传感器采样时先通过串口验证数值、单位、采样周期和异常输入，再接属性上报。用本组设备取得两次不同的上报时间，给 Android 和 Vue 提供一份真实样例。
+2. 增加新控制时，确认引脚和实物对应关系，再约定命令字段、允许范围和回执。需要 CAN 时同步台架工具的帧 ID、帧类型、长度与样例。
+3. 排查先看启动和心跳，再检查 CAN 收帧或 Wi-Fi、MQTT 订阅，最后对照串口和实物。提交时记录板型、构建选项、串口和实际输出。
+
+固件沿用主循环和已有 HAL 驱动。添加依赖先核对实际芯片资源、ESP8266 传输适配和联网流程，记录 Flash、RAM 和重连验证结果。实验源码与注释使用 UTF-8，阅读或修改课程版文件前先确认原编码。
