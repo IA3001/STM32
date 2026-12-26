@@ -64,3 +64,62 @@ TEST(edge_policy_is_accepted_and_echoes_all_three_parameters)
     CHECK_EQ(port.lastReceipt(),
              R"({"result_code":0,"paras":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":40}})");
 }
+
+TEST(speed_limit_clips_the_throttle_before_differential_mixing_and_each_wheel_after_it)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    enable(core, true, 0);
+    core.onCommand("policy", policy(true, true, 40), 0);
+
+    // 油门 60 被裁到 40（SpeedPct）；左 = 40 + (−20) = 20，右 = 40 − (−20) = 60 再裁到 40。
+    const CommandOutcome outcome = motion(core, 60, -20, 500, 10);
+
+    CHECK_EQ(outcome.code, ResultCode::Executed);
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 20}));
+    CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Forward, 40}));
+}
+
+TEST(steering_alone_is_also_clipped_to_the_speed_limit)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    enable(core, true, 0);
+    core.onCommand("policy", policy(true, true, 40), 0);
+
+    // 油门 0、右转 100：左 = 100 裁到 40，右 = −100 裁到 −40。
+    motion(core, 0, 100, 500, 10);
+
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 40}));
+    CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Reverse, 40}));
+}
+
+TEST(a_lower_speed_limit_applies_at_once_to_motion_already_in_progress)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    enable(core, true, 0);
+    motion(core, 60, 0, 500, 10);
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 60}));
+
+    core.onCommand("policy", policy(true, true, 40), 100);
+
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 40}));
+    CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Forward, 40}));
+}
+
+TEST(a_negative_throttle_drives_both_wheels_in_reverse)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    enable(core, true, 0);
+
+    motion(core, -60, 0, 500, 10);
+
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Reverse, 60}));
+    CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Reverse, 60}));
+}
