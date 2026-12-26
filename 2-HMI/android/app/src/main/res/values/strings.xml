@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">智慧矿卡 HMI</string>
+    <string name="connection_dispatch_heading">本组调度大屏（可选）</string>
+    <string name="connection_dispatch_url">大屏访问地址</string>
+    <string name="connection_dispatch_url_help">用大屏电脑在同一局域网内的 IP，默认端口 8765。例如 http://192.168.1.20:8765</string>
+    <string name="connection_dispatch_vehicle">大屏车辆编号</string>
+    <string name="connection_dispatch_vehicle_help">在大屏车辆卡片上查看。留空使用 TRUCK-01。</string>
+    <string name="connection_iotda_heading">华为云 IoTDA</string>
+    <string name="connection_iotda_endpoint">IoTDA 应用侧 HTTPS 地址</string>
+    <string name="connection_iotda_project">华为云项目 ID</string>
+    <string name="connection_iotda_instance">IoTDA 实例 ID（按需）</string>
+    <string name="connection_iotda_device">IoTDA 完整设备 ID</string>
+    <string name="connection_iam_token">本次 IAM Token</string>
+</resources>

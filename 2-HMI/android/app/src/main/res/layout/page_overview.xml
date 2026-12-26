@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+
+        <TextView style="@style/MineTitle" android:layout_width="0dp" android:layout_weight="1" android:text="运行总览" />
+
+        <TextView
+            android:id="@+id/tvOverviewBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingLeft="10dp"
+            android:paddingRight="10dp"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp"
+            android:text="等待同步"
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
+
+        <Button android:id="@+id/btnOverviewRefresh" style="@style/MineButton" android:layout_marginLeft="12dp" android:text="立即刷新" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:orientation="horizontal">
+
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginRight="10dp" android:padding="16dp" android:background="@drawable/bg_panel" android:orientation="vertical">
+            <TextView style="@style/MineMuted" android:text="车灯回报" />
+            <TextView android:id="@+id/tvLampMetric" android:text="--" android:textColor="@color/text" android:textSize="30sp" android:textStyle="bold" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" />
+            <TextView android:id="@+id/tvLampSub" style="@style/MineMuted" android:text="lampSt" android:layout_marginTop="6dp" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginRight="10dp" android:padding="16dp" android:background="@drawable/bg_panel" android:orientation="vertical">
+            <TextView style="@style/MineMuted" android:text="温度 / 湿度" />
+            <TextView android:id="@+id/tvTempMetric" android:text="-- / --" android:textColor="@color/text" android:textSize="27sp" android:textStyle="bold" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" />
+            <TextView style="@style/MineMuted" android:text="Temp · Humi" android:layout_marginTop="6dp" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginRight="10dp" android:padding="16dp" android:background="@drawable/bg_panel" android:orientation="vertical">
+            <TextView style="@style/MineMuted" android:text="车速" />
+            <TextView android:id="@+id/tvSpeedMetric" android:text="--" android:textColor="@color/text" android:textSize="30sp" android:textStyle="bold" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" />
+            <TextView style="@style/MineMuted" android:text="carSpd" android:layout_marginTop="6dp" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:padding="16dp" android:background="@drawable/bg_panel" android:orientation="vertical">
+            <TextView style="@style/MineMuted" android:text="电量" />
+            <TextView android:id="@+id/tvBatteryMetric" android:text="--" android:textColor="@color/text" android:textSize="30sp" android:textStyle="bold" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" />
+            <TextView style="@style/MineMuted" android:text="btrNum" android:layout_marginTop="6dp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="14dp"
+        android:orientation="horizontal">
+
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1.15" android:layout_height="match_parent"
+            android:layout_marginRight="12dp" android:padding="18dp" android:background="@drawable/bg_panel" android:orientation="vertical">
+            <TextView android:text="设备影子属性" android:textColor="@color/amber" android:textSize="15sp" android:textStyle="bold" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/tvShadowLamp" style="@style/MineText" android:layout_marginTop="18dp" android:text="车灯 lampSt：--" />
+            <TextView android:id="@+id/tvDoorEngine" style="@style/MineText" android:layout_marginTop="12dp" android:text="车门 doorSt：--    引擎 egnSt：--" />
+            <TextView android:id="@+id/tvLumi" style="@style/MineText" android:layout_marginTop="12dp" android:text="光照 Lumi：--    胎压 wheelSt：--" />
+            <TextView android:id="@+id/tvLastSync" style="@style/MineMuted" android:layout_marginTop="18dp" android:text="最近同步：--" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:padding="18dp" android:background="@drawable/bg_panel" android:orientation="vertical">
+            <TextView android:text="连接目标" android:textColor="@color/amber" android:textSize="15sp" android:textStyle="bold" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/tvCloudEndpoint" style="@style/MineText" android:layout_marginTop="16dp" android:textSize="13sp" android:maxLines="2" android:text="IoTDA：--" />
+            <TextView android:id="@+id/tvDispatchTarget" style="@style/MineText" android:layout_marginTop="10dp" android:textSize="13sp" android:maxLines="2" android:text="局域网调度：未配置" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:orientation="horizontal">
+                <Button android:id="@+id/btnGoControl" style="@style/MineButton" android:text="车灯控制" />
+                <Button android:id="@+id/btnGoSafety" style="@style/MineButton" android:layout_marginLeft="10dp" android:text="安全检测" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

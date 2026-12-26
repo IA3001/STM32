@@ -1,7 +1,3 @@
-# /1-STM32/
-# /2-HMI/
-# /3-Vue/
-
 # ---------- 备份、临时文件、系统垃圾 ----------
 /backup/
 /local/
@@ -44,6 +40,8 @@ secrets.properties
 *.keystore
 
 # ---------- 可执行文件 / 编译中间产物 ----------
+*.apk
+*.aab
 *.exe
 *.dll
 *.so
@@ -51,12 +49,12 @@ secrets.properties
 *.a
 *.class
 *.jar
-!projects/mine-hmi-android/gradle/wrapper/gradle-wrapper.jar
-!projects/**/models/*.obj
+!/2-HMI/android/gradle/wrapper/gradle-wrapper.jar
 *.pyc
 __pycache__/
 *.o
 *.obj
+!/3-Vue/web/models/*.obj
 *.crf
 *.d
 *.dep

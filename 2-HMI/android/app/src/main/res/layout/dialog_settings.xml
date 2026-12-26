@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="24dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="12dp">
+
+        <TextView
+            style="@style/ConnectionLabel"
+            android:accessibilityHeading="true"
+            android:text="@string/connection_dispatch_heading"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <TextView
+            style="@style/ConnectionLabel"
+            android:layout_marginTop="8dp"
+            android:labelFor="@id/etDispatchUrl"
+            android:text="@string/connection_dispatch_url" />
+        <EditText
+            android:id="@+id/etDispatchUrl"
+            style="@style/ConnectionInput"
+            android:inputType="textUri" />
+        <TextView
+            style="@style/ConnectionHelp"
+            android:text="@string/connection_dispatch_url_help" />
+
+        <TextView
+            style="@style/ConnectionLabel"
+            android:labelFor="@id/etDispatchVehicleId"
+            android:text="@string/connection_dispatch_vehicle" />
+        <EditText
+            android:id="@+id/etDispatchVehicleId"
+            style="@style/ConnectionInput"
+            android:inputType="textVisiblePassword" />
+        <TextView
+            style="@style/ConnectionHelp"
+            android:text="@string/connection_dispatch_vehicle_help" />
+
+        <TextView
+            style="@style/ConnectionLabel"
+            android:layout_marginTop="6dp"
+            android:accessibilityHeading="true"
+            android:text="@string/connection_iotda_heading"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <TextView
+            style="@style/ConnectionLabel"
+            android:layout_marginTop="8dp"
+            android:labelFor="@id/etEndpoint"
+            android:text="@string/connection_iotda_endpoint" />
+        <EditText
+            android:id="@+id/etEndpoint"
+            style="@style/ConnectionInput"
+            android:layout_marginBottom="8dp"
+            android:inputType="textUri" />
+
+        <TextView
+            style="@style/ConnectionLabel"
+            android:labelFor="@id/etProjectId"
+            android:text="@string/connection_iotda_project" />
+        <EditText
+            android:id="@+id/etProjectId"
+            style="@style/ConnectionInput"
+            android:layout_marginBottom="8dp"
+            android:inputType="textVisiblePassword" />
+
+        <TextView
+            style="@style/ConnectionLabel"
+            android:labelFor="@id/etInstanceId"
+            android:text="@string/connection_iotda_instance" />
+        <EditText
+            android:id="@+id/etInstanceId"
+            style="@style/ConnectionInput"
+            android:layout_marginBottom="8dp"
+            android:inputType="textVisiblePassword" />
+
+        <TextView
+            style="@style/ConnectionLabel"
+            android:labelFor="@id/etDeviceId"
+            android:text="@string/connection_iotda_device" />
+        <EditText
+            android:id="@+id/etDeviceId"
+            style="@style/ConnectionInput"
+            android:layout_marginBottom="8dp"
+            android:inputType="textVisiblePassword" />
+
+        <TextView
+            style="@style/ConnectionLabel"
+            android:labelFor="@id/etToken"
+            android:text="@string/connection_iam_token" />
+        <EditText
+            android:id="@+id/etToken"
+            style="@style/ConnectionInput"
+            android:inputType="textPassword"
+            android:saveEnabled="false"
+            android:importantForAutofill="no" />
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,13 @@
+test_batch (__main__.Tests.test_batch) ... ok
+test_driver (__main__.Tests.test_driver) ... ok
+test_queue (__main__.Tests.test_queue) ... ok
+test_replay (__main__.Tests.test_replay) ... ok
+test_routes (__main__.Tests.test_routes) ... ok
+test_select (__main__.Tests.test_select) ... ok
+test_two (__main__.Tests.test_two) ... ok
+test_unload_mutex (__main__.Tests.test_unload_mutex) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.051s
+
+OK

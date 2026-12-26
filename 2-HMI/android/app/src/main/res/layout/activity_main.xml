@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:background="@color/bg">
+
+    <LinearLayout
+        android:layout_width="108dp"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@color/rail"
+        android:paddingTop="14dp"
+        android:paddingBottom="12dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="18dp"
+            android:gravity="center"
+            android:text="矿卡 HMI"
+            android:textColor="@color/amber"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/navSafety"
+            style="@style/MineNav"
+            android:text="安全检测" />
+
+        <TextView
+            android:id="@+id/navDriver"
+            style="@style/MineNav"
+            android:text="司机工作台" />
+
+        <TextView
+            android:id="@+id/navOverview"
+            style="@style/MineNav"
+            android:text="运行总览" />
+
+        <TextView
+            android:id="@+id/navControl"
+            style="@style/MineNav"
+            android:text="车灯控制" />
+
+        <Space
+            android:layout_width="1dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/navCloudStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="8dp"
+            android:gravity="center"
+            android:text="IoTDA 未连接"
+            android:textColor="@color/muted"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnSettings"
+            style="@style/MineButton"
+            android:layout_width="92dp"
+            android:layout_gravity="center_horizontal"
+            android:text="连接设置" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1">
+
+        <include
+            android:id="@+id/overviewContainer"
+            layout="@layout/page_overview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <include
+            android:id="@+id/controlContainer"
+            layout="@layout/page_control"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <include
+            android:id="@+id/safetyContainer"
+            layout="@layout/page_safety"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <include
+            android:id="@+id/driverContainer"
+            layout="@layout/page_driver"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </FrameLayout>
+</LinearLayout>
