@@ -1,8 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">矿卡车机 · 实验</string>
+    <string name="dashboard_name">矿卡车机</string>
+    <string name="menu_status">车况</string>
+    <string name="menu_controls">控制</string>
+    <string name="menu_settings">设置</string>
     <string name="status_title">矿卡车况</string>
+    <string name="controls_title">车辆控制</string>
+    <string name="settings_title">连接设置</string>
     <string name="sample_source">数据来源 · 本地样例</string>
+    <string name="data_source">数据来源</string>
+    <string name="local_samples">本地样例</string>
+    <string name="cloud_connection">云端连接</string>
+    <string name="not_configured">未配置</string>
+    <string name="cloud_source">华为云 IoTDA</string>
+    <string name="cloud_import">导入 IoTDA 配置</string>
+    <string name="cloud_use_samples">使用本地样例</string>
+    <string name="cloud_refresh">刷新车况</string>
+    <string name="cloud_loading">正在查询华为云设备影子…</string>
+    <string name="cloud_connected">华为云 IoTDA · 已读取设备影子</string>
+    <string name="cloud_no_reading">设备影子暂无完整温湿度，等待设备上报</string>
+    <string name="cloud_invalid_config">无法读取配置，请核对配置模板中的必填项和应用侧接入地址</string>
+    <string name="cloud_auth_error">云端鉴权失败，请核对临时凭据、有效期和权限</string>
+    <string name="cloud_device_not_found">设备影子未找到，请核对项目、实例和设备 ID</string>
+    <string name="cloud_request_error">查询设备影子失败，请检查网络和 IoTDA 配置</string>
+    <string name="cloud_http_status">%1$s（HTTP %2$d）</string>
     <string name="device_id">设备 ID</string>
     <string name="sampled_at">采样时间（UTC）</string>
     <string name="temperature">温度</string>
@@ -10,4 +32,13 @@
     <string name="humidity">相对湿度</string>
     <string name="humidity_value">%1$d %%</string>
     <string name="next_sample">切换样例</string>
+    <string name="ambient_light">氛围灯</string>
+    <string name="ambient_idle">暂无执行回执</string>
+    <string name="ambient_waiting">等待车辆确认…</string>
+    <string name="ambient_unconfirmed">未确认执行，请检查车辆在线状态和物模型</string>
+    <string name="ambient_on_confirmed">上次操作 · 车辆已确认开灯</string>
+    <string name="ambient_off_confirmed">上次操作 · 车辆已确认关灯</string>
+    <string name="vehicle_disconnected">未连接车辆</string>
+    <string name="light_on">开灯</string>
+    <string name="light_off">关灯</string>
 </resources>
