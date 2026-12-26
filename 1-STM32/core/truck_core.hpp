@@ -33,6 +33,9 @@ constexpr uint32_t kMotionWatchdogMs = 500;
 // 蜂鸣器脉冲（契约 4.1）：响 200 ms、停 300 ms，循环。
 constexpr uint32_t kBeeperPeriodMs = 500;
 constexpr uint32_t kBeeperOnMs = 200;
+// 前照灯滞回阈值（契约 4.2）：LightPct 不高于 30 点亮，不低于 40 熄灭。
+constexpr uint8_t kHeadlightOnPct = 30;
+constexpr uint8_t kHeadlightOffPct = 40;
 
 class TruckCore {
 public:
@@ -44,6 +47,9 @@ public:
     // 主循环每轮调用：推进与时间有关的规则（看门狗等到期归零等）。
     void tick(uint32_t nowMs);
 
+    // 光敏亮度百分比，0 最暗、100 最亮。
+    void onLightSample(uint8_t lightPct, uint32_t nowMs);
+
     // 处理一条 IoTDA 命令载荷：校验、生效并经端口下发回执。两个视图只在调用期间有效。
     CommandOutcome onCommand(std::string_view requestId, std::string_view json, uint32_t nowMs);
 
@@ -52,6 +58,8 @@ private:
     ResultCode applyCommand(const Command &command, uint32_t nowMs);
     // 推进与时间有关的规则。
     void runTimers();
+    // 边缘自治：按策略、光照和温度更新前照灯与风扇。
+    void applyEdgeRules();
     // 由状态推导执行器输出，有变化时才下发。
     void refreshOutputs();
 
@@ -69,6 +77,8 @@ private:
     bool motionActive_ = false;
     uint32_t motionDeadline_ = 0;
     EdgePolicy policy_;
+    uint8_t lightPct_ = 100;  // 取得第一个采样前按明亮处理
+    bool headlightOn_ = false;
     char receipt_[160];
 };
 

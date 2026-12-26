@@ -123,3 +123,32 @@ TEST(a_negative_throttle_drives_both_wheels_in_reverse)
     CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Reverse, 60}));
     CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Reverse, 60}));
 }
+
+TEST(headlight_turns_on_at_or_below_30_percent_and_stays_on_until_40)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    CHECK_EQ(port.outputs().lampMask, 2);  // 上电时前照灯灭，只有锁定灯
+
+    core.onLightSample(62, 10);
+    CHECK_EQ(port.outputs().lampMask, 2);
+
+    core.onLightSample(40, 20);  // 关灯阈值：灭
+    CHECK_EQ(port.outputs().lampMask, 2);
+
+    core.onLightSample(30, 30);  // 开灯阈值：亮
+    CHECK_EQ(port.outputs().lampMask, 3);
+
+    core.onLightSample(35, 40);  // 两个阈值之间保持亮
+    CHECK_EQ(port.outputs().lampMask, 3);
+
+    core.onLightSample(39, 50);
+    CHECK_EQ(port.outputs().lampMask, 3);
+
+    core.onLightSample(40, 60);  // 关灯阈值：灭
+    CHECK_EQ(port.outputs().lampMask, 2);
+
+    core.onLightSample(35, 70);  // 两个阈值之间保持灭
+    CHECK_EQ(port.outputs().lampMask, 2);
+}

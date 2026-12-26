@@ -50,6 +50,28 @@ void TruckCore::tick(uint32_t nowMs)
     refreshOutputs();
 }
 
+void TruckCore::onLightSample(uint8_t lightPct, uint32_t nowMs)
+{
+    now_ = nowMs;
+    runTimers();
+    lightPct_ = lightPct;
+    applyEdgeRules();
+    refreshOutputs();
+}
+
+// 边缘自治规则。策略关闭的那一项保持当时的输出不变。
+void TruckCore::applyEdgeRules()
+{
+    if (policy_.autoHeadlight) {
+        // 滞回：不高于 30 点亮，不低于 40 熄灭，两者之间保持。
+        if (lightPct_ <= kHeadlightOnPct) {
+            headlightOn_ = true;
+        } else if (lightPct_ >= kHeadlightOffPct) {
+            headlightOn_ = false;
+        }
+    }
+}
+
 void TruckCore::runTimers()
 {
     if (motionActive_ && reached(now_, motionDeadline_)) {
@@ -60,6 +82,7 @@ void TruckCore::runTimers()
 CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view json, uint32_t nowMs)
 {
     now_ = nowMs;
+    runTimers();
     CommandOutcome outcome;
     Command command;
     if (!parseCommand(json, command)) {
@@ -129,6 +152,9 @@ void TruckCore::refreshOutputs()
 {
     ActuatorOutputs outputs;
     outputs.lampMask = motorArmed_ ? 0 : static_cast<uint8_t>(Lamp::Lock);
+    if (headlightOn_) {
+        outputs.lampMask |= static_cast<uint8_t>(Lamp::Headlight);
+    }
     if (actuatorMode_ == ActuatorMode::Load || actuatorMode_ == ActuatorMode::Dump) {
         outputs.lampMask |= static_cast<uint8_t>(Lamp::Load);
     }
