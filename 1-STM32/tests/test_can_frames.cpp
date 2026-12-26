@@ -91,3 +91,34 @@ TEST(actuator_can_limits_speed_without_reenabling_automatic_policies_and_latches
     CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "013C0005"), 10));
     CHECK_EQ(port.outputs().leftWheel.powerPct, 40);
 }
+
+TEST(invalid_frames_are_atomic_and_do_not_refresh_the_motion_watchdog)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "013C0005"), 10));
+    CanFrame standard = canFrame(0x1ABCDE02, "00000001");
+    standard.extended = false;
+    CanFrame remote = canFrame(0x1ABCDE02, "00000001");
+    remote.remote = true;
+    const CanFrame invalid[] = {
+        standard, remote, canFrame(0x1ABCDE04, "00"),
+        canFrame(0x1ABCDE01, ""), canFrame(0x1ABCDE01, "0000"), canFrame(0x1ABCDE01, "02"),
+        canFrame(0x1ABCDE02, "013C00"), canFrame(0x1ABCDE02, "013C000500"),
+        canFrame(0x1ABCDE02, "023C0005"), canFrame(0x1ABCDE02, "01960005"),
+        canFrame(0x1ABCDE02, "013C6505"), canFrame(0x1ABCDE02, "013C0000"),
+        canFrame(0x1ABCDE02, "013C0015"), canFrame(0x1ABCDE02, "00650001"),
+        canFrame(0x1ABCDE03, "0301"), canFrame(0x1ABCDE03, "03012800"),
+        canFrame(0x1ABCDE03, "040064"), canFrame(0x1ABCDE03, "030228"),
+        canFrame(0x1ABCDE03, "030113"), canFrame(0x1ABCDE03, "030165"),
+    };
+    const ActuatorOutputs before = port.outputs();
+    for (const auto &frame : invalid) {
+        CHECK(!core.onCanFrame(frame, 509));
+        CHECK_EQ(port.outputs(), before);
+    }
+    core.tick(510);
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().lampMask, 0);
+}
