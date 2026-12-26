@@ -171,6 +171,11 @@ size_t formatReceipt(const Command &command, ResultCode code, char *out, size_t 
             length = std::snprintf(out, capacity, "{\"result_code\":0,\"paras\":{\"armed\":%s}}",
                                    command.armed ? "true" : "false");
             break;
+        case CommandKind::VehicleMotion:
+            length = std::snprintf(out, capacity,
+                                   "{\"result_code\":0,\"paras\":{\"throttle\":%d,\"steer\":%d,\"duration_ms\":%d}}",
+                                   command.throttle, command.steer, command.durationMs);
+            break;
         default:
             break;
         }

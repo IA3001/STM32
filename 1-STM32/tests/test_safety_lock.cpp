@@ -52,3 +52,21 @@ TEST(vehicle_motion_is_refused_with_result_code_2_while_drive_is_locked)
     CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Coast, 0}));
     CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Coast, 0}));
 }
+
+TEST(vehicle_motion_drives_both_wheels_by_differential_mixing_and_echoes_its_parameters)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onCommand("req-a", R"({"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"armed":true}})", 5);
+
+    const CommandOutcome outcome = core.onCommand(
+        "req-3",
+        R"({"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":40,"steer":-20,"duration_ms":300}})",
+        10);
+
+    CHECK_EQ(outcome.code, ResultCode::Executed);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"throttle":40,"steer":-20,"duration_ms":300}})");
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 20}));   // 左 = 油门 + 转向
+    CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Forward, 60}));  // 右 = 油门 − 转向
+}

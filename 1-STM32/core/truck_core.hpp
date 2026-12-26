@@ -54,7 +54,9 @@ private:
     bool ambientOn_ = true;
     int throttle_ = 0;
     int steer_ = 0;
+    bool motionActive_ = false;
     uint32_t motionDeadline_ = 0;
+    EdgePolicy policy_;
     char receipt_[160];
 };
 

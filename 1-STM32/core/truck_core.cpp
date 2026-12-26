@@ -2,6 +2,29 @@
 
 namespace smartmine {
 
+namespace {
+
+int clamp(int value, int low, int high){
+    return value < low ? low : (value > high ? high : value);
+}
+
+// 把带符号百分比裁剪到 ±limit 后变成轮子输出；0 表示滑行（PWM 与方向脚全低）。
+WheelOutput toWheel(int signedPct, int limit)
+{
+    signedPct = clamp(signedPct, -limit, limit);
+    WheelOutput wheel;
+    if (signedPct > 0) {
+        wheel.direction = Direction::Forward;
+        wheel.powerPct = static_cast<uint8_t>(signedPct);
+    } else if (signedPct < 0) {
+        wheel.direction = Direction::Reverse;
+        wheel.powerPct = static_cast<uint8_t>(-signedPct);
+    }
+    return wheel;
+}
+
+}  // 匿名命名空间
+
 TruckCore::TruckCore(HardwarePort &port)
     : port_(port)
 {
@@ -47,6 +70,7 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
         // 实际生效时长受看门狗约束：min(duration_ms, 500)。
         const uint32_t duration = static_cast<uint32_t>(command.durationMs);
         motionDeadline_ = nowMs + (duration < kMotionWatchdogMs ? duration : kMotionWatchdogMs);
+        motionActive_ = true;
         return ResultCode::Executed;
     }
     case CommandKind::AmbientStrip:
@@ -63,6 +87,13 @@ void TruckCore::refreshOutputs()
     ActuatorOutputs outputs;
     outputs.lampMask = motorArmed_ ? 0 : static_cast<uint8_t>(Lamp::Lock);
     outputs.ambient = ambientOn_ ? AmbientMode::Flow : AmbientMode::Off;
+    const int limit = policy_.speedLimitPct;
+    if (motorArmed_ && motionActive_) {
+        // 契约 4.4：左轮 = SpeedPct + steer，右轮 = SpeedPct − steer，各自再裁剪到限速。
+        const int speedPct = clamp(throttle_, -limit, limit);
+        outputs.leftWheel = toWheel(speedPct + steer_, limit);
+        outputs.rightWheel = toWheel(speedPct - steer_, limit);
+    }
     if (outputs != published_) {
         published_ = outputs;
         port_.applyOutputs(outputs);
