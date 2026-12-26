@@ -6,12 +6,12 @@
 
 1. [运行 Vue 大屏](3-Vue/README.md)，点击「切换样例」，观察同一辆车的时间和读数变化。新建源码、配置与文档统一用 UTF-8，编辑器通过 `.editorconfig` 识别编码。
 2. STM32 用 CubeMX 为 STM32F103ZE 生成 HAL 初始化代码。按实板核对时钟和串口引脚，把业务逻辑放进独立的 `.cpp` 文件。先在串口输出一条固定读数，再读取真实传感器，最后接入 ESP8266 和 MQTT。串口的显示编码与固件输出保持一致。
-3. Android Studio 用 Empty Activity 创建 Kotlin 工程，先用 Compose 显示相同样例，然后在目标平板验证 IoTDA 查询。Web 和 Android 各自把接口响应转换成显示层所需的数据。样例字段是本实验的页面数据结构，IoTDA 物模型字段在接云时映射。
+3. [运行 Kotlin 车机](2-HMI/android/README.md)，在 Compose 页面切换同样的两条读数。接云时，Web 和 Android 各自把 IoTDA 物模型字段转换成显示层的字段。
 
 | 模块 | 技术选型 | 首轮验证 |
 | --- | --- | --- |
 | `1-STM32/` | STM32F103ZE，C++ 编写应用逻辑，复用 STM32CubeF1 的 HAL 和 CMSIS | 先用 HAL 验证串口及传感器，再通过现有 ESP8266 上报温湿度。候选 MQTT 方案需实测连接、重连、Flash 和 RAM 占用 |
-| `2-HMI/` | Kotlin Android 应用，评估华为云 IoTDA 应用侧 Java SDK | 在目标平板构建和运行最小工程，验证鉴权及设备影子查询。若 SDK 或鉴权方式与部署不匹配，保留 Kotlin，通过 OkHttp 调用 IoTDA HTTPS API |
+| [`2-HMI/android/`](2-HMI/android/README.md) | Kotlin Android 应用，评估华为云 IoTDA 应用侧 Java SDK | 在目标平板构建和运行最小工程，验证鉴权及设备影子查询。若 SDK 或鉴权方式与部署不匹配，保留 Kotlin，通过 OkHttp 调用 IoTDA HTTPS API |
 | `3-Vue/` | Vue 3、TypeScript、Vite，用官方 `create-vue` 初始化 | 先用样例数据完成车况显示，再通过服务端接口读取设备影子。IoTDA 凭据由服务端读取 |
 
 ## SDK 验证

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">矿卡车机 · 实验</string>
+    <string name="status_title">矿卡车况</string>
+    <string name="sample_source">数据来源 · 本地样例</string>
+    <string name="device_id">设备 ID</string>
+    <string name="sampled_at">采样时间（UTC）</string>
+    <string name="temperature">温度</string>
+    <string name="temperature_value">%1$.1f °C</string>
+    <string name="humidity">相对湿度</string>
+    <string name="humidity_value">%1$d %%</string>
+    <string name="next_sample">切换样例</string>
+</resources>
