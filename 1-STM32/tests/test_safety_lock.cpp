@@ -17,3 +17,20 @@ TEST(boot_keeps_drive_locked_with_zero_outputs)
     CHECK_EQ(port.outputs().lampMask, 2);  // 只点亮锁定灯
     CHECK_EQ(port.outputs().ambient, AmbientMode::Flow);
 }
+
+TEST(car_enable_true_unlocks_drive_and_turns_off_the_lock_lamp)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+
+    const CommandOutcome outcome = core.onCommand(
+        "req-1", R"({"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"armed":true}})", 10);
+
+    CHECK_EQ(outcome.code, ResultCode::Executed);
+    CHECK_EQ(outcome.commandName, "CarEnable");
+    CHECK_EQ(port.receipts().size(), 1u);
+    CHECK_EQ(port.receipts()[0].first, "req-1");
+    CHECK_EQ(port.receipts()[0].second, R"({"result_code":0,"paras":{"armed":true}})");
+    CHECK_EQ(port.outputs().lampMask, 0);
+}

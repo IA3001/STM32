@@ -24,6 +24,8 @@ endif()
 
 # 纯核心：编译条件对齐固件（C++17、无异常、无 RTTI）。
 add_library(smartmine_core STATIC
+    ${core_dir}/commands.cpp
+    ${core_dir}/json.cpp
     ${core_dir}/truck_core.cpp
 )
 target_include_directories(smartmine_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

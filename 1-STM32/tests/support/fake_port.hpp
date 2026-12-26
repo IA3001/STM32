@@ -60,6 +60,11 @@ inline std::ostream &operator<<(std::ostream &out, ActuatorMode value)
     return out;
 }
 
+inline std::ostream &operator<<(std::ostream &out, ResultCode value)
+{
+    return out << "result_code " << static_cast<int>(value);
+}
+
 namespace test {
 
 class FakePort final : public HardwarePort {
