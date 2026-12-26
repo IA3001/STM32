@@ -1,5 +1,5 @@
-$canRoot = Split-Path -Parent $PSScriptRoot
-$repo = Split-Path -Parent $canRoot
+﻿$canRoot = Split-Path -Parent $PSScriptRoot
+$repo = Split-Path -Parent (Split-Path -Parent $canRoot)
 $canScript = Join-Path $PSScriptRoot 'can_tool.py'
 
 function Get-CanListener {
@@ -23,8 +23,9 @@ function Get-CanServiceProcess {
     # 兼容调整目录前启动的服务，让启停脚本仍能识别这些进程。
     $scriptPaths = @(
         [regex]::Escape($canScript)
-        [regex]::Escape((Join-Path $canRoot 'can_tool.py'))
-        'can-simulator[/\\](?:src[/\\])?can_tool\.py'
+        [regex]::Escape((Join-Path $repo 'can-simulator/src/can_tool.py'))
+        [regex]::Escape((Join-Path $repo 'can-simulator/can_tool.py'))
+        '(?:(?:1-STM32[/\\])?can-simulator[/\\](?:src[/\\])?|src[/\\])can_tool\.py'
     ) -join '|'
     $scriptArgument = '(?:"(?:{0})"|(?:{0}))' -f $scriptPaths
     if ($details.CommandLine -match ('^\s*(?:"[^"]+"|\S+)\s+' + $scriptArgument + '\s+serve(?:\s|$)')) {

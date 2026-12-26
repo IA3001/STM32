@@ -33,7 +33,7 @@ Copy-Item .env.example .env.local
 | 配置项 | 填写内容 |
 | --- | --- |
 | `VUE_DEV_PORT` | 本组 Vite 开发端口，留空使用 `5173`。Windows 启停脚本的 `-Port` 和终端中的 `VUE_DEV_PORT` 依次优先于本机文件中的值。 |
-| `VITE_CAN_BENCH_URL` | 首页导航的 CAN 台架地址，例如 `http://127.0.0.1:8765/can.html`。留空隐藏入口。台架使用自己的[启动脚本](../can-simulator/README.md#网页)。 |
+| `VITE_CAN_BENCH_URL` | 首页导航的 CAN 台架地址，例如 `http://127.0.0.1:8765/can.html`。留空隐藏入口。台架使用自己的[启动脚本](../1-STM32/can-simulator/README.md#网页)。 |
 
 Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `stop.ps1 -Port <旧端口>` 停止，再按新配置启动。静态部署需重新构建才能更新导航链接。`VITE_*` 是浏览器可见的配置，只填写可公开的信息。实验大屏当前提供本地车况，IoTDA 凭据待服务端接入真实车况时配置。 [华为云控制台取值指南](../docs/iotda-console-guide.md) · [Vite 环境变量文档](https://vite.dev/guide/env-and-mode)
 
@@ -53,7 +53,7 @@ Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `stop.ps1 -Por
 | --- | --- | --- |
 | `/` | [`src/world/`](src/world/) | `WorldPage.vue` 管界面，`viewport.ts` 管键盘、渲染和镜头，`simulation.ts` 管步行、驾驶、上下车和碰撞。场景、矿卡与作业员模型分别在 `mine.ts`、`truck.ts` 和 `worker.ts`。 |
 | `/telemetry.html` | [`src/telemetry/`](src/telemetry/) | `samples.ts` 提供两条本地车况。切换时设备 ID 保持一致，采样时间、温度和湿度随样本变化。 |
-| `/can.html` | [`src/can/`](src/can/) | 同一套 Vue 构建里的独立台架页面。实际联调时从 Python 服务地址打开，页面请求同源的 `GET /api/can/status` 和 `POST /api/can/ambient`。 [台架网页](../can-simulator/README.md#网页) |
+| `/can.html` | [`src/can/`](src/can/) | 同一套 Vue 构建里的独立台架页面。实际联调时从 Python 服务地址打开，页面请求同源的 `GET /api/can/status` 和 `POST /api/can/ambient`。 [台架网页](../1-STM32/can-simulator/README.md#网页) |
 
 ## 模块与通信
 
@@ -78,4 +78,4 @@ CAN 台架（已实现）  台架页 ↔ 本机 HTTP / JSON ↔ Python ↔ 虚�
 - 在 `3-Vue/` 运行 `npm run build`，检查 TypeScript 与三个 HTML 入口。用 `npm run preview` 验证静态产物。
 - 矿区内接管作业员、走近车门、上车驾驶、刹车下车。核对远处无法上车、行驶中无法下车、失焦停车、两路车载镜头随车移动及 Esc 回全局。
 - 切换车况样例，确认同一设备 ID 下温度、湿度和采样时间都变化。
-- 台架有改动时从 Python 服务入口跑一遍虚拟开关，用日志或 CLI 的 JSON 结果确认。实板验收再核对串口回执与灯效。 [CAN 台架验收](../can-simulator/README.md#验收记录)
+- 台架有改动时从 Python 服务入口跑一遍虚拟开关，用日志或 CLI 的 JSON 结果确认。实板验收再核对串口回执与灯效。 [CAN 台架验收](../1-STM32/can-simulator/README.md#验收记录)

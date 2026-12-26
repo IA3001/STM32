@@ -47,7 +47,7 @@ IoTDA 将回执放在应用侧响应的 `response` 字段中。车机读到明�
 
 - **STM32。** MQTT 命令通过校验后调用 `AmbientLight::setEnabled()` 再回执。台架也可用 CAN 扩展帧 `1ABCDE01#01` 开灯、`1ABCDE01#00` 关灯。 [固件配置](../1-STM32/README.md#配置-iotda)
 - **Android。** 导入本组配置，从「控制」操作。车机在收到匹配的设备回执后显示确认结果。 [车机联调](../2-HMI/android/README.md#氛围灯控制)
-- **大屏。** 在服务端对接相同的 IoTDA 命令及回执校验。现有 CAN 台架页面可验证独立的虚拟和实板模式。 [CAN 台架](../can-simulator/README.md)
+- **大屏。** 在服务端对接相同的 IoTDA 命令及回执校验。现有 CAN 台架页面可验证独立的虚拟和实板模式。 [CAN 台架](../1-STM32/can-simulator/README.md)
 
 ## 实板验收
 

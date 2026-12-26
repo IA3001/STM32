@@ -11,7 +11,7 @@
 | [1-STM32](1-STM32/README.md) | 战舰板、灯效、CAN 收帧和 IoTDA 设备侧接入 | 在目录里运行 `build.ps1` 或 `build.bat`。按固件说明烧录后先看 USART1 启动日志和心跳。 |
 | [2-HMI](2-HMI/README.md) | Android 车机、车况、车辆控制和后续的平板相机识别 | 在 Android Studio 打开 `2-HMI/android/`，用 JDK 17 构建运行。先在「车况」切换两条样例。 |
 | [3-Vue](3-Vue/README.md) | 开放矿区仿真，以及后续的实车数字孪生与调度界面 | 在目录里运行 `start.ps1` 或 `start.bat`。按终端地址打开首页，接管作业员并试驾。 |
-| [CAN 台架](can-simulator/README.md) | 从 CLI 或浏览器复现氛围灯命令并查看回执 | 在根目录运行 `python can-simulator/src/can_tool.py demo`。虚拟模式只需 Python。 |
+| [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器复现氛围灯命令并查看回执 | 在根目录运行 `python 1-STM32/can-simulator/src/can_tool.py demo`。虚拟模式只需 Python。 |
 
 ## 课程资料与联调记录
 
@@ -38,7 +38,7 @@ flowchart LR
 | --- | --- | --- |
 | Android → IoTDA → STM32 氛围灯 | 车机通过 SDK 下发 `SmartCockpit.AmbientStrip`，固件执行后按原请求编号回执。 | 平板的「车辆已确认」、串口处理日志和灯脚回读。[氛围灯接口与实板记录](docs/ambient-strip.md) |
 | Android → IoTDA 设备影子 | 已实现读取 `SmartCockpit` 的温湿度及上报时间。实验固件的传感器采样和属性上报待接入。 | 以本组设备影子里的最新上报为准。车机和 Vue 的两条样例都用于离线验证显示。 |
-| CAN 台架 → STM32 氛围灯 | 网页和 CLI 共用台架命令。虚拟模式更新软件中的灯状态，实板模式才经适配器发送 CAN 帧。 | `firmware_confirmed` 表示串口读到了匹配回执，`adapter_accepted` 表示适配器受理。灯效可再目视验证。[台架验收](can-simulator/README.md#验收记录) |
+| CAN 台架 → STM32 氛围灯 | 网页和 CLI 共用台架命令。虚拟模式更新软件中的灯状态，实板模式才经适配器发送 CAN 帧。 | `firmware_confirmed` 表示串口读到了匹配回执，`adapter_accepted` 表示适配器受理。灯效可再目视验证。[台架验收](1-STM32/can-simulator/README.md#验收记录) |
 | Vue 开放矿区 | 支持接管作业员、步行、上下车、手动驾驶、四种视角。两路车载镜头随同一辆虚拟矿卡移动。 | 浏览器可复现。Android 虚拟画面联调与真实车况接入待做。[大屏玩法和验收](3-Vue/README.md) |
 
 ### CAN 在哪一段
@@ -54,7 +54,7 @@ flowchart LR
 | STM32 | [`deployment_config.example.h`](1-STM32/include/deployment_config.example.h) | 同目录复制为 `deployment_config.local.h`，填写 Wi-Fi 及设备侧 MQTT 参数。重新编译、烧录。 |
 | Android | [`deployment.example.properties`](2-HMI/android/deployment.example.properties) | 同目录复制为 `deployment.local.properties`，填写应用侧地址、区域、项目、实例、设备 ID 和临时凭据。在平板设置导入。 |
 | Vue | [`.env.example`](3-Vue/.env.example) | 同目录复制为 `.env.local`，按需设置开发端口和 CAN 台架地址。纯仿真使用默认值即可。 |
-| CAN 台架 | [台架运行说明](can-simulator/README.md) | 虚拟模式直接运行。实板模式提供本机 USB-CAN DLL 路径和可选的串口号。 |
+| CAN 台架 | [台架运行说明](1-STM32/can-simulator/README.md) | 虚拟模式直接运行。实板模式提供本机 USB-CAN DLL 路径和可选的串口号。 |
 
 仓库共享空模板，本机配置由 Git 忽略。固件二进制和 Flash 备份可能含设备凭据，留在本机。各组使用各自的云资源和硬件。**在同一组内，STM32、Android 和后续的大屏服务都用同一个完整设备 ID 关联这辆实车。**
 

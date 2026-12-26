@@ -88,7 +88,7 @@ Copy-Item include/deployment_config.example.h include/deployment_config.local.h
 
 ## CAN 和氛围灯
 
-[氛围灯云端接口](../docs/ambient-strip.md)定义了 MQTT 命令和回执。MQTT 和 CAN 共用 `AmbientLight::setEnabled()`。台架使用下面的 CAN 测试帧。
+[氛围灯云端接口](../docs/ambient-strip.md)定义了 MQTT 命令和回执。MQTT 和 CAN 共用 `AmbientLight::setEnabled()`。[CAN 模拟器](can-simulator/README.md)提供 CLI 和网页，实物模式使用下面的 CAN 测试帧。
 
 主循环每轮最多从 CAN1 收四帧，再推进氛围灯和串口心跳。灯效用 `HAL_GetTick()` 计时，串口心跳用中断发送，两者都不用 `HAL_Delay()`。
 

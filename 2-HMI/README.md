@@ -1,6 +1,6 @@
 # 2-HMI · Android 车机与识别
 
-车机组负责平板上的车况、控制和反馈，以及后续用平板摄像头运行的识别任务。当前运行入口是 [`android/`](android/README.md)。台架用的本机服务由 [`can-simulator/`](../can-simulator/README.md) 提供。
+车机组负责平板上的车况、控制和反馈，以及后续用平板摄像头运行的识别任务。当前运行入口是 [`android/`](android/README.md)。台架用的本机服务由 [STM32 的 CAN 模拟器](../1-STM32/can-simulator/README.md) 提供。
 
 ## 第一次运行
 

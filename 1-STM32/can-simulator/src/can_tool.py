@@ -12,7 +12,7 @@ import sys
 from simulator import Truck
 
 
-WEB_DIST = Path(__file__).resolve().parents[2] / "3-Vue" / "dist"
+WEB_DIST = Path(__file__).resolve().parents[3] / "3-Vue" / "dist"
 
 
 class TruckPage(SimpleHTTPRequestHandler):
