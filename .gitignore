@@ -1,2 +1,26 @@
+# 本机工作区、个人说明和离线手册
 *.code-workspace
 *.winc-project
+/.vscode/
+/CLAUDE.md
+/local/
+/backup/
+/docs/dev/
+
+# 部署凭据和固件镜像中可能包含的设备密钥
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.*.example
+*.local.h
+*.local.properties
+local.properties
+keystore.properties
+secrets.properties
+*.jks
+*.keystore
+*.hex
+*.elf
+*.bin
