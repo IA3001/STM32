@@ -133,6 +133,22 @@ CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view
     return outcome;
 }
 
+bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
+{
+    const auto ambient = decodeAmbientCan(frame);
+    if (!ambient) {
+        return false;
+    }
+    now_ = nowMs;
+    runTimers();
+    Command command;
+    command.kind = CommandKind::AmbientStrip;
+    command.on = ambient->on;
+    applyCommand(command, nowMs);
+    refreshOutputs();
+    return true;
+}
+
 void TruckCore::reportProperties(uint32_t nowMs)
 {
     tick(nowMs);

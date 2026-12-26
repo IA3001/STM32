@@ -4,6 +4,7 @@
 // 的编解码。只依赖 C++ 标准库的 <cstdint>/<string_view>/<cstdio>，不包含 HAL 或 CMSIS 头，
 // 因此同一份源码既交叉编译进固件，也在宿主机上被 CTest 直接运行。
 
+#include "core/can_protocol.hpp"
 #include "core/commands.hpp"
 #include "core/hardware_port.hpp"
 
@@ -11,15 +12,6 @@
 #include <string_view>
 
 namespace smartmine {
-
-// CAN 数据帧，字段与 HAL 的 CanBus::Frame 一一对应。
-struct CanFrame {
-    uint32_t id = 0;
-    bool extended = false;
-    bool remote = false;
-    uint8_t size = 0;  // DLC
-    uint8_t data[8] = {};
-};
 
 // 一次 DHT11 采样。valid=false 表示校验失败，核心保持上一次有效值。
 struct ClimateSample {
@@ -58,6 +50,9 @@ public:
 
     // 处理一条 IoTDA 命令载荷：校验、生效并经端口下发回执。两个视图只在调用期间有效。
     CommandOutcome onCommand(std::string_view requestId, std::string_view json, uint32_t nowMs);
+
+    // 验证并原子执行整帧；返回 true 表示可记入该帧的业务回读计数。
+    bool onCanFrame(const CanFrame &frame, uint32_t nowMs);
 
     // 上报当前快照。由链路适配器在订阅成功时和在线期间调用。
     void reportProperties(uint32_t nowMs);

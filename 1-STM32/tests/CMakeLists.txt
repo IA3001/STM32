@@ -24,6 +24,7 @@ endif()
 
 # 纯核心：编译条件对齐固件（C++17、无异常、无 RTTI）。
 add_library(smartmine_core STATIC
+    ${core_dir}/can_protocol.cpp
     ${core_dir}/commands.cpp
     ${core_dir}/json.cpp
     ${core_dir}/truck_core.cpp
@@ -37,7 +38,7 @@ target_include_directories(smartmine_test_main PUBLIC "${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(smartmine_test_main PUBLIC smartmine_core)
 
 # 每个领域一个可执行文件，对应一条 CTest 用例。
-foreach(area IN ITEMS safety_lock edge_rules mqtt_commands property_report)
+foreach(area IN ITEMS safety_lock edge_rules mqtt_commands property_report can_frames)
     add_executable(test_${area} test_${area}.cpp)
     target_link_libraries(test_${area} PRIVATE smartmine_test_main)
     add_test(NAME ${area} COMMAND test_${area})
