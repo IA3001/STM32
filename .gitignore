@@ -1,10 +1,14 @@
-# ============================================================
-# 只同步文档与源码，不同步大文件 / 构建产物 / 本机配置
-# ============================================================
+# 课程总仓库。三个开发项目分别使用各自的 .gitignore。
+/1-STM32/
+/2-HMI/
+/3-Vue/
 
 # ---------- 备份、临时文件、系统垃圾 ----------
 /backup/
+/local/
+/newappcom/
 *.bak
+*.bak_*
 *.tmp
 *.rpt
 *.ddk
@@ -22,9 +26,23 @@ Desktop.ini
 CommPort.ini
 config.ini
 Log_*.txt
+*.log
 *.code-workspace
 .vscode/
-CLAUDE.md
+/CLAUDE.md
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.*.example
+*.local.h
+*.local.properties
+local.properties
+keystore.properties
+secrets.properties
+*.jks
+*.keystore
 
 # ---------- 可执行文件 / 编译中间产物 ----------
 *.exe
@@ -54,6 +72,7 @@ __pycache__/
 # ---------- Keil 工程生成物（保留 .uvprojx / .uvoptx 与全部源码） ----------
 # 按目录名通配，不绑定具体工程名；任意子工程下的输出目录都忽略
 Objects/
+OBJ/
 Listings/
 *.uvguix.*
 *.uvguix
@@ -87,15 +106,9 @@ Listings/
 node_modules/
 .gradle/
 .idea/
+.venv/
+.pytest_cache/
+.mypy_cache/
+/build/
 dist/
 target/
-
-
-local
-
-newappcom
-
-1-STM32/
-2-HMI/
-3-Vue/
-8-7 汉字显示实验迁移MQTT温湿亮度CAN信息发布华为云ATKTIM5 -汽车HMI/
