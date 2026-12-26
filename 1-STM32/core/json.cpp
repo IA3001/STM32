@@ -128,7 +128,7 @@ bool number(Cursor &c)
 
 bool literal(Cursor &c, std::string_view word)
 {
-    if (c.text.size() - c.pos < word.size() || c.text.substr(c.pos, word.size()) != word) {
+    if (c.text.size() - c.pos < word.size() || std::string_view(c.text.data() + c.pos, word.size()) != word) {
         return c.ok = false;
     }
     c.pos += word.size();
@@ -258,7 +258,7 @@ bool Object::next(Member &member)
         done_ = true;
         return false;
     }
-    member.key = text_.substr(keyStart, c.pos - 1 - keyStart);
+    member.key = {text_.data() + keyStart, c.pos - 1 - keyStart};
     skipSpace(c);
     if (c.pos >= text_.size() || text_[c.pos] != ':') {
         done_ = true;
@@ -271,7 +271,7 @@ bool Object::next(Member &member)
         done_ = true;
         return false;
     }
-    member.raw = text_.substr(valueStart, c.pos - valueStart);
+    member.raw = {text_.data() + valueStart, c.pos - valueStart};
     member.type = typeOf(text_[valueStart]);
     pos_ = c.pos;
     return true;

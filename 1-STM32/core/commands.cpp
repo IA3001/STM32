@@ -96,7 +96,7 @@ bool parseMode(std::string_view raw, ActuatorMode &mode)
     if (raw.size() < 2 || raw.front() != '"' || raw.back() != '"') {
         return false;
     }
-    const std::string_view text = raw.substr(1, raw.size() - 2);
+    const std::string_view text = std::string_view(raw.data() + 1, raw.size() - 2);
     for (const ModeName &item : kModeNames) {
         if (text == item.name) {
             mode = item.mode;
@@ -212,7 +212,7 @@ bool parseCommand(std::string_view jsonText, Command &command)
                                        jsonText[start] == '\n' || jsonText[start] == '\r')) {
         ++start;
     }
-    jsonText = jsonText.substr(start);
+    jsonText.remove_prefix(start);
     if (jsonText.empty() || jsonText.front() != '{' || !json::isValid(jsonText)) {
         return false;
     }
@@ -245,7 +245,7 @@ bool parseCommand(std::string_view jsonText, Command &command)
     if (service != "\"SmartCockpit\"") {
         return false;
     }
-    const CommandSpec *spec = name.size() >= 2 && name.front() == '"' ? findCommand(name.substr(1, name.size() - 2)) : nullptr;
+    const CommandSpec *spec = name.size() >= 2 && name.front() == '"' ? findCommand({name.data() + 1, name.size() - 2}) : nullptr;
     if (spec == nullptr) {
         return false;
     }

@@ -26,7 +26,7 @@ struct FanOutput {
 enum class AmbientMode : uint8_t { Off, Flow, HoldAllOn };
 
 // LampMask 的位定义，与契约 4.3 一致。
-enum class Lamp :uint8_t {
+enum class Lamp : uint8_t {
     Headlight = 1,
     Lock = 2,
     Load = 4,
@@ -77,16 +77,18 @@ constexpr bool operator!=(const ActuatorOutputs &a, const ActuatorOutputs &b)
 
 class HardwarePort {
 public:
-    virtual ~HardwarePort() = default;
-
     // init() 时先下发完整的上电状态，之后只在任一项变化时再次调用。
     virtual void applyOutputs(const ActuatorOutputs &outputs) = 0;
     // 命令回执，发到 $oc/devices/{id}/sys/commands/response/request_id={requestId}，QoS 0。
     virtual void publishCommandResult(std::string_view requestId, std::string_view receiptJson) = 0;
     // 属性上报，发到 $oc/devices/{id}/sys/properties/report，QoS 0。
     virtual void publishProperties(std::string_view reportJson) = 0;
-    // USART1 诊断行，已含换行。两个视图只在调用期间有效，适配器要保留时自己复制。
-    virtual void log(std::string_view line) = 0;
+    // USART1 诊断文本，已含换行。所有视图只在调用期间有效，适配器要保留时自己复制。
+    virtual void log(std::string_view lines) = 0;
+
+protected:
+    // 核心借用端口，不经基类指针销毁它。
+    ~HardwarePort() = default;
 };
 
 }  // namespace smartmine
