@@ -49,6 +49,7 @@ bool parseCommand(std::string_view json, Command &command);
 
 // 命令名，指向静态文本，可长期保存。
 std::string_view commandName(CommandKind kind);
+std::string_view modeName(ActuatorMode mode);
 
 // 回执序列化：result_code 为 0 时回显入参，否则只有 result_code。
 // 返回写入的长度；缓冲区不足时返回 0。

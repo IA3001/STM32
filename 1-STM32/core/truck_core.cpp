@@ -1,5 +1,7 @@
 #include "core/truck_core.hpp"
 
+#include <cstdio>
+
 namespace smartmine {
 
 namespace {
@@ -129,6 +131,31 @@ CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view
         port_.publishCommandResult(requestId, std::string_view(receipt_, length));
     }
     return outcome;
+}
+
+void TruckCore::reportProperties(uint32_t nowMs)
+{
+    tick(nowMs);
+    char climate[32] = {};
+    if (hasClimate_) {
+        // 固定一位小数，不依赖浮点 printf 或区域设置；-0.5 也要保留负号。
+        const int magnitude = tempDeciC_ < 0 ? -static_cast<int>(tempDeciC_) : tempDeciC_;
+        std::snprintf(climate, sizeof(climate), "\"Temp\":%s%d.%d,\"Humi\":%d,",
+                      tempDeciC_ < 0 ? "-" : "", magnitude / 10, magnitude % 10, humidityPct_);
+    }
+    const int speed = motorArmed_ && motionActive_ ? clamp(throttle_, -policy_.speedLimitPct, policy_.speedLimitPct) : 0;
+    const std::string_view mode = modeName(actuatorMode_);
+    char report[256];
+    const int length = std::snprintf(report, sizeof(report),
+        "{\"services\":[{\"service_id\":\"SmartCockpit\",\"properties\":{%s"
+        "\"LightPct\":%d,\"AmbientOn\":%s,\"MotorArmed\":%s,\"SpeedPct\":%d,\"FanPct\":%d,"
+        "\"ActuatorMode\":\"%.*s\",\"SafetyHold\":%s,\"LampMask\":%d}}]}",
+        climate, lightPct_, ambientOn_ ? "true" : "false", motorArmed_ ? "true" : "false",
+        speed, published_.fan.powerPct, static_cast<int>(mode.size()), mode.data(),
+        safetyHold_ ? "true" : "false", published_.lampMask);
+    if (length > 0 && static_cast<size_t>(length) < sizeof(report)) {
+        port_.publishProperties(std::string_view(report, static_cast<size_t>(length)));
+    }
 }
 
 ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)

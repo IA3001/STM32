@@ -59,6 +59,9 @@ public:
     // 处理一条 IoTDA 命令载荷：校验、生效并经端口下发回执。两个视图只在调用期间有效。
     CommandOutcome onCommand(std::string_view requestId, std::string_view json, uint32_t nowMs);
 
+    // 上报当前快照。由链路适配器在订阅成功时和在线期间调用。
+    void reportProperties(uint32_t nowMs);
+
 private:
     // 把已校验的命令作用到状态上，返回 Executed 或 Rejected。
     ResultCode applyCommand(const Command &command, uint32_t nowMs);

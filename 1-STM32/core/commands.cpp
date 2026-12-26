@@ -90,16 +90,6 @@ constexpr ModeName kModeNames[] = {
     {"ALARM", ActuatorMode::Alarm},
 };
 
-std::string_view modeName(ActuatorMode mode)
-{
-    for (const ModeName &item : kModeNames) {
-        if (item.mode == mode) {
-            return item.name;
-        }
-    }
-    return {};
-}
-
 // 把带引号的 JSON 字符串原文换成枚举；不是四个枚举之一时返回 false。
 bool parseMode(std::string_view raw, ActuatorMode &mode)
 {
@@ -193,6 +183,16 @@ const CommandSpec *findCommand(std::string_view name)
 }
 
 }  // 匿名命名空间
+
+std::string_view modeName(ActuatorMode mode)
+{
+    for (const ModeName &item : kModeNames) {
+        if (item.mode == mode) {
+            return item.name;
+        }
+    }
+    return "";
+}
 
 std::string_view commandName(CommandKind kind)
 {
