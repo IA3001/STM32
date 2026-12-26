@@ -475,6 +475,7 @@ def ac1_iotda(env: Env, md: str, blocks):
     for literal in ("/sys/commands/#", "/sys/commands/request_id=", "/sys/commands/response/request_id="):
         env.check("iotda.topics.firmware", literal in firmware, f"固件源码中找不到主题 {literal}")
         env.check("iotda.topics", literal.rstrip("=") in md, f"契约缺少主题片段 {literal}")
+    env.check("iotda.topics.firmware", "/sys/properties/report" in firmware, "固件源码中找不到属性上报主题")
     env.check("iotda.topics", all(t in md for t in (TOPIC_REPORT, TOPIC_COMMAND, TOPIC_RESPONSE)), "契约缺少完整的上报/命令/回执主题")
     limit = re.search(r"kRequestIdLimit = (\d+)", firmware)
     env.check("iotda.request_id", limit and f"1..{limit.group(1)}" in md and "A-Za-z0-9_-" in md,
@@ -482,8 +483,12 @@ def ac1_iotda(env: Env, md: str, blocks):
 
     legacy = read_text(env.root / "docs" / "ambient-strip.md")
     legacy_blocks = [value for _, body in fences(legacy, "json") for value in [try_json(body)] if value is not None]
-    firmware_failure = re.search(r'char failure\[\] = "(\{.*?\})"', firmware)
-    v01_failure = json.loads(firmware_failure.group(1).replace('\\"', '"')) if firmware_failure else None
+    commands_cpp = read_text(env.root / "1-STM32" / "core" / "commands.cpp")
+    firmware_failure = re.search(
+        r'case ResultCode::Invalid:\s*length = std::snprintf\(out, capacity, "(\{.*?\})"\);', commands_cpp
+    )
+    failure = try_json(firmware_failure.group(1).replace(chr(92) + '"', '"')) if firmware_failure else None
+    v01_failure = {"result_code": 1}
     for name, spec in SPEC_COMMANDS.items():
         _, body = section(md, rf"^(\d+(\.\d+)*\s*)?{name}$")
         env.check(f"iotda.{name}.section", bool(body), f"缺少 {name} 的命令小节")
@@ -520,7 +525,7 @@ def ac1_iotda(env: Env, md: str, blocks):
         if name == "AmbientStrip":
             env.check("iotda.AmbientStrip.legacy", any(send in legacy_blocks for send in valid),
                       "AmbientStrip 下发样例必须与 docs/ambient-strip.md 完全一致")
-            env.check("iotda.AmbientStrip.legacy", v01_failure is not None and v01_failure in section_blocks,
+            env.check("iotda.AmbientStrip.legacy", failure == v01_failure and v01_failure in section_blocks,
                       "AmbientStrip 失败回执必须与 v0.1 固件一致: {\"result_code\":1}")
     created = next((b for b in flat if isinstance(b, dict) and "command_id" in b and "response" in b), None)
     env.check("iotda.create_command.response", created is not None and created["response"].get("result_code") == 0,
@@ -627,16 +632,18 @@ def ac1_can(env: Env, md: str, blocks):
                   f"{keyword} 的范围应为 {low}..{high}")
 
     simulator = read_text(env.root / "1-STM32" / "can-simulator" / "src" / "simulator.py")
-    main_cpp = read_text(env.root / "1-STM32" / "src" / "main.cpp")
+    can_codec_header = read_text(env.root / "1-STM32" / "core" / "can_protocol.hpp")
+    can_codec = read_text(env.root / "1-STM32" / "core" / "can_protocol.cpp")
     can_cpp = read_text(env.root / "1-STM32" / "src" / "can_bus.cpp")
     bench_id = re.search(r"AMBIENT_FRAME_ID = (0x[0-9A-Fa-f]+)", simulator)
     bench_bitrate = re.search(r"BITRATE = ([\d_]+)", simulator)
     env.check("can.legacy.bench", bench_id and int(bench_id.group(1), 16) == 0x1ABCDE01 and bench_bitrate
               and int(bench_bitrate.group(1).replace("_", "")) == CAN_BITRATE, "can-simulator 的氛围灯帧 ID 或速率与契约不符")
-    firmware_id = re.search(r"kAmbientTestId = (0x[0-9A-Fa-f]+)", main_cpp)
+    firmware_id = re.search(r"kAmbientCanId = (0x[0-9A-Fa-f]+)", can_codec_header)
     env.check("can.legacy.firmware", firmware_id and int(firmware_id.group(1), 16) == 0x1ABCDE01
-              and "frame.size == 1" in main_cpp and "frame.data[0] <= 1" in main_cpp,
-              "v0.1 固件对 0x1ABCDE01 的接受条件与契约不符")
+              and "!matches(frame, kAmbientCanId, 1) || frame.data[0] > 1" in can_codec
+              and "frame.extended && !frame.remote && frame.id == id && frame.size == size" in can_codec,
+              "固件对扩展数据帧 0x1ABCDE01 的 ID、帧型、DLC 或数据校验与 v0.1 不符")
     prescaler = re.search(r"can\.Init\.Prescaler = (\d+)", can_cpp)
     seg1 = re.search(r"can\.Init\.TimeSeg1 = CAN_BS1_(\d+)TQ", can_cpp)
     seg2 = re.search(r"can\.Init\.TimeSeg2 = CAN_BS2_(\d+)TQ", can_cpp)

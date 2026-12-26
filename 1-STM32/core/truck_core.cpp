@@ -1,0 +1,322 @@
+#include "core/truck_core.hpp"
+
+#include <cstdio>
+
+namespace smartmine {
+
+namespace {
+
+int clamp(int value, int low, int high)
+{
+    return value < low ? low : (value > high ? high : value);
+}
+
+// 毫秒计时对 32 位回绕安全：now 不早于 deadline 时为 true。
+bool reached(uint32_t now, uint32_t deadline)
+{
+    return static_cast<int32_t>(now - deadline) >= 0;
+}
+
+// 风扇曲线（契约 4.2）：FanPct = round(100 × (Temp − 30.0) / 15.0)，两端截到 0 和 100。
+// 温度用十分之一摄氏度的整数运算：先乘 2 再加分母的一半，使恰好一半时向上取整。
+uint8_t fanCurve(int16_t tempDeciC)
+{
+    if (tempDeciC <= kFanStartDeciC) {
+        return 0;
+    }
+    if (tempDeciC >= kFanFullDeciC) {
+        return 100;
+    }
+    const int span = kFanFullDeciC - kFanStartDeciC;
+    const int scaled = (tempDeciC - kFanStartDeciC) * 100;
+    return static_cast<uint8_t>((2 * scaled + span) / (2 * span));
+}
+
+// 把带符号百分比裁剪到 ±limit 后变成轮子输出；0 表示滑行（PWM 与方向脚全低）。
+WheelOutput toWheel(int signedPct, int limit)
+{
+    signedPct = clamp(signedPct, -limit, limit);
+    WheelOutput wheel;
+    if (signedPct > 0) {
+        wheel.direction = Direction::Forward;
+        wheel.powerPct = static_cast<uint8_t>(signedPct);
+    } else if (signedPct < 0) {
+        wheel.direction = Direction::Reverse;
+        wheel.powerPct = static_cast<uint8_t>(-signedPct);
+    }
+    return wheel;
+}
+
+// 最长八个数据字节：8 位 ID、#、16 位数据、NUL。
+void frameText(const CanFrame &frame, char (&text)[26])
+{
+    if (frame.size == 0) {
+        std::snprintf(text, sizeof(text), "none");
+        return;
+    }
+    std::snprintf(text, sizeof(text), "%08lX#", static_cast<unsigned long>(frame.id));
+    for (unsigned i = 0; i < frame.size; ++i) {
+        std::snprintf(text + 9 + 2 * i, 3, "%02X", static_cast<unsigned>(frame.data[i]));
+    }
+}
+
+}  // 匿名命名空间
+
+TruckCore::TruckCore(HardwarePort &port)
+    : port_(port)
+{
+}
+
+void TruckCore::init(uint32_t nowMs)
+{
+    now_ = nowMs;
+    refreshOutputs();
+}
+
+void TruckCore::tick(uint32_t nowMs)
+{
+    now_ = nowMs;
+    runTimers();
+    refreshOutputs();
+}
+
+void TruckCore::onLightSample(uint8_t lightPct, uint32_t nowMs)
+{
+    now_ = nowMs;
+    runTimers();
+    lightPct_ = lightPct <= 100 ? lightPct : 100;
+    applyEdgeRules();
+    refreshOutputs();
+}
+
+void TruckCore::onClimateSample(const ClimateSample &sample, uint32_t nowMs)
+{
+    now_ = nowMs;
+    runTimers();
+    if (sample.valid && sample.tempDeciC >= -200 && sample.tempDeciC <= 800 && sample.humidityPct <= 100) {
+        hasClimate_ = true;
+        tempDeciC_ = sample.tempDeciC;
+        humidityPct_ = sample.humidityPct;
+        applyEdgeRules();
+    }
+    refreshOutputs();  // 无效采样仍须落实独立的看门狗和蜂鸣器计时
+}
+
+// 边缘自治规则。策略关闭的那一项保持当时的输出不变。
+void TruckCore::applyEdgeRules()
+{
+    if (policy_.autoHeadlight) {
+        // 滞回：不高于 30 点亮，不低于 40 熄灭，两者之间保持。
+        if (lightPct_ <= kHeadlightOnPct) {
+            headlightOn_ = true;
+        } else if (lightPct_ >= kHeadlightOffPct) {
+            headlightOn_ = false;
+        }
+    }
+    if (policy_.autoFan) {
+        fanPct_ = fanCurve(tempDeciC_);
+    }
+}
+
+void TruckCore::runTimers()
+{
+    if (motionActive_ && reached(now_, motionDeadline_)) {
+        motionActive_ = false;  // 看门狗到期：油门和转向归零，MotorArmed 不变
+    }
+}
+
+CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view json, uint32_t nowMs)
+{
+    now_ = nowMs;
+    runTimers();
+    CommandOutcome outcome;
+    Command command;
+    if (!parseCommand(json, command)) {
+        outcome.code = ResultCode::Invalid;
+    } else {
+        outcome.commandName = commandName(command.kind);
+        outcome.code = applyCommand(command, nowMs);
+        outcome.ambientOn = command.on;
+    }
+    refreshOutputs();
+    const size_t length = formatReceipt(command, outcome.code, receipt_, sizeof(receipt_));
+    if (length != 0) {
+        port_.publishCommandResult(requestId, std::string_view(receipt_, length));
+    }
+    return outcome;
+}
+
+bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
+{
+    ++canRx_;
+    Command command;
+    if (const auto ambient = decodeAmbientCan(frame)) {
+        command.kind = CommandKind::AmbientStrip;
+        ++ambientCommands_;
+        lastAmbient_ = frame;
+        command.on = ambient->on;
+        applyCommand(command, nowMs);
+    } else if (const auto motor = decodeMotorCan(frame); motor && !safetyHold_) {
+        command.kind = CommandKind::CarEnable;
+        ++motorCommands_;
+        command.armed = motor->armed;
+        applyCommand(command, nowMs);
+        if (motor->armed) {
+            command.kind = CommandKind::VehicleMotion;
+            command.throttle = motor->throttle;
+            command.steer = motor->steer;
+            command.durationMs = motor->ttl100ms * 100;
+            applyCommand(command, nowMs);
+        }
+    } else if (const auto actuator = decodeActuatorCan(frame)) {
+        command.kind = CommandKind::ActuatorAction;
+        ++actuatorCommands_;
+        command.mode = actuator->mode;
+        command.alarm = actuator->alarm;
+        applyCommand(command, nowMs);
+        policy_.speedLimitPct = static_cast<uint8_t>(actuator->speedLimitPct);
+    } else {
+        return false;
+    }
+    lastFrame_ = frame;
+    tick(nowMs);
+    return true;
+}
+
+void TruckCore::reportCanHeartbeat() const
+{
+    char ambient[26];
+    char last[26];
+    frameText(lastAmbient_, ambient);
+    frameText(lastFrame_, last);
+    char heartbeat[240];
+    const int length = std::snprintf(heartbeat, sizeof(heartbeat),
+        "heartbeat can_rx=%lu ambient_cmds=%lu last_ambient=%s\r\n"
+        "heartbeat can_rx=%lu ambient_cmds=%lu motor_cmds=%lu actuator_cmds=%lu last_frame=%s\r\n",
+        static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_), ambient,
+        static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_),
+        static_cast<unsigned long>(motorCommands_), static_cast<unsigned long>(actuatorCommands_), last);
+    if (length > 0 && static_cast<size_t>(length) < sizeof(heartbeat)) {
+        port_.log(std::string_view(heartbeat, static_cast<size_t>(length)));
+    }
+}
+
+void TruckCore::setCloudSubscribed(bool subscribed, uint32_t nowMs)
+{
+    cloudSubscribed_ = subscribed;
+    tick(nowMs);
+}
+
+void TruckCore::reportProperties(uint32_t nowMs)
+{
+    tick(nowMs);
+    char climate[32] = {};
+    if (hasClimate_) {
+        // 固定一位小数，不依赖浮点 printf 或区域设置；-0.5 也要保留负号。
+        const int magnitude = tempDeciC_ < 0 ? -static_cast<int>(tempDeciC_) : tempDeciC_;
+        std::snprintf(climate, sizeof(climate), "\"Temp\":%s%d.%d,\"Humi\":%d,",
+                      tempDeciC_ < 0 ? "-" : "", magnitude / 10, magnitude % 10, humidityPct_);
+    }
+    const int speed = motorArmed_ && motionActive_ ? clamp(throttle_, -policy_.speedLimitPct, policy_.speedLimitPct) : 0;
+    const std::string_view mode = modeName(actuatorMode_);
+    char report[256];
+    const int length = std::snprintf(report, sizeof(report),
+        "{\"services\":[{\"service_id\":\"SmartCockpit\",\"properties\":{%s"
+        "\"LightPct\":%d,\"AmbientOn\":%s,\"MotorArmed\":%s,\"SpeedPct\":%d,\"FanPct\":%d,"
+        "\"ActuatorMode\":\"%.*s\",\"SafetyHold\":%s,\"LampMask\":%d}}]}",
+        climate, lightPct_, ambientOn_ ? "true" : "false", motorArmed_ ? "true" : "false",
+        speed, published_.fan.powerPct, static_cast<int>(mode.size()), mode.data(),
+        safetyHold_ ? "true" : "false", published_.lampMask);
+    if (length > 0 && static_cast<size_t>(length) < sizeof(report)) {
+        port_.publishProperties(std::string_view(report, static_cast<size_t>(length)));
+    }
+}
+
+ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
+{
+    switch (command.kind) {
+    case CommandKind::CarEnable:
+        if (command.armed && safetyHold_) {
+            return ResultCode::Rejected;  // 先把 mode 切出 ALARM 解除联锁
+        }
+        motorArmed_ = command.armed;
+        if (!motorArmed_) {
+            motionActive_ = false;  // 锁死即清除未到期的运动指令，重新解锁后不会自行恢复
+        }
+        return ResultCode::Executed;
+    case CommandKind::VehicleMotion: {
+        if (!motorArmed_) {
+            return ResultCode::Rejected;  // 锁定或 SafetyHold 时入参合法也拒绝
+        }
+        throttle_ = command.throttle;
+        steer_ = command.steer;
+        // 实际生效时长受看门狗约束：min(duration_ms, 500)。
+        const uint32_t duration = static_cast<uint32_t>(command.durationMs);
+        motionDeadline_ = nowMs + (duration < kMotionWatchdogMs ? duration : kMotionWatchdogMs);
+        motionActive_ = true;
+        return ResultCode::Executed;
+    }
+    case CommandKind::ActuatorAction:
+        actuatorMode_ = command.mode;
+        if (command.alarm && !alarm_) {
+            alarmStartedAt_ = nowMs;  // 重复下发同一条命令幂等，不重启脉冲相位
+        }
+        alarm_ = command.alarm;
+        if (command.mode == ActuatorMode::Alarm) {
+            safetyHold_ = true;  // 锁存：切断动力，直到把 mode 切出 ALARM
+            motorArmed_ = false;
+            motionActive_ = false;
+        } else {
+            safetyHold_ = false;
+        }
+        return ResultCode::Executed;
+    case CommandKind::AmbientStrip:
+        ambientOn_ = command.on;
+        return ResultCode::Executed;
+    case CommandKind::EdgePolicy:
+        policy_ = command.policy;  // 整体替换，立即作用于正在进行的运动和当前的传感器读数
+        applyEdgeRules();
+        return ResultCode::Executed;
+    }
+    return ResultCode::Invalid;
+}
+
+// 由当前状态推导全部执行器输出；与上次下发的快照不同时才调用端口。
+void TruckCore::refreshOutputs()
+{
+    ActuatorOutputs outputs;
+    outputs.lampMask = motorArmed_ ? 0 : static_cast<uint8_t>(Lamp::Lock);
+    if (headlightOn_) {
+        outputs.lampMask |= static_cast<uint8_t>(Lamp::Headlight);
+    }
+    if (actuatorMode_ == ActuatorMode::Load || actuatorMode_ == ActuatorMode::Dump) {
+        outputs.lampMask |= static_cast<uint8_t>(Lamp::Load);
+    }
+    if (cloudSubscribed_) {
+        outputs.lampMask |= static_cast<uint8_t>(Lamp::Cloud);
+    }
+    outputs.fan.powerPct = fanPct_;
+    if (fanPct_ > 0) {
+        outputs.lampMask |= static_cast<uint8_t>(Lamp::Fan);
+    }
+    outputs.beeperOn = alarm_ && (now_ - alarmStartedAt_) % kBeeperPeriodMs < kBeeperOnMs;
+    // 告警且鸣响时五对灯全亮并暂停流水，其余时候跟随 AmbientOn 开关。
+    if (alarm_ && actuatorMode_ == ActuatorMode::Alarm) {
+        outputs.ambient = AmbientMode::HoldAllOn;
+    } else {
+        outputs.ambient = ambientOn_ ? AmbientMode::Flow : AmbientMode::Off;
+    }
+    const int limit = policy_.speedLimitPct;
+    if (motorArmed_ && motionActive_) {
+        // 契约 4.4：左轮 = SpeedPct + steer，右轮 = SpeedPct − steer，各自再裁剪到限速。
+        const int speedPct = clamp(throttle_, -limit, limit);
+        outputs.leftWheel = toWheel(speedPct + steer_, limit);
+        outputs.rightWheel = toWheel(speedPct - steer_, limit);
+    }
+    if (outputs != published_) {
+        published_ = outputs;
+        port_.applyOutputs(outputs);
+    }
+}
+
+}  // namespace smartmine

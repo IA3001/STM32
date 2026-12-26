@@ -11,18 +11,20 @@
 ## 模块与通信
 
 ```text
-电脑台架 → USB-CAN 转接器 → CANH/CANL → CAN1 收帧 ──┐
-IoTDA ↔ MQTT ↔ ESP8266 ↔ USART3 ↔ 命令解析 ─────────┴→ AmbientLight → GPIO → 灯
-主循环 → USART1 → 电脑串口终端（启动、心跳和执行日志）
+电脑台架 → USB-CAN → CAN1 ────────────┐
+IoTDA ↔ MQTT ↔ ESP8266 ↔ USART3 ─────┴→ TruckCore → HardwarePort → AmbientLight → GPIO
+                                           ├→ USART1 心跳
+                                           └→ MQTT 命令回执和属性快照
 ```
 
 | 模块 | 职责 |
 | --- | --- |
-| [`main.cpp`](src/main.cpp) | 初始化时钟和调试串口，驱动 CAN 接收、灯效、IoTDA 和心跳。 |
+| [`main.cpp`](src/main.cpp) | 初始化时钟和调试串口，推进核心，连接 `BoardPort` 与现有 HAL 适配器。 |
+| [`TruckCore`](core/truck_core.hpp) · [`HardwarePort`](core/hardware_port.hpp) | 同一份 C++17 核心用于宿主与固件；接收时间、传感器读数、CAN、MQTT 和订阅状态，输出执行器快照、回执、上报和心跳。不依赖 HAL/CMSIS。 |
 | [`can_bus.cpp`](src/can_bus.cpp) | 使用 HAL 初始化 CAN1、执行静默内回环自检，并从接收 FIFO 取帧。 |
-| [`ambient_light.cpp`](src/ambient_light.cpp) | 管理五对 GPIO 灯脚与灯效。CAN 和 MQTT 共用 `AmbientLight::setEnabled()`。 |
+| [`ambient_light.cpp`](src/ambient_light.cpp) | 管理五对 GPIO 灯脚与灯效。接收核心输出的全灭、流水或告警常亮状态。 |
 | [`iotda_link.cpp`](src/iotda_link.cpp) | 通过 USART3 向 ESP8266 发 AT 指令并处理 MQTT 连接、订阅和回执，复用 Paho MQTTPacket。 |
-| [`iotda_ambient_command.cpp`](src/iotda_ambient_command.cpp) | 使用 coreJSON 校验服务、命令和布尔参数。 |
+| [`commands.cpp`](core/commands.cpp) · [`can_protocol.cpp`](core/can_protocol.cpp) | 按[契约 2–3 节](../docs/smartmine-contract.md#2-iotda-物模型smartcockpit)校验五条 MQTT 命令、序列化回执、编解码三条扩展 CAN 业务帧。 |
 | [HAL 配置](include/stm32f1xx_hal_conf.h) · [链接脚本](cmake/stm32f103zet6.ld) | 记录启用的 HAL 模块和目标芯片的存储布局。 |
 
 CAN 收帧只提供 ID、帧类型、长度和载荷，灯怎么动作取决于本项目的约定。USART1 用来观察固件处理结果。课程版的 PWM 电机控制可按[总项目说明](../README.md#can-在哪一段)对照。
@@ -53,9 +55,21 @@ cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -D
 cmake --build build
 ```
 
-首次构建会从 GitHub 获取固定版本的 STM32CubeF1、CMSIS 设备支持、HAL、Paho MQTTPacket 和 coreJSON。Windows 上也可使用已加入 `PATH` 的 `mingw32-make`，手动首次配置时指定 `-G "MinGW Makefiles"`。
+首次构建会从 GitHub 获取固定版本的 STM32CubeF1、CMSIS 设备支持、HAL 和 Paho MQTTPacket。Windows 上也可使用已加入 `PATH` 的 `mingw32-make`，手动首次配置时指定 `-G "MinGW Makefiles"`。
 
 移动工作树或工具链后，用新构建目录重新生成 CMake 缓存。如果工具链打不开含中文的路径，把仓库放到全英文路径再编译。
+
+## 宿主测试
+
+在 `1-STM32/` 用本机 C++17 编译器运行 `test.bat` 或 `test.ps1`，无需 Arm 工具链、下载依赖、真实串口或云配置。MinGW 手动命令：
+
+```powershell
+cmake -S tests -B build-host -G "MinGW Makefiles"
+cmake --build build-host
+ctest --test-dir build-host --output-on-failure
+```
+
+CTest 的五个目标为 `safety_lock`、`edge_rules`、`mqtt_commands`、`property_report`、`can_frames`。测试通过 `TruckCore` 注入时间、温湿度、亮度、MQTT JSON、CAN 帧和订阅状态，并从 `HardwarePort` 断言逻辑输出和报文。固件交叉构建另行验证 ELF/HEX、Flash/RAM 和生产链接；这两类验证不等同于现场回读。
 
 ## 烧录
 
@@ -70,7 +84,7 @@ cmake --build build
 
 ## 配置 IoTDA
 
-先在本组实例下配置产品、`SmartCockpit.AmbientStrip` 和设备。各组在 `1-STM32/` 从模板创建本机配置，已有配置时直接编辑 `include/deployment_config.local.h`。 [查设备侧 MQTT 地址与端口](../docs/iotda-console-guide.md#找区域实例和接入地址) · [查设备 ID、Client ID 和连接密码](../docs/iotda-console-guide.md#配产品并注册设备)
+验收旧氛围灯可只配置 `SmartCockpit.AmbientStrip`；验收全量回执和属性时，按契约配置完整 `SmartCockpit` 服务。各组在 `1-STM32/` 从模板创建本机配置，已有配置时直接编辑 `include/deployment_config.local.h`。 [查设备侧 MQTT 地址与端口](../docs/iotda-console-guide.md#找区域实例和接入地址) · [查设备 ID、Client ID 和连接密码](../docs/iotda-console-guide.md#配产品并注册设备)
 
 ```powershell
 Copy-Item include/deployment_config.example.h include/deployment_config.local.h
@@ -88,11 +102,11 @@ Copy-Item include/deployment_config.example.h include/deployment_config.local.h
 战舰板上 ESP8266 使用 USART3，`PB10` 是 TX，`PB11` 是 RX，串口为 115200、8N1。`PA4` 连接模块复位。烧录后通过板载调试串口 USART1 查看 `cloud: Wi-Fi connected` 和 `cloud: IoTDA online, subscribed`。固件会尝试重连。产品物模型和云端验收见[氛围灯控制接口](../docs/ambient-strip.md)。
 
 - 看不到 Wi-Fi 连接时，先核对本组热点、密码和板载模组串口。Wi-Fi 已连但 MQTT 未订阅时，核对设备侧地址、端口、完整设备 ID 和认证信息。
-- 已订阅时，用车机下发关灯、开灯，同时看 `cloud: ambient off` / `cloud: ambient on` 和车机回执。设备影子里的温湿度及时间依赖实际属性上报，当前实验固件的采样和上报待接入。
+- 已订阅时，用车机下发关灯、开灯，同时看 `cloud: ambient off` / `cloud: ambient on` 和车机回执。已订阅时固件立即发布一次属性快照，在线每 1000 ms 发布一次（QoS 0）。截至 #3 尚无真实采样；`Temp` 和 `Humi` 在首次有效采样前省略，`LightPct` 暂用 100，联动灯位表示订阅状态。不发送 `event_time`。
 
 ## CAN 和氛围灯
 
-[氛围灯云端接口](../docs/ambient-strip.md)定义了 MQTT 命令和回执。MQTT 和 CAN 共用 `AmbientLight::setEnabled()`。[CAN 模拟器](can-simulator/README.md)提供 CLI 和网页，实物模式使用下面的 CAN 测试帧。
+[氛围灯云端接口](../docs/ambient-strip.md)定义了 MQTT 命令和回执。MQTT 和 CAN 共用 `TruckCore`。[CAN 模拟器](can-simulator/README.md)提供 CLI 和网页，实物模式使用下面的 CAN 测试帧。
 
 主循环每轮最多从 CAN1 收四帧，再推进氛围灯和串口心跳。灯效用 `HAL_GetTick()` 计时，串口心跳用中断发送，两者都不用 `HAL_Delay()`。
 
@@ -103,9 +117,9 @@ Copy-Item include/deployment_config.example.h include/deployment_config.local.h
 
 使用 v0.1 氛围灯固件验收时断开电机动力供电，该固件不驱动电机；v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-contract.md)。将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。默认构建使用静默监听，由总线上另一个正常模式节点给发送端提供 ACK。台架只有适配器和 STM32 时，配置一个独立构建目录并加上 `-DMINING_TRUCK_BENCH_CAN_ACK=ON`，烧录后由 STM32 提供 ACK。复位时串口会显示 `can listen: 500 kbit/s bench ACK`。
 
-发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。其他 ID、标准帧、远程帧、错误长度和未知数据只计入 `can_rx`。 [CAN 台架 CLI 和网页](can-simulator/README.md)
+发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。未知 ID、标准帧、远程帧、错误长度和非法载荷只计入 `can_rx`。有效 `1ABCDE02`、`1ABCDE03` 分别进入动力和执行器逻辑，不在 #3 驱动新硬件。 [CAN 台架 CLI 和网页](can-simulator/README.md)
 
-`ambient_cmds` 统计格式正确的氛围灯命令。`last_ambient` 记录最近一次有效命令的 ID 和数据，例如 `1ABCDE01#00`。如果 `can_rx` 有变化而 `ambient_cmds` 没变化，核对帧格式、ID、DLC 和数据。适配器受理和总线 ACK 各自只能证明该层接收，业务成功看串口回执和实物。
+每秒同时输出两行：旧台架使用原格式 `heartbeat can_rx=… ambient_cmds=… last_ambient=…`；契约行另含 `motor_cmds`、`actuator_cmds` 和 `last_frame`，供后续台架使用。`ambient_cmds` 统计被执行的氛围灯命令。`last_ambient` 记录最近一次有效命令的 ID 和数据，例如 `1ABCDE01#00`。如果 `can_rx` 有变化而 `ambient_cmds` 没变化，核对帧格式、ID、DLC 和数据。适配器受理和总线 ACK 各自只能证明该层接收，业务成功看串口回执和实物。
 
 ## 实板验证
 
@@ -120,14 +134,12 @@ heartbeat can_rx=0 ambient_cmds=0 last_ambient=none
 
 随后每秒输出自启动以来进入主循环的 CAN 帧数。启动自检帧在进入主循环前已读走。
 
-通过 ST-Link V2 烧录并校验，在板上用静默内回环向主循环送入七帧。COM7 确认五条无关或格式错误的帧只增加收帧计数，两条有效命令分别被记录为 `1ABCDE01#00` 和 `1ABCDE01#01`。SWD 回读确认灯脚在关灯后持续全灭，开灯后恢复流水。用户已确认自动流水灯的实物效果。
+以下是 v0.1 的历史记录，不是 #3 的新实板验证。通过 ST-Link V2 烧录并校验，在板上用静默内回环向主循环送入七帧。COM7 确认五条无关或格式错误的帧只增加收帧计数，两条有效命令分别被记录为 `1ABCDE01#00` 和 `1ABCDE01#01`。SWD 回读确认灯脚在关灯后持续全灭，开灯后恢复流水。用户已确认自动流水灯的实物效果。
 
 外部 CAN 也已通过实板验证。Windows 用 `usbser.inf` 识别 CAN_LIN_Tool（本机 COM9）。用老师模拟器附带的 64 位 `ControlCAN.dll` 打开设备类型 `4`、通道 `0`，以 500 kbit/s 单发两条测试帧。台架测试期间通过 SWD 暂时将 CAN1 切到正常模式以提供 ACK。COM7 先报告 `can_rx=1 ambient_cmds=1 last_ambient=1ABCDE01#00`，再报告 `can_rx=2 ambient_cmds=2 last_ambient=1ABCDE01#01`。SWD 确认首次发帧后灯脚全灭，第二次发帧后恢复轮换。测试结束复位回静默监听，Flash 中的固件还是原来的监听版本。
 
-## 固件组接下来做什么
+## #6 外设接入提示
 
-1. 增加传感器采样时先通过串口验证数值、单位、采样周期和异常输入，再接属性上报。用本组设备取得两次不同的上报时间，给 Android 和 Vue 提供一份真实样例。
-2. 增加新控制时，确认引脚和实物对应关系，再约定命令字段、允许范围和回执。需要 CAN 时同步台架工具的帧 ID、帧类型、长度与样例。
-3. 排查先看启动和心跳，再检查 CAN 收帧或 Wi-Fi、MQTT 订阅，最后对照串口和实物。提交时记录板型、构建选项、串口和实际输出。
-
-固件沿用主循环和已有 HAL 驱动。添加依赖先核对实际芯片资源、ESP8266 传输适配和联网流程，记录 Flash、RAM 和重连验证结果。实验源码与注释使用 UTF-8，阅读或修改课程版文件前先确认原编码。
+- 在 [`BoardPort::applyOutputs`](src/main.cpp) 消费完整的左右轮方向与占空比、风扇、五路灯位及蜂鸣器；引脚极性、PWM 和上电安全初始化留在 HAL 层，按[契约 5 节](../docs/smartmine-contract.md#5-硬件接线与引脚映射)核对，不另写一套控制规则。`SpeedPct` 是核心生效的油门指令，不是实测车速或执行成功的证明。
+- 主循环在有新样本时调用 `onLightSample`、`onClimateSample`；DHT11 采样周期 2000 ms，校验失败以 `valid=false` 交给核心。采样和执行器适配不得阻塞核心的 `tick`；当前 ESP8266 UART 发送使用有界同步调用，接入实际动力前需测量主循环延迟和看门狗停机时间。
+- 分开记录真实采样、灯脚/PWM 回读、CAN 总线、云端连接与影子时间。#3 未完成烧录、实车动力、新外设、真实 CAN 或真实 IoTDA 验收。

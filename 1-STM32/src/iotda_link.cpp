@@ -1,7 +1,6 @@
 #include "iotda_link.hpp"
 
-#include "ambient_light.hpp"
-#include "iotda_ambient_command.hpp"
+#include "core/truck_core.hpp"
 #include "MQTTPacket.h"
 #include "stm32f1xx_hal.h"
 
@@ -23,6 +22,7 @@ enum class Stage {
 };
 
 constexpr uint16_t kRxSize = 2048;
+constexpr unsigned kPropertyIntervalMs = 1000;
 constexpr unsigned kKeepAliveSeconds = 30;
 constexpr unsigned kPingIntervalMs = 15000;
 constexpr unsigned kPingTimeoutMs = 7000;
@@ -30,6 +30,7 @@ constexpr uint16_t kSubscriptionId = 1;
 constexpr char kSubscription[] = "$oc/devices/" DEPLOY_IOTDA_DEVICE_ID "/sys/commands/#";
 constexpr std::string_view kRequestPrefix = "$oc/devices/" DEPLOY_IOTDA_DEVICE_ID "/sys/commands/request_id=";
 constexpr char kResponsePrefix[] = "$oc/devices/" DEPLOY_IOTDA_DEVICE_ID "/sys/commands/response/request_id=";
+constexpr char kPropertiesTopic[] = "$oc/devices/" DEPLOY_IOTDA_DEVICE_ID "/sys/properties/report";
 constexpr size_t kRequestIdLimit = 64;
 
 static_assert(DEPLOY_MQTT_PORT > 0 && DEPLOY_MQTT_PORT <= 65535);
@@ -54,6 +55,7 @@ Stage stage = Stage::Inactive;
 const char *linkStatus = "cloud: not configured\r\n";
 uint32_t deadline = 0;
 uint32_t lastPing = 0;
+uint32_t lastReport = 0;
 bool pingPending = false;
 bool skipPromptPadding = false;
 MQTTTransport stream{};
@@ -166,24 +168,14 @@ bool validRequestId(std::string_view id)
                std::string_view::npos;
 }
 
-void sendResult(std::string_view id, bool applied, bool enabled, uint32_t now)
+void publish(MQTTString topic, std::string_view json)
 {
-    char topicName[sizeof(kResponsePrefix) + kRequestIdLimit];
-    std::snprintf(topicName, sizeof(topicName), "%s%.*s", kResponsePrefix, static_cast<int>(id.size()), id.data());
-    MQTTString topic = MQTTString_initializer;
-    topic.cstring = topicName;
-    char success[] = "{\"result_code\":0,\"paras\":{\"on\":false}}";
-    char failure[] = "{\"result_code\":1}";
-    if (enabled) {
-        std::strcpy(success, "{\"result_code\":0,\"paras\":{\"on\":true}}");
-    }
-    char *json = applied ? success : failure;
     const int length = MQTTSerialize_publish(outgoing, sizeof(outgoing), 0, 0, 0, 0, topic,
-                                            reinterpret_cast<unsigned char *>(json), std::strlen(json));
-    sendMqtt(length, now);
+        reinterpret_cast<unsigned char *>(const_cast<char *>(json.data())), json.size());
+    sendMqtt(length, HAL_GetTick());
 }
 
-void receiveCommand(AmbientLight &lights, uint32_t now)
+void receiveCommand(smartmine::TruckCore &core, uint32_t now)
 {
     // 将报文交给解码器前，先检查可变报头的范围。
     size_t headerLength = 2;
@@ -223,19 +215,19 @@ void receiveCommand(AmbientLight &lights, uint32_t now)
     if (!validRequestId(name)) {
         return;
     }
-    bool enabled = false;
-    const bool applied = Iotda::parseAmbientCommand(
-        {reinterpret_cast<const char *>(payload), static_cast<size_t>(payloadLength)}, enabled);
-    if (applied) {
-        lights.setEnabled(enabled, now);
-        linkStatus = enabled ? "cloud: ambient on\r\n" : "cloud: ambient off\r\n";
-    } else {
+    const auto result = core.onCommand(name,
+        {reinterpret_cast<const char *>(payload), static_cast<size_t>(payloadLength)}, HAL_GetTick());
+    if (stage != Stage::Online) {
+        return;  // 回执发送失败时保留连接错误日志
+    }
+    if (result.commandName == "AmbientStrip" && result.code == smartmine::ResultCode::Executed) {
+        linkStatus = result.ambientOn ? "cloud: ambient on\r\n" : "cloud: ambient off\r\n";
+    } else if (result.code == smartmine::ResultCode::Invalid) {
         linkStatus = "cloud: ambient command rejected\r\n";
     }
-    sendResult(name, applied, enabled, now);
 }
 
-void pollMqtt(AmbientLight &lights, uint32_t now)
+void pollMqtt(smartmine::TruckCore &core, uint32_t now)
 {
     const int packet = MQTTPacket_readnb(received, sizeof(received), &stream);
     if (packet < 0) {
@@ -256,11 +248,17 @@ void pollMqtt(AmbientLight &lights, uint32_t now)
             lastPing = now;
             pingPending = false;
             linkStatus = "cloud: IoTDA online, subscribed\r\n";
+            core.setCloudSubscribed(true, now);
+            lastReport = now;
+            core.reportProperties(now);
+            if (stage != Stage::Online) {
+                core.setCloudSubscribed(false, HAL_GetTick());
+            }
         } else {
             retry(now, "cloud: MQTT subscription rejected\r\n");
         }
     } else if (stage == Stage::Online && packet == PUBLISH) {
-        receiveCommand(lights, now);
+        receiveCommand(core, now);
     } else if (stage == Stage::Online && packet == PINGRESP && stream.len == 2) {
         pingPending = false;
     }
@@ -434,7 +432,7 @@ void start()
     advance(Stage::Reset, HAL_GetTick(), 100);
 }
 
-void poll(AmbientLight &lights)
+void poll(smartmine::TruckCore &core)
 {
     const uint32_t now = HAL_GetTick();
     if (stage == Stage::Inactive) {
@@ -458,12 +456,43 @@ void poll(AmbientLight &lights)
         }
         return;
     }
+    const bool wasOnline = stage == Stage::Online;
     if (rxFault) {
         retry(now, "cloud: ESP8266 UART receive error\r\n");
     } else if (stage == Stage::ConnAck || stage == Stage::SubAck || stage == Stage::Online) {
-        pollMqtt(lights, now);
+        pollMqtt(core, now);
     } else {
         pollAt(now);
+    }
+    const uint32_t afterPoll = HAL_GetTick();
+    if (wasOnline && stage == Stage::Online && afterPoll - lastReport >= kPropertyIntervalMs) {
+        lastReport = afterPoll;
+        core.reportProperties(afterPoll);
+    }
+    if (wasOnline && stage != Stage::Online) {
+        core.setCloudSubscribed(false, HAL_GetTick());
+    }
+}
+
+void publishCommandResult(std::string_view requestId, std::string_view json)
+{
+    if (stage != Stage::Online || !validRequestId(requestId)) {
+        return;
+    }
+    char topicName[sizeof(kResponsePrefix) + kRequestIdLimit];
+    std::snprintf(topicName, sizeof(topicName), "%s%.*s", kResponsePrefix,
+                  static_cast<int>(requestId.size()), requestId.data());
+    MQTTString topic = MQTTString_initializer;
+    topic.cstring = topicName;
+    publish(topic, json);
+}
+
+void publishProperties(std::string_view json)
+{
+    if (stage == Stage::Online) {
+        MQTTString topic = MQTTString_initializer;
+        topic.cstring = const_cast<char *>(kPropertiesTopic);
+        publish(topic, json);
     }
 }
 

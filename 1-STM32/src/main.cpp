@@ -1,9 +1,9 @@
 #include "ambient_light.hpp"
 #include "can_bus.hpp"
+#include "core/truck_core.hpp"
 #include "iotda_link.hpp"
 #include "stm32f1xx_hal.h"
 
-#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -12,11 +12,40 @@ constexpr uint32_t kSerialBaud = 115200;
 constexpr uint32_t kSerialTimeoutMs = 100;
 constexpr uint32_t kHeartbeatIntervalMs = 1000;
 constexpr unsigned kFramesPerPoll = 4;
-constexpr uint32_t kAmbientTestId = 0x1ABCDE01;
 constexpr bool kBenchCanAck = MINING_TRUCK_BENCH_CAN_ACK != 0;
 
 UART_HandleTypeDef console{};
-char heartbeat[96];
+
+class BoardPort final : public smartmine::HardwarePort {
+public:
+    void init(uint32_t now) { ambient_.init(now); }
+    void tick(uint32_t now) { ambient_.tick(now); }
+
+    void applyOutputs(const smartmine::ActuatorOutputs &outputs) override
+    {
+        ambient_.setMode(outputs.ambient, HAL_GetTick());
+        // #6: 接入左右轮、风扇、功能灯和蜂鸣器；本切片不配置这些引脚。
+    }
+
+    void publishCommandResult(std::string_view requestId, std::string_view json) override
+    {
+        Iotda::publishCommandResult(requestId, json);
+    }
+
+    void publishProperties(std::string_view json) override { Iotda::publishProperties(json); }
+
+    void log(std::string_view lines) override
+    {
+        if (lines.size() <= sizeof(consoleTx_) && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {
+            std::memcpy(consoleTx_, lines.data(), lines.size());
+            HAL_UART_Transmit_IT(&console, consoleTx_, lines.size());
+        }
+    }
+
+private:
+    AmbientLight ambient_;
+    uint8_t consoleTx_[240];
+};
 
 [[noreturn]] void halt()
 {
@@ -116,12 +145,11 @@ int main()
         printStartupMessage("can disabled: HSE clock unavailable\r\n");
     }
 
-    AmbientLight ambientLight;
+    BoardPort port;
+    smartmine::TruckCore core(port);
     uint32_t lastHeartbeatAt = HAL_GetTick();
-    uint32_t receivedFrames = 0;
-    uint32_t ambientCommands = 0;
-    int lastAmbientPayload = -1;
-    ambientLight.init(lastHeartbeatAt);
+    port.init(lastHeartbeatAt);
+    core.init(lastHeartbeatAt);
     Iotda::start();
     const char *printedCloudStatus = nullptr;
 
@@ -129,37 +157,22 @@ int main()
         if (canListening) {
             CanBus::Frame frame;
             for (unsigned i = 0; i < kFramesPerPoll && CanBus::receive(frame); ++i) {
-                ++receivedFrames;
-                if (frame.extended && !frame.remote && frame.id == kAmbientTestId &&
-                    frame.size == 1 && frame.data[0] <= 1) {
-                    ambientLight.setEnabled(frame.data[0] == 1, HAL_GetTick());
-                    ++ambientCommands;
-                    lastAmbientPayload = frame.data[0];
-                }
+                core.onCanFrame(frame, HAL_GetTick());
             }
         }
 
+        core.tick(HAL_GetTick());
+        Iotda::poll(core);
         const uint32_t now = HAL_GetTick();
-        ambientLight.tick(now);
-        Iotda::poll(ambientLight);
+        core.tick(now);
+        port.tick(now);
         if (Iotda::status() != printedCloudStatus && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {
             printedCloudStatus = Iotda::status();
             printStartupMessage(printedCloudStatus);
         }
         if (now - lastHeartbeatAt >= kHeartbeatIntervalMs && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {
             lastHeartbeatAt = now;
-            char lastAmbientFrame[12] = "none";
-            if (lastAmbientPayload >= 0) {
-                std::snprintf(lastAmbientFrame, sizeof(lastAmbientFrame), "%08lX#%02X",
-                              static_cast<unsigned long>(kAmbientTestId), static_cast<unsigned>(lastAmbientPayload));
-            }
-            const int length = std::snprintf(heartbeat, sizeof(heartbeat),
-                                             "heartbeat can_rx=%lu ambient_cmds=%lu last_ambient=%s\r\n",
-                                             static_cast<unsigned long>(receivedFrames),
-                                             static_cast<unsigned long>(ambientCommands), lastAmbientFrame);
-            if (length > 0 && length < static_cast<int>(sizeof(heartbeat))) {
-                HAL_UART_Transmit_IT(&console, reinterpret_cast<const uint8_t *>(heartbeat), length);
-            }
+            core.reportCanHeartbeat();
         }
     }
 }

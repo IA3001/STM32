@@ -61,28 +61,45 @@ void AmbientLight::init(uint32_t now)
     pins.Pin = portFPins;
     HAL_GPIO_Init(GPIOF, &pins);
 
-    setEnabled(true, now);
+    setMode(smartmine::AmbientMode::Flow, now);
 }
 
-void AmbientLight::setEnabled(bool enabled, uint32_t now)
+void AmbientLight::setMode(smartmine::AmbientMode mode, uint32_t now)
 {
-    if (enabled == enabled_) {
+    using smartmine::AmbientMode;
+    if (mode == mode_) {
         return;
     }
-
-    enabled_ = enabled;
-    if (enabled_) {
-        lastStepAt_ = now;
-        step_ = 0;
-        setPair(kSequence[step_], GPIO_PIN_RESET);
+    if (mode == AmbientMode::HoldAllOn) {
+        flowBeforePause_ = mode_ == AmbientMode::Flow;
+        pausedAt_ = now;
+        for (unsigned i = 0; i < sizeof(kPairs) / sizeof(kPairs[0]); ++i) {
+            setPair(i, GPIO_PIN_RESET);
+        }
     } else {
-        setPair(kSequence[step_], GPIO_PIN_SET);
+        if (mode_ == AmbientMode::HoldAllOn) {
+            for (unsigned i = 0; i < sizeof(kPairs) / sizeof(kPairs[0]); ++i) {
+                setPair(i, GPIO_PIN_SET);
+            }
+        } else if (mode_ == AmbientMode::Flow) {
+            setPair(kSequence[step_], GPIO_PIN_SET);
+        }
+        if (mode == AmbientMode::Flow) {
+            if (mode_ == AmbientMode::HoldAllOn && flowBeforePause_) {
+                lastStepAt_ += now - pausedAt_;
+            } else {
+                lastStepAt_ = now;
+                step_ = 0;
+            }
+            setPair(kSequence[step_], GPIO_PIN_RESET);
+        }
     }
+    mode_ = mode;
 }
 
 void AmbientLight::tick(uint32_t now)
 {
-    if (!enabled_ || now - lastStepAt_ < kStepIntervalMs) {
+    if (mode_ != smartmine::AmbientMode::Flow || now - lastStepAt_ < kStepIntervalMs) {
         return;
     }
 

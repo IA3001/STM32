@@ -1,0 +1,149 @@
+#include "fake_port.hpp"
+
+using namespace smartmine;
+using smartmine::test::canFrame;
+using smartmine::test::FakePort;
+
+TEST(ambient_can_and_mqtt_share_the_same_switch_and_duplicate_frames_do_not_restart_flow)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE01, "00"), 1));
+    CHECK_EQ(port.outputs().ambient, AmbientMode::Off);
+    core.onCommand("light", R"({"service_id":"SmartCockpit","command_name":"AmbientStrip","paras":{"on":true}})", 2);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::Flow);
+    const int writes = port.applyCount();
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE01, "01"), 3));
+    CHECK_EQ(port.applyCount(), writes);
+    CHECK_EQ(port.receipts().size(), 1u);  // CAN 不发送 MQTT 回执
+    const auto encoded = encodeCan(AmbientCan{true});
+    CHECK_EQ(encoded.id, 0x1ABCDE01u);
+    CHECK(encoded.extended && !encoded.remote);
+    CHECK_EQ(encoded.size, 1);
+    CHECK_EQ(encoded.data[0], 1);
+    CHECK_EQ(encodeCan(AmbientCan{false}).data[0], 0);
+}
+
+TEST(motor_can_decodes_signed_bytes_and_uses_the_same_watchdog_and_lock_as_mqtt)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    const CanFrame reverse = canFrame(0x1ABCDE02, "01C4CE03");
+    const auto encoded = encodeCan(MotorCan{true, -60, -50, 3});
+    CHECK(encoded.has_value());
+    CHECK_EQ(encoded->id, reverse.id);
+    CHECK(encoded->extended && !encoded->remote);
+    CHECK_EQ(encoded->size, reverse.size);
+    CHECK(std::string_view(reinterpret_cast<const char *>(encoded->data), encoded->size) ==
+          std::string_view(reinterpret_cast<const char *>(reverse.data), reverse.size));
+    CHECK(!encodeCan(MotorCan{true, -101, 0, 1}));
+
+    CHECK(core.onCanFrame(reverse, 10));
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Reverse, 100}));
+    CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Reverse, 10}));
+    core.tick(309);
+    CHECK_EQ(port.outputs().rightWheel.powerPct, 10);
+    core.tick(310);
+    CHECK_EQ(port.outputs().rightWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().lampMask, 0);
+
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "013C0014"), 400));
+    core.tick(899);
+    CHECK_EQ(port.outputs().leftWheel.powerPct, 60);
+    core.tick(900);
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK(core.onCanFrame(reverse, 901));
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "003C0001"), 902));
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().lampMask, 2);
+}
+
+TEST(actuator_can_limits_speed_without_reenabling_automatic_policies_and_latches_safety)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onCommand("p", R"({"service_id":"SmartCockpit","command_name":"EdgePolicy","paras":{"auto_headlight":false,"auto_fan":false,"speed_limit_pct":100}})", 1);
+    core.onLightSample(10, 2);
+    core.onClimateSample({true, 450, 56}, 3);
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "013C0005"), 4));
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE03, "010028"), 5));
+    CHECK_EQ(port.outputs().lampMask, 4);
+    CHECK_EQ(port.outputs().fan.powerPct, 0);
+    CHECK_EQ(port.outputs().leftWheel.powerPct, 40);
+
+    const auto encoded = encodeCan(ActuatorCan{ActuatorMode::Alarm, true, 40});
+    CHECK(encoded.has_value());
+    CHECK_EQ(encoded->id, 0x1ABCDE03u);
+    CHECK(encoded->extended && !encoded->remote);
+    CHECK_EQ(encoded->size, 3);
+    CHECK_EQ(encoded->data[0], 3);
+    CHECK_EQ(encoded->data[1], 1);
+    CHECK_EQ(encoded->data[2], 0x28);
+    CHECK(!encodeCan(ActuatorCan{ActuatorMode::Load, false, 19}));
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE03, "030128"), 6));
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().lampMask, 2);
+    CHECK(port.outputs().beeperOn);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::HoldAllOn);
+    CHECK(!core.onCanFrame(canFrame(0x1ABCDE02, "013C0005"), 7));
+    CHECK(!core.onCanFrame(canFrame(0x1ABCDE02, "00000001"), 8));
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE03, "020028"), 9));
+    CHECK_EQ(port.outputs().lampMask, 6);
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "013C0005"), 10));
+    CHECK_EQ(port.outputs().leftWheel.powerPct, 40);
+}
+
+TEST(invalid_frames_are_atomic_and_do_not_refresh_the_motion_watchdog)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "013C0005"), 10));
+    CanFrame standard = canFrame(0x1ABCDE02, "00000001");
+    standard.extended = false;
+    CanFrame remote = canFrame(0x1ABCDE02, "00000001");
+    remote.remote = true;
+    const CanFrame invalid[] = {
+        standard, remote, canFrame(0x1ABCDE04, "00"),
+        canFrame(0x1ABCDE01, ""), canFrame(0x1ABCDE01, "0000"), canFrame(0x1ABCDE01, "02"),
+        canFrame(0x1ABCDE02, "013C00"), canFrame(0x1ABCDE02, "013C000500"),
+        canFrame(0x1ABCDE02, "023C0005"), canFrame(0x1ABCDE02, "01960005"),
+        canFrame(0x1ABCDE02, "013C6505"), canFrame(0x1ABCDE02, "013C0000"),
+        canFrame(0x1ABCDE02, "013C0015"), canFrame(0x1ABCDE02, "00650001"),
+        canFrame(0x1ABCDE03, "0301"), canFrame(0x1ABCDE03, "03012800"),
+        canFrame(0x1ABCDE03, "040064"), canFrame(0x1ABCDE03, "030228"),
+        canFrame(0x1ABCDE03, "030113"), canFrame(0x1ABCDE03, "030165"),
+    };
+    const ActuatorOutputs before = port.outputs();
+    for (const auto &frame : invalid) {
+        CHECK(!core.onCanFrame(frame, 509));
+        CHECK_EQ(port.outputs(), before);
+    }
+    core.tick(510);
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().lampMask, 0);
+}
+
+TEST(can_readback_preserves_the_old_ambient_line_and_counts_only_executed_frames)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.reportCanHeartbeat();
+    CHECK_EQ(port.lastLine(),
+             "heartbeat can_rx=0 ambient_cmds=0 last_ambient=none\r\n"
+             "heartbeat can_rx=0 ambient_cmds=0 motor_cmds=0 actuator_cmds=0 last_frame=none\r\n");
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE01, "00"), 1));
+    CHECK(!core.onCanFrame(canFrame(0x1ABCDE01, "02"), 2));
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "01C4CE03"), 3));
+    CHECK(core.onCanFrame(canFrame(0x1ABCDE03, "030128"), 4));
+    CHECK(!core.onCanFrame(canFrame(0x1ABCDE02, "00000001"), 5));
+    core.reportCanHeartbeat();
+    CHECK_EQ(port.lastLine(),
+             "heartbeat can_rx=5 ambient_cmds=1 last_ambient=1ABCDE01#00\r\n"
+             "heartbeat can_rx=5 ambient_cmds=1 motor_cmds=1 actuator_cmds=1 last_frame=1ABCDE03#030128\r\n");
+}
