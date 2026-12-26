@@ -34,3 +34,21 @@ TEST(car_enable_true_unlocks_drive_and_turns_off_the_lock_lamp)
     CHECK_EQ(port.receipts()[0].second, R"({"result_code":0,"paras":{"armed":true}})");
     CHECK_EQ(port.outputs().lampMask, 0);
 }
+
+TEST(vehicle_motion_is_refused_with_result_code_2_while_drive_is_locked)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+
+    const CommandOutcome outcome = core.onCommand(
+        "req-2",
+        R"({"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":40,"steer":0,"duration_ms":300}})",
+        10);
+
+    CHECK_EQ(outcome.code, ResultCode::Rejected);
+    CHECK_EQ(outcome.commandName, "VehicleMotion");
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":2})");
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Coast, 0}));
+    CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Coast, 0}));
+}

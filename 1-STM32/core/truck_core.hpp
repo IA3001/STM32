@@ -28,6 +28,9 @@ struct ClimateSample {
     uint8_t humidityPct = 0;
 };
 
+// 运动看门狗（契约 4.2）：自最近一条被接受的运动指令起算，到期归零。
+constexpr uint32_t kMotionWatchdogMs = 500;
+
 class TruckCore {
 public:
     explicit TruckCore(HardwarePort &port);
@@ -39,8 +42,8 @@ public:
     CommandOutcome onCommand(std::string_view requestId, std::string_view json, uint32_t nowMs);
 
 private:
-    // 把已校验的命令作用到状态上，返回 0 表示已执行，2 表示被当前状态拒绝。
-    ResultCode applyCommand(const Command &command);
+    // 把已校验的命令作用到状态上，返回 Executed 或 Rejected。
+    ResultCode applyCommand(const Command &command, uint32_t nowMs);
     // 由状态推导执行器输出，有变化时才下发。
     void refreshOutputs();
 
@@ -49,6 +52,9 @@ private:
     uint32_t now_ = 0;
     bool motorArmed_ = false;
     bool ambientOn_ = true;
+    int throttle_ = 0;
+    int steer_ = 0;
+    uint32_t motionDeadline_ = 0;
     char receipt_[160];
 };
 

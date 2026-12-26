@@ -30,6 +30,49 @@ bool parseCarEnable(std::string_view paras, Command &command)
     return parseBoolParas(paras, "armed", command.armed);
 }
 
+struct IntParam {
+    std::string_view key;
+    int min;
+    int max;
+    int Command::*field;
+};
+
+// paras 里恰好是给定的几个 int 参数，不缺、不多，各自在取值范围内。
+bool parseIntParas(std::string_view paras, const IntParam *params, size_t count, Command &command)
+{
+    Object object(paras);
+    Member member;
+    unsigned found = 0;
+    while (object.next(member)) {
+        size_t index = count;
+        for (size_t n = 0; n < count; ++n) {
+            if (member.key == params[n].key && (found & (1u << n)) == 0) {
+                index = n;
+                break;
+            }
+        }
+        int value = 0;
+        if (index == count || member.type != Type::Number || !json::parseInt(member.raw, value) ||
+            value < params[index].min || value > params[index].max) {
+            return false;
+        }
+        found |= 1u << index;
+        command.*(params[index].field) = value;
+    }
+    return found == (1u << count) - 1;
+}
+
+constexpr IntParam kMotionParams[] = {
+    {"throttle", -100, 100, &Command::throttle},
+    {"steer", -100, 100, &Command::steer},
+    {"duration_ms", 100, 2000, &Command::durationMs},
+};
+
+bool parseVehicleMotion(std::string_view paras, Command &command)
+{
+    return parseIntParas(paras, kMotionParams, 3, command);
+}
+
 struct CommandSpec {
     std::string_view name;
     CommandKind kind;
@@ -38,6 +81,7 @@ struct CommandSpec {
 
 constexpr CommandSpec kCommands[] = {
     {"CarEnable", CommandKind::CarEnable, parseCarEnable},
+    {"VehicleMotion", CommandKind::VehicleMotion, parseVehicleMotion},
 };
 
 const CommandSpec *findCommand(std::string_view name)
