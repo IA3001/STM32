@@ -1,12 +1,12 @@
 # 2-HMI · Android 车机与识别
 
-车机组负责平板上的车况、控制和反馈，以及后续用平板摄像头运行的识别任务。当前运行入口是 [`android/`](android/README.md)。台架用的本机服务由 [STM32 的 CAN 模拟器](../1-STM32/can-simulator/README.md) 提供。
+车机组负责平板上的车况、控制和反馈，以及后续的相机识别。`main` 的运行入口是 [`2-HMI/android/`](android/README.md)，车机经 HTTPS 直连 IoTDA。课程版的 `2-HMI/backend/` 保存在 `course-archive` 标签。Windows 上的 CAN 台架由 [STM32 模拟器](../1-STM32/can-simulator/README.md) 独立运行。
 
 ## 第一次运行
 
-1. 在 Android Studio 打开 `2-HMI/android/`，将 Gradle JDK 设为 17，安装 Android SDK Platform 36。选择 Android 11 及以上的平板或模拟器运行 `app`。
+1. 在 Android Studio 打开 `2-HMI/android/`，按[构建与运行](android/README.md#构建与运行)配置 Gradle JDK 和 Android SDK，再选择平板或模拟器运行 `app`。
 2. 打开「矿卡车机 · 实验」，在「车况」切换两条样例，确认温度、湿度和采样时间更新。
-3. 和固件组联调时，从配置模板生成 `deployment.local.properties`，用本组应用侧地址、设备 ID 和 IAM 临时凭据，在平板设置导入。先查影子，再用「控制」验收关灯、开灯。 [华为云控制台取值指南](../docs/iotda-console-guide.md#配置速查) · [Android 构建、配置与验收](android/README.md)
+3. 和固件组联调时，[为车机填写并导入本组配置](android/README.md#填写并导入配置)。先查设备影子，再用「控制」验收关灯、开灯。
 
 ## 车机有哪些链路
 

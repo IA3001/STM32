@@ -24,7 +24,7 @@
 ### 配产品并注册设备
 
 1. **先建产品。** 在本组实例内点「产品 → 创建产品」。资源空间选本组空间，首次部署可用该实例的默认空间。有自定义选项时，设备类型和产品名可用本组名称，例如 `MiningTruck` 和 `group-02-mining-truck`。协议选 `MQTT`、数据格式选 `JSON`。创建后打开产品详情，记下**产品 ID 和所属资源空间**。这里定义的是一类车可以上报什么、接收什么命令。
-2. **再配物模型。** 在产品详情找「模型定义」或「基本信息 → 自定义模型」。点「添加服务」，服务 ID 填 `SmartCockpit`，已有同名服务时直接打开。点「新增命令」，命令名填 `AmbientStrip`。在「新增下发参数」和「新增响应参数」两处都添加布尔型 `on`。保存后重开命令，核对服务 ID、命令名和两个参数，字母大小写与固件、车机保持一致。 [氛围灯接口、请求和回执](ambient-strip.md)
+2. **再配物模型。** 在产品详情找「模型定义」或「基本信息 → 自定义模型」。添加或打开 `SmartCockpit` 服务，点「新增命令」，命令名填 `AmbientStrip`。在「新增下发参数」和「新增响应参数」两处都添加布尔型 `on`。保存后重开命令，按[氛围灯接口定义](ambient-strip.md)核对字段和大小写。
 3. **注册本组板子。** 点「设备 → 所有设备 → 注册设备」。选刚才的资源空间和产品，填写该板的设备标识码（例如 `truck-02-board-01`）和便于辨认的设备名称，认证类型选「密钥」。提交成功后保存完整设备 ID 和设备密钥。注册时输入的标识码是 `node_id`，STM32 和 Android 配置用平台返回的完整 `device_id`。
 4. **取 MQTT 参数。** 在该设备详情点「MQTT 连接参数 → 查看」。若页面要求输入设备密钥，使用这块板注册时的密钥。把显示的 `clientId` 和 `password` 成对填入固件。本固件以完整设备 ID 作为 `username`，应和页面显示的一致。密钥遗失时，先和本组确认受影响的设备，再从设备详情找重置密钥入口，更新连接参数。 [固件配置与烧录](../1-STM32/README.md#配置-iotda)
 
@@ -57,7 +57,7 @@
 
    | 区块 | 复制什么 |
    | --- | --- |
-   | 应用接入 | HTTPS 地址。Android 可填华为云域名或 `https://` 加该域名，保留默认 HTTPS 端口。API 请求路径由 SDK 生成。 |
+   | 应用接入 | HTTPS 根地址。Android 可填 `.myhuaweicloud.com` 域名或其 `https://` 根地址，使用 443 端口。API 请求路径由 SDK 生成。 |
    | 设备接入 | 普通 MQTT 的主机名和端口。STM32 的主机字段只填域名，端口单独填。若复制到 `mqtt://主机名:1883`，就拆成主机名和 `1883`。 |
 
 实验固件的 ESP8266 当前建立普通 TCP 连接，台架使用过 `1883`。如果本组实例只提供 MQTTS 或要求 TLS，需要先适配固件的 TLS 接入方式。 [固件 IoTDA 配置](../1-STM32/README.md#配置-iotda)
@@ -88,7 +88,7 @@
 2. 调用成功后打开**响应头**，复制 `X-Subject-Token`，用它执行 [Android README 的本机 PowerShell 换取步骤](../2-HMI/android/README.md#获取-iam-临时凭据)。脚本请求 `43200` 秒（12 小时），实际到期以响应的 `credential.expires_at` 为准。
 3. 从同一次响应复制 `credential.access`、`credential.secret`、`credential.securitytoken`，依次填入 `IOTDA_TEMP_AK`、`IOTDA_TEMP_SK`、`IOTDA_SECURITY_TOKEN`。填写应用侧地址和各项 ID 后保存为 UTF-8（无 BOM），传到平板，打开「设置 → 导入 IoTDA 配置」。 [华为云临时凭据接口](https://support.huaweicloud.com/api-iam/iam_04_0002.html)
 
-STM32 用设备认证参数建立 MQTT 连接，Android 用临时 AK、SK 和 Security Token 调用应用侧 API，ROMA 订阅凭据只送给对应的 MCP 服务。本机 `huawei-iotda` 走 IAM 和 IoTDA API。 [本机 MCP 与 ROMA 订阅](../README.md#查文档和使用-mcp)
+STM32 用设备认证参数建立 MQTT 连接，Android 用临时 AK、SK 和 Security Token 调用应用侧 API。开发时若使用 MCP，按[本机 MCP 与 ROMA 订阅说明](../notes/智慧矿卡_联调经验.md#3-华为云-mcp-怎么配能做什么)准备对应的凭据。
 
 ## 验收和排查
 

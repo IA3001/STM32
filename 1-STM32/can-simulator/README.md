@@ -1,6 +1,6 @@
 # 矿卡 CAN 台架工具
 
-在 `1-STM32/can-simulator/` 运行。先安装 `uv` 并将它加入 `PATH`。首次启动时，`uv` 会选用 Python 3.11 或更新版本，在本目录创建 `.venv`，并按 `uv.lock` 安装 `pyserial`。CLI 和 Vue 页面共用氛围灯命令，开灯对应扩展帧 `1ABCDE01#01`，关灯对应 `1ABCDE01#00`。
+在 `1-STM32/can-simulator/` 运行。先安装 `uv` 并将它加入 `PATH`。首次启动时，`uv` 会选用 Python 3.11 或更新版本，在本目录创建 `.venv`，并按 `uv.lock` 安装 `pyserial`。CLI 和 Vue 页面共用[固件定义的氛围灯 CAN 帧](../README.md#台架测试帧)。
 
 ## 虚拟模式
 
@@ -14,7 +14,7 @@ uv run --locked python -E src/can_tool.py demo
 
 ## 实物台架
 
-按[固件验收步骤](../README.md#台架测试帧)连接 CAN 总线，保持电机动力供电断开。适配器使用老师模拟器附带的 64 位 `ControlCAN.dll`，设备类型 `4`、通道 `0`、`500 kbit/s`。默认固件使用静默监听。只有一个 USB-CAN 适配器时可用提供 ACK 的台架构建。若使用 `--verify-port`，先释放该串口再运行命令。
+按[固件验收步骤](../README.md#台架测试帧)连接 CAN 总线，保持电机动力供电断开。使用课程 CAN 模拟器配套的 `driver/x64/ControlCAN.dll`，各组在本机通过 `CAN_CONTROL_DLL` 指定路径。台架参数为设备类型 `4`、通道 `0`、`500 kbit/s`。适配器和 STM32 是台架上的仅有两个节点时，使用 `-BenchCanAck` 构建并烧录固件。使用 `--verify-port` 前，先释放该串口。
 
 ```powershell
 $env:CAN_CONTROL_DLL = 'D:\path\to\ControlCAN.dll'
@@ -22,7 +22,7 @@ uv run --locked python -E src/can_tool.py ambient off --mode hardware --verify-p
 uv run --locked python -E src/can_tool.py ambient on --mode hardware --verify-port COM7
 ```
 
-用本机的 DLL 路径和板载 CH340 端口替换示例值。也可以通过 `--dll` 传入 DLL 路径。`pyserial` 只用于 `--verify-port`。省略该选项时，工具返回适配器受理结果。
+示例中的 `COM7` 要换成本组战舰板的 CH340 端口。也可以通过 `--dll` 传入 DLL 路径。`pyserial` 用于 `--verify-port` 的串口回读。省略回读端口时，工具返回适配器受理结果。
 
 | `status` 字段 | 含义 |
 | --- | --- |
@@ -36,24 +36,26 @@ agent 可同时判断进程退出码和 JSON 的 `status`。本次执行成功�
 
 ## 网页
 
+网页使用 `3-Vue/dist/can.html`。首次在本机生成产物时，先准备[Vue 所需的 Node.js 和 npm](../../3-Vue/README.md#启动与停止)。
+
 ```powershell
 .\start.ps1
 .\stop.ps1
 ```
 
-也可以用同目录下的 `start.bat` 和 `stop.bat`。新服务默认启动虚拟模式，已有服务会直接给出其 URL。在浏览器打开脚本输出的 URL。缺少网页产物时会先构建，修改 Vue 后可用 `-Rebuild` 重新构建。用 `-Port` 指定其他端口时，启动和停止使用同一个值。运行日志在本目录的 `.runtime/`。
+也可以用同目录下的 `start.bat` 和 `stop.bat`。新服务默认启动虚拟模式。在浏览器打开脚本输出的 URL，默认入口为 `http://127.0.0.1:8765/can.html`。缺少网页产物时会先构建，修改 Vue 后可用 `-Rebuild` 重新构建。使用 `-Port` 时，启动和停止传同一个值。运行日志在本目录的 `.runtime/`。
 
 接入实物时用 `-Hardware -VerifyPort COM7` 启动，DLL 路径由 `-Dll` 或本机环境变量 `CAN_CONTROL_DLL` 提供。停止脚本按端口识别 CAN 模拟器进程。
 
 也可在本目录构建 Vue 页面后，用 CLI 启动服务。
 
 ```powershell
-npm --prefix ../../3-Vue ci
-npm --prefix ../../3-Vue run build
+npm.cmd --prefix ../../3-Vue ci
+npm.cmd --prefix ../../3-Vue run build
 uv run --locked python -E src/can_tool.py serve
 ```
 
-打开 `http://localhost:8765/`。若要在网页上切换虚拟设备和真实设备，给 `serve` 传入 `--mode hardware --verify-port COM7`，并在本机配置 DLL。页面初始选择「虚拟设备」，点「真实设备」后再点击开灯或关灯，即可把命令发到战舰板。两个模式各自显示灯效状态和报文记录。
+若要在网页上切换虚拟设备和真实设备，给 `serve` 传入 `--mode hardware --verify-port COM7`，并在本机配置 DLL 和实际串口号。页面初始选择「虚拟设备」。选「真实设备」后再开灯或关灯，命令会发到战舰板。两个模式各自显示灯效状态和报文记录。
 
 左侧切换设备和操作氛围灯，右侧查看报文记录。日志可按命令、帧 ID、数据或错误搜索，也可按执行结果筛选。最新记录排在前面，每页 50 条，滚动时表头固定。虚拟和真实设备在当前页面内各保留最近 2000 条记录，刷新页面后重新开始记录。
 

@@ -56,3 +56,5 @@ secrets.properties
 /docs/**/OBJ/
 /docs/**/Thumbs.db
 /tools/**/*.exe
+
+!/docs/dev

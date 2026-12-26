@@ -13,11 +13,11 @@ Java SDK ↔ HTTPS ↔ IoTDA（设备影子、设备命令、回执）
 IoTDA ↔ MQTT ↔ ESP8266 ↔ USART3 ↔ STM32 ↔ GPIO 灯效
 ```
 
-Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入地址，两端以本组的完整设备 ID 对齐。Android Studio 编译使用 JDK 17。SDK 的 Android 运行兼容性以本模块的构建和真机验收为准，升级时连同鉴权、查询与命令回执一起回归。 [华为云控制台取值指南](../../docs/iotda-console-guide.md#配置速查)
+Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入地址，两端以本组的完整设备 ID 对齐。升级 IoTDA SDK 时，重新验证平板上的鉴权、查询、命令和回执。 [华为云控制台取值指南](../../docs/iotda-console-guide.md#配置速查)
 
 ## 构建与运行
 
-在 Android Studio 打开本目录，使用 JDK 17 和 Android SDK Platform 36。平板或模拟器使用 Android 11 及以上版本。在已经配置 `JAVA_HOME` 和 Android SDK 的 PowerShell 中也可构建。
+在 Android Studio 打开 `2-HMI/android/`，把 Gradle JDK 设为 17，在 SDK Manager 安装 Android SDK Platform 36。平板或模拟器使用 Android 11 及以上版本。在已配置 `JAVA_HOME` 和 Android SDK 路径的 PowerShell 中，也可从本目录执行下列构建和检查命令。
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:lintDebug
@@ -31,7 +31,7 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 
 ## 连接本组的华为云 IoTDA
 
-每组使用同一个 APK，导入各自的配置。请先在本组实例中创建产品、注册板子并记录完整设备 ID。车机通过华为云 IoTDA 应用侧 Java SDK `3.1.228` 调用 `ShowDeviceShadow`，读取 `SmartCockpit` 下的 `Temp`、`Humi` 和上报时间。 [从零开通实例和创建产品](../../docs/iotda-console-guide.md#从零开通实例和创建产品)
+同一个 APK 可供各组使用，各组分别导入自己的配置。请先在本组实例中创建产品、注册板子并记录完整设备 ID。车机通过华为云 IoTDA 应用侧 Java SDK `3.1.228` 调用 `ShowDeviceShadow`，读取 `SmartCockpit` 的 `reported` 中的 `Temp`、`Humi` 和上报时间。 [从零开通实例和创建产品](../../docs/iotda-console-guide.md#从零开通实例和创建产品)
 
 ### 平板导入什么，为什么有时限
 
@@ -49,7 +49,7 @@ Copy-Item deployment.example.properties deployment.local.properties
 
 | 配置项 | 从哪里取 |
 | --- | --- |
-| `IOTDA_APP_ENDPOINT` | 本组 IoTDA 实例的应用侧 HTTPS 地址，填写域名或 HTTPS 根地址。 |
+| `IOTDA_APP_ENDPOINT` | 本组 IoTDA 实例的应用侧 HTTPS 根地址。车机接受 `.myhuaweicloud.com` 域名或其 `https://` 根地址，使用 443 端口。 |
 | `IOTDA_REGION`、`IOTDA_PROJECT_ID` | 本组实例所在区域及其 IAM 项目 ID。区域示例为 `cn-north-4`。 |
 | `IOTDA_INSTANCE_ID` | 本组 IoTDA 实例 ID，实例要求指定路由时填写。 |
 | `IOTDA_DEVICE_ID` | 本组板子的完整设备 ID，与 STM32 配置一致。 |
@@ -57,7 +57,7 @@ Copy-Item deployment.example.properties deployment.local.properties
 
 将填好的文件以 UTF-8（无 BOM）保存并传到平板，例如放到「下载」。在车机中进入「设置 → 导入 IoTDA 配置」，选择 `deployment.local.properties`。导入后车机会立即查设备影子，也可在「车况」点「刷新车况」。根据 IoTDA 设备影子核对设备 ID、温湿度和上报时间。标准版实例使用 SDK 自带的衍生签名。
 
-`deployment.local.properties` 由 Git 忽略。当前车机只在运行期间持有导入的配置。从「使用本地样例」切回云端，或者结束应用进程后重新打开，凭据仍有效时可以导入原文件。用完后可删除平板上的文件副本，本机留一份供下次编辑。
+`deployment.local.properties` 由 Git 忽略。选择「使用本地样例」会清掉车机内存里的云配置。切回云端或结束应用进程后，需要重新导入有效文件。用完后可删除平板上的文件副本，本机留一份供下次编辑。
 
 ### 临时凭据到期后怎么续
 

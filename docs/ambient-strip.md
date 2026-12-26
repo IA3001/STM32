@@ -10,11 +10,11 @@
 | 控制台生成的响应名称 | `cmdResponses` |
 | 响应参数 | `on`，`boolean`，执行成功时必填 |
 
-`AmbientStrip` 对应实验固件的氛围灯。原物模型的 `Light` 命令对应车灯。旧固件曾用子串匹配 `Light`，因此新命令和参数名均避开该词。
+`main` 的实验固件使用 `AmbientStrip` 控制氛围灯。`course-archive` 中的课程版使用 `Light` 控制车灯。课程固件曾用子串匹配 `Light`，实验版使用不同的命令名和参数名。
 
 ## 下发与回执
 
-Android 调用华为云 SDK 的 `CreateCommand`。大屏接入时由服务端调用同一个接口，浏览器通过大屏服务端发起控制。目标项目、实例和设备使用本组部署配置。
+Android 调用华为云 SDK 的 `CreateCommand`。目标项目、实例和设备使用本组部署配置。后续大屏接实车控制时，由服务端调用同一接口。
 
 ```http
 POST /v5/iot/{project_id}/devices/{device_id}/commands
@@ -41,9 +41,8 @@ IoTDA 将回执放在应用侧响应的 `response` 字段中。车机读到明�
 
 ## 部署与联调
 
-1. 在 IoTDA 控制台点击本组实例卡片的名称，进入「产品」，打开目标设备所属产品，在「模型定义」中找到 `SmartCockpit`。
-2. 选择「新增命令」，名称填 `AmbientStrip`。分别用「新增下发参数」和「新增响应参数」添加 `on`，两处都选 `boolean(布尔)`，然后保存。控制台生成的模型允许参数省略，固件执行前仍要求下发 `on`，车机确认成功也要求回执有 `on`。
-3. 按 STM32 构建说明填写本组本机配置、重新构建并烧录。看到 `cloud: IoTDA online, subscribed` 后，在平板「控制」页依次关灯、开灯，同时检查实板和回执。
+1. 按[控制台指南配置物模型](iotda-console-guide.md#配产品并注册设备)。控制台生成的模型允许省略参数时，固件仍要求下发 `on`，车机确认成功也要求回执有 `on`。
+2. 按[固件 IoTDA 配置](../1-STM32/README.md#配置-iotda)填写本组配置、重新构建并烧录。看到 `cloud: IoTDA online, subscribed` 后，在平板「控制」页依次关灯、开灯，同时检查实板和回执。
 
 - **STM32。** MQTT 命令通过校验后调用 `AmbientLight::setEnabled()` 再回执。台架也可用 CAN 扩展帧 `1ABCDE01#01` 开灯、`1ABCDE01#00` 关灯。 [固件配置](../1-STM32/README.md#配置-iotda)
 - **Android。** 导入本组配置，从「控制」操作。车机在收到匹配的设备回执后显示确认结果。 [车机联调](../2-HMI/android/README.md#氛围灯控制)
@@ -53,6 +52,6 @@ IoTDA 将回执放在应用侧响应的 `response` 字段中。车机读到明�
 
 - STM32F103ZET6 通过 ST-Link 烧录校验。COM7 记录了 CAN 自检成功、Wi-Fi 连接和 MQTT 订阅成功。
 - 在 `SmartCockpit-MVP` 添加命令后，P25T 平板依次收到「车辆已确认关灯」和「车辆已确认开灯」。COM7 记录了 `cloud: ambient off` 和 `cloud: ambient on`。SWD 回读确认关灯时十个灯脚保持高电平，开灯时灯脚轮换拉低。
-- 通过 IoTDA SDK 将 `on` 传成字符串 `"true"`，COM7 记录拒绝执行，应用侧收到 `result_code=1`。离线行为和灯光的目视验收待实测。
+- 通过 IoTDA SDK 将 `on` 传成字符串 `"true"`，COM7 记录拒绝执行，应用侧收到 `result_code=1`。这次云端验收到平板回执、串口和 SWD 引脚，离线重试和云端命令后的灯光目视验收仍待各组实测。
 
 华为云接口参考见根仓库 `docs/dev/设备接入 IoTDA API参考.pdf` 第 1.4.4.1.1 节及设备侧 MQTT/MQTTS 命令主题。

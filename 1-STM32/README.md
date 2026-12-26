@@ -4,7 +4,7 @@
 
 ## 第一次上手
 
-1. 在 `1-STM32/` 执行 `.\build.ps1` 或双击 `build.bat`，确认生成 `mining_truck.hex`。空云配置也可构建。
+1. [安装本机工具链](#安装工具链)，再到 `1-STM32/` 运行 `.\build.ps1` 或双击 `build.bat`，确认生成 `build/mining_truck.hex`。首次板端验收可以跳过云配置。
 2. 按[烧录说明](#烧录)确认目标板和供电。通过 ST-Link 烧录后打开板载 CH340 对应的串口，以 `115200 8N1` 查看启动、CAN 自检和心跳。确认氛围灯流水效果。
 3. 按[台架测试帧](#台架测试帧)先验收一条关灯、一条开灯。再填本组 MQTT 配置，重新构建、烧录，通过 Android 验收一遍同样的动作。
 
@@ -27,6 +27,14 @@ IoTDA ↔ MQTT ↔ ESP8266 ↔ USART3 ↔ 命令解析 ────────�
 
 CAN 收帧只提供 ID、帧类型、长度和载荷，灯怎么动作取决于本项目的约定。USART1 用来观察固件处理结果。课程版的 PWM 电机控制可按[总项目说明](../README.md#can-在哪一段)对照。
 
+## 安装工具链
+
+每组在自己的 Windows 电脑上安装一次。`toolchains/` 放本机安装文件，由 Git 忽略，构建脚本使用已有的工具。
+
+1. 安装 CMake 3.20+ 和 Ninja。重新打开 PowerShell 后，确认能运行 `cmake --version` 和 `ninja --version`。 [CMake 下载](https://cmake.org/download/) · [Ninja 下载](https://github.com/ninja-build/ninja/releases)
+2. 下载 Windows x64 的 `arm-none-eabi` 工具链，项目已验证 **14.3.Rel1**。将压缩包中的 `bin`、`lib` 等目录一起解压到 `1-STM32/toolchains/`，确认 `toolchains/bin/arm-none-eabi-gcc.exe` 存在。已有工具链时，也可将它的 `bin` 加到 `PATH`，或用 `STM32_TOOLCHAIN_BIN` 指定 `bin` 的完整路径。 [Arm GNU Toolchain 下载](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
+3. 烧录用 xPack OpenOCD。将已验证的 **0.12.0-7** Windows x64 版解压到 `1-STM32/toolchains/`，保留 `xpack-openocd-0.12.0-7` 目录，确认其中有 `bin/openocd.exe`。已有 OpenOCD 时，也可将它加到 `PATH`，或用 `STM32_OPENOCD` 指定 `openocd.exe` 的完整路径。 [OpenOCD 0.12.0-7 下载](https://github.com/xpack-dev-tools/openocd-xpack/releases/tag/v0.12.0-7)
+
 ## 构建
 
 实验固件通过 CMake 调用 Arm GNU Toolchain，以 C++17 编译并链接 STM32CubeF1 HAL、CMSIS 和 STM32F103ZET6 启动文件。Windows 下在 `1-STM32/` 执行：
@@ -36,18 +44,18 @@ CAN 收帧只提供 ID、帧类型、长度和载荷，灯怎么动作取决于�
 .\build.ps1 -BenchCanAck
 ```
 
-也可以用 `.\build.bat`，参数相同。默认生成静默监听版本，`-BenchCanAck` 生成独立的台架 ACK 版本。脚本会输出 ELF、HEX 和 MAP 的实际路径。可用 `-BuildDir` 指定构建目录，首次配置会选用 PATH 里的 Ninja 或 MinGW Make。若 Arm 工具链不在 PATH，可通过 `STM32_TOOLCHAIN_BIN` 指定其 `bin` 目录。
+也可以用 `.\build.bat`，参数相同。默认生成静默监听版本，产物位于 `build/`。`-BenchCanAck` 生成台架 ACK 版本，产物位于 `build-bench/`。可用 `-BuildDir` 指定构建目录。脚本会输出 ELF、HEX 和 MAP 的实际路径。
 
-需要 CMake 3.20+、Arm GNU Toolchain（本机验证版本为 14.3.Rel1）以及 Ninja。把工具链的 `bin` 加到当前终端的 `PATH`，在本目录执行：
+手动运行 CMake 时，把 Arm 工具链的 `bin` 加到当前终端的 `PATH`，在 `1-STM32/` 执行。
 
 ```powershell
 cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DCMAKE_BUILD_TYPE=MinSizeRel
 cmake --build build
 ```
 
-Windows 已安装 `mingw32-make` 时，也可在首次配置中把生成器换成 `-G "MinGW Makefiles"`。首次构建会联网获取固定版本的 STM32CubeF1 v1.8.7、CMSIS 设备支持和 HAL。构建生成 `build/mining_truck.elf`、`build/mining_truck.hex` 和 `build/mining_truck.map`。
+首次构建会从 GitHub 获取固定版本的 STM32CubeF1、CMSIS 设备支持、HAL、Paho MQTTPacket 和 coreJSON。Windows 上也可使用已加入 `PATH` 的 `mingw32-make`，手动首次配置时指定 `-G "MinGW Makefiles"`。
 
-Windows 上如果工具链打不开含中文的路径，把工作树放在全英文路径下再编译。脚本优先从 `1-STM32/toolchains/` 查找 Arm GNU Toolchain 和 OpenOCD，该目录由 Git 忽略。普通产物在 `1-STM32/build/`，台架 ACK 产物在 `1-STM32/build-bench/`。移动工作树或工具链后应重新生成含旧路径的 CMake 缓存。
+移动工作树或工具链后，用新构建目录重新生成 CMake 缓存。如果工具链打不开含中文的路径，把仓库放到全英文路径再编译。
 
 ## 烧录
 
@@ -58,7 +66,7 @@ Windows 上如果工具链打不开含中文的路径，把工作树放在全英
 .\flash.ps1
 ```
 
-也可以用 `.\flash.bat`。脚本让 OpenOCD 通过 ST-Link/SWD 烧录已构建的 `mining_truck.hex`，随后校验 Flash 并复位。使用台架 ACK 固件或自定义构建目录时，烧录传入与构建相同的 `-BenchCanAck` 或 `-BuildDir`。电脑接了多只 ST-Link 时，可用 `-ProbeSerial` 指定目标探针。OpenOCD 可从 PATH 获取，也可用 `STM32_OPENOCD` 指定 `openocd.exe`。
+`-WhatIf` 会检查固件路径和 OpenOCD 能否找到。执行 `flash.ps1` 或 `flash.bat` 后，OpenOCD 才通过 ST-Link/SWD 烧录、校验并复位。使用台架 ACK 固件或自定义构建目录时，烧录传入与构建相同的 `-BenchCanAck` 或 `-BuildDir`。电脑接了多只 ST-Link 时，用 `-ProbeSerial` 指定目标探针。
 
 ## 配置 IoTDA
 
@@ -75,7 +83,7 @@ Copy-Item include/deployment_config.example.h include/deployment_config.local.h
 | `DEPLOY_IOTDA_DEVICE_ID` | IoTDA 设备 ID，与本组车机的目标设备一致 |
 | `DEPLOY_MQTT_CLIENT_ID`、`DEPLOY_MQTT_PASSWORD` | 该设备的 MQTT Client ID 和连接密码，MQTT 用户名使用设备 ID |
 
-固件构建时读取 `.local.h`，修改配置后重新构建、烧录。Git 忽略 `.local.h`。编译产物和 Flash 备份也应留在本机，因为其中可能有凭据。配置为空时固件保持 CAN 和本地灯效可用。字符串里的双引号写成 `\"`，反斜杠写成 `\\`。
+固件构建时读取 `.local.h`，修改配置后重新构建、烧录。Git 忽略 `.local.h`。编译产物和 Flash 备份也应留在本机，因为其中可能有凭据。只验收 CAN 和本地灯效时，可跳过创建 `.local.h`。字符串里的双引号写成 `\"`，反斜杠写成 `\\`。
 
 战舰板上 ESP8266 使用 USART3，`PB10` 是 TX，`PB11` 是 RX，串口为 115200、8N1。`PA4` 连接模块复位。烧录后通过板载调试串口 USART1 查看 `cloud: Wi-Fi connected` 和 `cloud: IoTDA online, subscribed`。固件会尝试重连。产品物模型和云端验收见[氛围灯控制接口](../docs/ambient-strip.md)。
 
@@ -95,7 +103,7 @@ Copy-Item include/deployment_config.example.h include/deployment_config.local.h
 
 断开电机动力供电，将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。默认构建使用静默监听，由总线上另一个正常模式节点给发送端提供 ACK。台架只有适配器和 STM32 时，配置一个独立构建目录并加上 `-DMINING_TRUCK_BENCH_CAN_ACK=ON`，烧录后由 STM32 提供 ACK。复位时串口会显示 `can listen: 500 kbit/s bench ACK`。
 
-发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。其他 ID、标准帧、远程帧、错误长度和未知数据只计入 `can_rx`。
+发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。其他 ID、标准帧、远程帧、错误长度和未知数据只计入 `can_rx`。 [CAN 台架 CLI 和网页](can-simulator/README.md)
 
 `ambient_cmds` 统计格式正确的氛围灯命令。`last_ambient` 记录最近一次有效命令的 ID 和数据，例如 `1ABCDE01#00`。如果 `can_rx` 有变化而 `ambient_cmds` 没变化，核对帧格式、ID、DLC 和数据。适配器受理和总线 ACK 各自只能证明该层接收，业务成功看串口回执和实物。
 

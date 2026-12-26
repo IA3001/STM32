@@ -1,6 +1,6 @@
 # 智慧矿卡实验版待办
 
-`v0.1` 已具备三端独立配置、Android 经 IoTDA 控制实板氛围灯、虚拟 CAN 台架和开放矿区演示。各组在自己的硬件和云资源上按 [部署指南](docs/iotda-console-guide.md) 验收。三端分工和现有链路见[总项目 README](README.md#通信架构)。
+从 `main` 继续开发。`v0.1` 已具备三端独立配置、Android 经 IoTDA 控制实板氛围灯、CAN 台架的虚拟和实物模式，以及开放矿区演示。各组在自己的硬件和云资源上按[部署指南](docs/iotda-console-guide.md)验收。三端分工和现有链路见[总项目 README](README.md#通信架构)。
 
 ## 1-STM32 固件
 

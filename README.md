@@ -4,14 +4,16 @@
 
 日常开发使用默认分支 `main`。`v0.1` 保留实验版里程碑，`course-archive` 标签保留课程版联调工程。对照老师的资料时，实验版的 `AmbientStrip` 控制氛围灯，课程版的 `Light` 控制车灯。
 
+已经克隆过仓库且本机尚无 `main` 时，先运行 `git fetch origin`，再运行 `git switch --track origin/main`。
+
 ## 从哪里开始
 
 | 入口 | 负责什么 | 第一次运行 |
 | --- | --- | --- |
-| [1-STM32](1-STM32/README.md) | 战舰板、灯效、CAN 收帧和 IoTDA 设备侧接入 | 在目录里运行 `build.ps1` 或 `build.bat`。按固件说明烧录后先看 USART1 启动日志和心跳。 |
+| [1-STM32](1-STM32/README.md) | 战舰板、灯效、CAN 收帧和 IoTDA 设备侧接入 | 先[安装本机工具链](1-STM32/README.md#安装工具链)，再运行 `build.bat`、`flash.bat`。复位后查看 USART1 启动日志和心跳。 |
 | [2-HMI](2-HMI/README.md) | Android 车机、车况、车辆控制和后续的平板相机识别 | 在 Android Studio 打开 `2-HMI/android/`，用 JDK 17 构建运行。先在「车况」切换两条样例。 |
 | [3-Vue](3-Vue/README.md) | 开放矿区仿真，以及后续的实车数字孪生与调度界面 | 在目录里运行 `start.ps1` 或 `start.bat`。按终端地址打开首页，接管作业员并试驾。 |
-| [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器复现氛围灯命令并查看回执 | 安装 `uv` 后，在根目录运行 `uv run --locked --project 1-STM32/can-simulator python -E 1-STM32/can-simulator/src/can_tool.py demo`。 |
+| [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器复现氛围灯命令并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |
 
 ## 课程资料与联调记录
 
@@ -45,7 +47,7 @@ flowchart LR
 
 网页送给 Python 的是 JSON，例如 `{"mode":"hardware","state":"on"}`。Python 填好帧 ID、帧类型和载荷，经驱动和 USB 交给转接器。**转接器到 STM32 的 CANH/CANL 才是这次实验的 CAN 总线。** `1ABCDE01#01` 是工具里对扩展帧 ID 和载荷的简写，线上有帧控制、CRC 和 ACK 等内容。这里使用的是编码与解码，CRC 检查传输错误，ACK 表示总线上有节点正确接收，业务执行由固件回执或实物确认。
 
-实验板接收 CAN 或 MQTT 两路氛围灯请求后，都调用同一段灯效逻辑，最终经 GPIO 驱动灯。对照课程版小车时，踏板和转向可从 CAN 到 STM32，云端速度命令可经 HTTPS、IoTDA、MQTT、ESP8266 和 UART 到 STM32。课程版动力输出再用 PWM 和方向引脚控制 TB6612，驱动底盘电机。实验分支的实板验收到氛围灯，浏览器里的驾驶只作用于虚拟矿卡。
+实验板接收 CAN 或 MQTT 两路氛围灯请求后，都调用同一段灯效逻辑，最终经 GPIO 驱动灯。`main` 的实板验收到氛围灯，浏览器里的驾驶作用于虚拟矿卡。课程版的小车动力链路见[联调笔记中的 CAN 对照](notes/智慧矿卡_联调经验.md#4-can-在哪里)。
 
 ## 各组独立配置
 
@@ -64,18 +66,8 @@ flowchart LR
 
 ### 查文档和使用 MCP
 
-- 建议把 IoTDA 和 IAM 的「用户指南」「API 参考」「SDK 参考」下载到本机 `docs/dev/`，供本地开发查阅。开通实例和注册设备看用户指南，查请求、响应和 MQTT 主题看 API 参考，选运行环境和鉴权方式看 SDK 参考。写接口前先在 API Explorer 和官方 SDK 搜操作名。Android 已复用 Java SDK，固件沿用 HAL、CMSIS、Paho MQTTPacket 和 coreJSON，选新依赖时先核对芯片资源与 ESP8266 的实际接入方式。 [华为云文档中心](https://support.huaweicloud.com/) · [IoTDA 应用侧 Java SDK](https://support.huaweicloud.com/intl/zh-cn/sdkreference-iothub/iot_10_10002.html)
-- **本机 `huawei-iotda`。** 这是开发机上的可选 Codex 工具，脚本需单独取得。已有本机脚本时，用 `codex mcp get huawei-iotda` 检查注册。迁移时先检查脚本里的 `DEPLOYMENT` 路径和已有产品快捷工具指向的 `PRODUCT_ID`，替换成本组配置，再注册、登录。Token 由本机脚本经 Windows DPAPI 保存。 [Codex MCP 配置](https://developers.openai.com/codex/mcp/)
-
-  ```powershell
-  $iotdaTools = Join-Path $env:USERPROFILE '.codex\iotda-roma'
-  $iotdaServer = Join-Path $iotdaTools 'iotda_api_server.py'
-  codex mcp add huawei-iotda -- uv run --script "$iotdaServer"
-  uv run --script "$iotdaTools/launch.py" --login
-  ```
-
-- 已有 IAM Token 时，可在本机交互运行 `launch.py --set-token`，按提示粘贴。新开会话后用 `tools/list` 看当前 MCP 暴露的工具。本机服务用 `list_apis` 查 SDK 接口目录，`get_api` 看参数，`call_api` 按本组 IAM 权限调用 API。先用 `ShowProduct` 或 `ShowDeviceShadow` 做只读验证。修改物模型用 `ShowProduct` 读全量模型、合并目标修改、`UpdateProduct` 更新并重读核对。给设备下发一次命令用 `CreateCommand`。
-- **ROMA Exchange 的 `IOTDA` 资产。** 该云端服务使用自己的接入地址、传输方式和订阅鉴权，按资产页「MCP 资产」「部署信息」配置，再通过该服务的 `tools/list` 核对能力。本机 `huawei-iotda` 直接使用 IAM 和 IoTDA API，独立于 ROMA 订阅。三个项目可以直接按网页配置步骤运行。
+- 将 IoTDA 和 IAM 的离线手册放在本机 `docs/dev/`。按[联调笔记](notes/智慧矿卡_联调经验.md#2-先把官方文档和-sdk-找齐)查控制台步骤、API 和现有 SDK。
+- 三端部署按[华为云控制台指南](docs/iotda-console-guide.md)操作即可。开发时需要用 MCP 查接口或管理物模型，再按[本机 MCP 和 ROMA 订阅说明](notes/智慧矿卡_联调经验.md#3-华为云-mcp-怎么配能做什么)选择接入方式。
 
 ## 后续开发怎么协作
 
