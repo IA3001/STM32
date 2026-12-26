@@ -1,4 +1,4 @@
-"""ControlCAN transport and optional STM32 serial confirmation."""
+"""通过 ControlCAN 收发报文，可选用 STM32 串口回执确认。"""
 
 from contextlib import contextmanager
 import ctypes as ct
@@ -57,7 +57,7 @@ def control_can(dll_path):
         if driver.VCI_OpenDevice(DEVICE_TYPE, DEVICE_INDEX, 0) != 1:
             raise RuntimeError("ControlCAN could not open device type 4, index 0.")
         try:
-            # Timing0/Timing1 for 500 kbit/s on the tested adapter.
+            # 本次验证的适配器在 500 kbit/s 下使用的 Timing0 和 Timing1。
             config = CanConfig(0, 0xFFFFFFFF, 0, 1, 0x00, 0x1C, 0)
             channel = (DEVICE_TYPE, DEVICE_INDEX, CAN_CHANNEL)
             if driver.VCI_InitCAN(*channel, ct.byref(config)) != 1:
@@ -72,7 +72,7 @@ def control_can(dll_path):
 def send_frame(driver, frame_id, payload):
     frame = CanFrame()
     frame.id = frame_id
-    frame.send_type = 1  # Single-shot transmission.
+    frame.send_type = 1  # 单次发送。
     frame.extended = 1
     frame.length = 1
     frame.data[0] = payload

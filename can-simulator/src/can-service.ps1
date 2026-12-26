@@ -20,7 +20,7 @@ function Get-CanServiceProcess {
     if (!$process -or $process.ProcessName -ne 'python') { return }
 
     $details = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($process.Id)"
-    # Keep the start and stop scripts usable for servers launched before the move.
+    # 兼容调整目录前启动的服务，让启停脚本仍能识别这些进程。
     $scriptPaths = @(
         [regex]::Escape($canScript)
         [regex]::Escape((Join-Path $canRoot 'can_tool.py'))

@@ -1,4 +1,4 @@
-"""Business commands shared by the CLI and local web interface."""
+"""供命令行和本地网页共用的业务命令。"""
 
 from contextlib import nullcontext
 from threading import Lock
@@ -66,7 +66,7 @@ class Truck:
                 result["adapter_accepted"] = True
                 result["status"] = "adapter_accepted"
                 if port is None:
-                    # Keep the device open briefly for the queued single-shot frame.
+                    # 暂缓关闭设备，为已入队的单次发送帧留出发送时间。
                     time.sleep(0.05)
                     return
 

@@ -1,4 +1,4 @@
-"""Command-line and local browser entry points for the mining truck CAN simulator."""
+"""矿卡 CAN 模拟器的命令行和本地网页入口。"""
 
 import argparse
 from functools import partial
