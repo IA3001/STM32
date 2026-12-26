@@ -80,6 +80,9 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
 {
     switch (command.kind) {
     case CommandKind::CarEnable:
+        if (command.armed && safetyHold_) {
+            return ResultCode::Rejected;  // 先把 mode 切出 ALARM 解除联锁
+        }
         motorArmed_ = command.armed;
         if (!motorArmed_) {
             motionActive_ = false;  // 锁死即清除未到期的运动指令，重新解锁后不会自行恢复

@@ -146,6 +146,50 @@ TEST(actuator_action_alarm_engages_safety_hold_and_cuts_the_drive)
     CHECK_EQ(port.outputs().lampMask, 2);  // 动力已锁定：锁定灯亮，装卸灯灭
 }
 
+TEST(while_safety_hold_is_engaged_arming_and_motion_are_refused_with_result_code_2)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onCommand(
+        "req-4",
+        R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"ALARM","alarm":false}})",
+        0);
+
+    const CommandOutcome arming = enable(core, true, 10);
+    CHECK_EQ(arming.code, ResultCode::Rejected);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":2})");
+
+    const CommandOutcome driving = motion(core, 40, 0, 300, 20);
+    CHECK_EQ(driving.code, ResultCode::Rejected);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":2})");
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Coast, 0}));
+    CHECK_EQ(port.outputs().lampMask, 2);
+}
+
+TEST(leaving_alarm_clears_safety_hold_but_the_drive_stays_locked_until_rearmed)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onCommand(
+        "req-4",
+        R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"ALARM","alarm":false}})",
+        0);
+    core.onCommand(
+        "req-5",
+        R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"IDLE","alarm":false}})",
+        10);
+
+    // 联锁已解除，但动力仍保持锁定：锁定灯还亮着。
+    CHECK_EQ(port.outputs().lampMask, 2);
+
+    // 解除联锁后可以重新解锁并行驶。
+    CHECK_EQ(enable(core, true, 20).code, ResultCode::Executed);
+    CHECK_EQ(motion(core, 40, 0, 300, 30).code, ResultCode::Executed);
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 40}));
+}
+
 TEST(boot_keeps_drive_locked_with_zero_outputs)
 {
     FakePort port;
