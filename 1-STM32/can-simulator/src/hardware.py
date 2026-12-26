@@ -11,6 +11,10 @@ DEVICE_TYPE = 4
 DEVICE_INDEX = 0
 CAN_CHANNEL = 0
 HEARTBEAT = re.compile(rb"heartbeat can_rx=(\d+) ambient_cmds=(\d+) last_ambient=(none|[0-9A-F]{8}#[0-9A-F]{2})\r?\n")
+EXTENDED_HEARTBEAT = re.compile(
+    rb"heartbeat can_rx=(\d+) ambient_cmds=(\d+) motor_cmds=(\d+) actuator_cmds=(\d+) "
+    rb"last_frame=(none|[0-9A-F]{8}#(?:[0-9A-F]{2}|[0-9A-F]{6}|[0-9A-F]{8}))\r?\n"
+)
 
 
 class CanConfig(ct.Structure):
@@ -96,21 +100,23 @@ def stm32_console(port_name):
         yield port
 
 
-def read_heartbeat(port, accept):
+def read_heartbeat(port, accept, *, extended=False):
+    pattern = EXTENDED_HEARTBEAT if extended else HEARTBEAT
     deadline = time.monotonic() + 3
     pending = b""
     while time.monotonic() < deadline:
         pending += port.read_until(size=128)
         if not pending.endswith(b"\n") and len(pending) < 128:
             continue
-        match = HEARTBEAT.fullmatch(pending)
+        match = pattern.fullmatch(pending)
         pending = b""
         if match:
-            report = {
-                "can_rx": int(match[1]),
-                "ambient_cmds": int(match[2]),
-                "last_ambient": match[3].decode("ascii"),
-            }
+            report = {"can_rx": int(match[1]), "ambient_cmds": int(match[2])}
+            if extended:
+                report.update(motor_cmds=int(match[3]), actuator_cmds=int(match[4]),
+                              last_frame=match[5].decode("ascii"))
+            else:
+                report["last_ambient"] = match[3].decode("ascii")
             if accept(report):
                 return report
     return None
