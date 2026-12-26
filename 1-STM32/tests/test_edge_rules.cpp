@@ -226,3 +226,68 @@ TEST(fan_follows_a_linear_curve_between_30_and_45_degrees)
     CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 0}));
     CHECK_EQ(port.outputs().lampMask, 2);
 }
+
+TEST(fan_curve_rounds_to_the_nearest_percent_for_fractional_degrees)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+
+    core.onClimateSample(climate(305, 56), 10);  // 30.5 °C：100 × 0.5 / 15 = 3.33 → 3
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 3}));
+
+    core.onClimateSample(climate(315, 56), 20);  // 31.5 °C：恰好了 10
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 10}));
+
+    core.onClimateSample(climate(449, 56), 30);  // 44.9 °C：99.33 → 99
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 99}));
+}
+
+TEST(turning_auto_fan_off_freezes_the_fan_output)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onClimateSample(climate(370, 56), 10);
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 47}));
+
+    core.onCommand("policy", policy(true, false, 100), 20);
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 47}));  // 保持
+
+    core.onClimateSample(climate(500, 56), 30);
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 47}));  // 不再跟随温度
+
+    core.onClimateSample(climate(200, 56), 40);
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 47}));
+}
+
+TEST(turning_auto_fan_back_on_applies_the_current_temperature_at_once)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onCommand("policy", policy(true, false, 100), 0);
+    core.onClimateSample(climate(500, 56), 10);
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 0}));  // 自动策略关闭：不转
+
+    core.onCommand("policy", policy(true, true, 100), 20);
+
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 100}));  // 不等下一次采样
+}
+
+TEST(an_invalid_climate_sample_keeps_the_last_valid_temperature)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onClimateSample(climate(370, 56), 10);
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 47}));
+
+    ClimateSample corrupted;
+    corrupted.valid = false;
+    corrupted.tempDeciC = 500;  // 校验失败的读数里可能是任何值
+    corrupted.humidityPct = 100;
+    core.onClimateSample(corrupted, 20);
+
+    CHECK_EQ(port.outputs().fan, (FanOutput{Direction::Forward, 47}));
+}
