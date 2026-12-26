@@ -1,0 +1,133 @@
+"""Command-line and local browser entry points for the mining truck CAN simulator."""
+
+import argparse
+from functools import partial
+from http import HTTPStatus
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import sys
+
+from simulator import Truck
+
+
+WEB_DIST = Path(__file__).resolve().parents[2] / "3-Vue" / "dist"
+
+
+class TruckPage(SimpleHTTPRequestHandler):
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript"}
+
+    def __init__(self, *args, trucks, **kwargs):
+        self.trucks = trucks
+        super().__init__(*args, directory=str(WEB_DIST), **kwargs)
+
+    def send_json(self, code, body):
+        payload = json.dumps(body).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self):
+        if self.path == "/api/can/status":
+            self.send_json(HTTPStatus.OK, {
+                "virtual": self.trucks["virtual"].status(),
+                "hardware": self.trucks["hardware"].status() if "hardware" in self.trucks else None,
+            })
+        else:
+            if self.path == "/":
+                self.path = "/can.html"
+            super().do_GET()
+
+    def do_POST(self):
+        if self.path != "/api/can/ambient":
+            self.send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown command endpoint."})
+            return
+
+        port = self.server.server_port
+        host = self.headers.get("Host")
+        if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or self.headers.get("Origin") != f"http://{host}":
+            self.send_json(HTTPStatus.FORBIDDEN, {"error": "Open the local simulator page to send commands."})
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if self.headers.get_content_type() != "application/json" or not 0 < length <= 256:
+                raise ValueError("Expected a short JSON command.")
+            command = json.loads(self.rfile.read(length))
+            if not isinstance(command, dict):
+                raise ValueError("Expected a JSON object.")
+            mode = command.get("mode", "virtual")
+            if mode not in ("virtual", "hardware"):
+                raise ValueError("Expected a virtual or hardware command.")
+            if mode not in self.trucks:
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "The local service has no hardware configuration."})
+                return
+            result = self.trucks[mode].set_ambient(command.get("state"))
+        except ValueError as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            return
+
+        self.send_json(HTTPStatus.OK if result["ok"] else HTTPStatus.SERVICE_UNAVAILABLE, result)
+
+
+def add_hardware_options(command):
+    command.add_argument("--mode", choices=("virtual", "hardware"), default="virtual")
+    command.add_argument("--dll", type=Path, help="Path to ControlCAN.dll (or use CAN_CONTROL_DLL).")
+    command.add_argument("--verify-port", help="Require STM32 confirmation over this serial port.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    ambient = commands.add_parser("ambient", help="Run an ambient-light command and print JSON.")
+    ambient.add_argument("state", choices=("on", "off"))
+    add_hardware_options(ambient)
+    commands.add_parser("demo", help="Run off/on against one virtual truck and print JSON.")
+    serve = commands.add_parser("serve", help="Serve the built Vue page on localhost.")
+    serve.add_argument("--port", type=int, default=8765)
+    add_hardware_options(serve)
+    args = parser.parse_args()
+
+    if args.command == "demo":
+        truck = Truck()
+        steps = [truck.set_ambient("off"), truck.set_ambient("on")]
+        print(json.dumps({"ok": True, "steps": steps, "final": truck.status()}))
+        return 0
+
+    dll = None
+    if args.mode == "hardware":
+        configured = args.dll or os.environ.get("CAN_CONTROL_DLL")
+        if not configured:
+            parser.error("hardware mode requires --dll or CAN_CONTROL_DLL")
+        dll = Path(configured)
+    elif args.dll or args.verify_port:
+        parser.error("--dll and --verify-port require explicit --mode hardware")
+    truck = Truck(dll, args.verify_port)
+
+    if args.command == "ambient":
+        result = truck.set_ambient(args.state)
+        print(json.dumps(result))
+        return 0 if result["ok"] else 1
+
+    try:
+        if not (WEB_DIST / "can.html").is_file():
+            raise RuntimeError("Run npm run build in 3-Vue before starting the web page.")
+        trucks = {"virtual": Truck()}
+        if dll is not None:
+            trucks["hardware"] = truck
+        with ThreadingHTTPServer(("127.0.0.1", args.port), partial(TruckPage, trucks=trucks)) as server:
+            print(f"CAN simulator ({', '.join(trucks)}) http://127.0.0.1:{server.server_port}/", flush=True)
+            server.serve_forever()
+    except KeyboardInterrupt:
+        return 0
+    except (OSError, RuntimeError, OverflowError) as error:
+        print(json.dumps({"ok": False, "error": str(error)}), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
