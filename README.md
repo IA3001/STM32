@@ -14,6 +14,7 @@
 | [2-HMI](2-HMI/README.md) | Android 车机、车况、车辆控制和后续的平板相机识别 | 在 Android Studio 打开 `2-HMI/android/`，用 JDK 17 构建运行。先在「车况」切换两条样例。 |
 | [3-Vue](3-Vue/README.md) | 开放矿区仿真，以及后续的实车数字孪生与调度界面 | 在目录里运行 `start.ps1` 或 `start.bat`。按终端地址打开首页，接管作业员并试驾。 |
 | [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器复现氛围灯命令并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |
+| [跨端协议契约](docs/smartmine-contract.md) | IoTDA 物模型、CAN 三条扩展帧、孪生服务 REST 与 WebSocket、引脚分配和错误码的唯一事实来源 | 接 #3–#9 的任务前先读[按任务取用](docs/smartmine-contract.md#13-按任务取用)。改完契约运行 `python tools/check_contract.py`。 |
 
 ## 课程资料与联调记录
 
@@ -47,7 +48,7 @@ flowchart LR
 
 网页送给 Python 的是 JSON，例如 `{"mode":"hardware","state":"on"}`。Python 填好帧 ID、帧类型和载荷，经驱动和 USB 交给转接器。**转接器到 STM32 的 CANH/CANL 才是这次实验的 CAN 总线。** `1ABCDE01#01` 是工具里对扩展帧 ID 和载荷的简写，线上有帧控制、CRC 和 ACK 等内容。这里使用的是编码与解码，CRC 检查传输错误，ACK 表示总线上有节点正确接收，业务执行由固件回执或实物确认。
 
-实验板接收 CAN 或 MQTT 两路氛围灯请求后，都调用同一段灯效逻辑，最终经 GPIO 驱动灯。`main` 的实板验收到氛围灯，浏览器里的驾驶作用于虚拟矿卡。课程版的小车动力链路见[联调笔记中的 CAN 对照](notes/智慧矿卡_联调经验.md#4-can-在哪里)。
+实验板接收 CAN 或 MQTT 两路氛围灯请求后，都调用同一段灯效逻辑，最终经 GPIO 驱动灯。`main` 的实板验收到氛围灯，浏览器里的驾驶作用于虚拟矿卡。课程版的小车动力链路见[联调笔记中的 CAN 对照](notes/智慧矿卡_联调经验.md#4-can-在哪里)。v0.2 新增的动力、风扇、传感器和孪生调度的接口字段，以[跨端协议契约](docs/smartmine-contract.md)为准。
 
 ## 各组独立配置
 

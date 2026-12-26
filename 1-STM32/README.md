@@ -1,6 +1,6 @@
 # STM32 实验固件
 
-本模块负责战舰板上的真实执行、CAN 收帧和 IoTDA 设备侧通信。目标芯片为 **STM32F103ZET6（LQFP144）**。启动文件使用 ST 的 `startup_stm32f103xe.s`，链接文件按 512 KiB 内部 Flash 和 64 KiB SRAM 配置。型号由原 Keil 工程的 `STM32F103ZE` 和战舰 V4+ 硬件手册交叉确认。 [总项目与三端通信](../README.md)
+本模块负责战舰板上的真实执行、CAN 收帧和 IoTDA 设备侧通信。目标芯片为 **STM32F103ZET6（LQFP144）**。启动文件使用 ST 的 `startup_stm32f103xe.s`，链接文件按 512 KiB 内部 Flash 和 64 KiB SRAM 配置。型号由原 Keil 工程的 `STM32F103ZE` 和战舰 V4+ 硬件手册交叉确认。 [总项目与三端通信](../README.md) · [跨端协议契约](../docs/smartmine-contract.md)
 
 ## 第一次上手
 
@@ -59,7 +59,7 @@ cmake --build build
 
 ## 烧录
 
-将 ST-Link 接到战舰板的 SWD 接口。验证氛围灯时给主板供电，断开电机动力供电，并确认这次要烧录的板子和探针。在 `1-STM32/` 执行：
+将 ST-Link 接到战舰板的 SWD 接口。验证氛围灯时给主板供电，断开电机动力供电，并确认这次要烧录的板子和探针。这一步针对 v0.1 的氛围灯固件，它不驱动电机；v0.2 起的动力控制见[跨端协议契约](../docs/smartmine-contract.md)。在 `1-STM32/` 执行：
 
 ```powershell
 .\flash.ps1 -WhatIf
@@ -101,7 +101,7 @@ Copy-Item include/deployment_config.example.h include/deployment_config.local.h
 
 ### 台架测试帧
 
-断开电机动力供电，将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。默认构建使用静默监听，由总线上另一个正常模式节点给发送端提供 ACK。台架只有适配器和 STM32 时，配置一个独立构建目录并加上 `-DMINING_TRUCK_BENCH_CAN_ACK=ON`，烧录后由 STM32 提供 ACK。复位时串口会显示 `can listen: 500 kbit/s bench ACK`。
+使用 v0.1 氛围灯固件验收时断开电机动力供电，该固件不驱动电机；v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-contract.md)。将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。默认构建使用静默监听，由总线上另一个正常模式节点给发送端提供 ACK。台架只有适配器和 STM32 时，配置一个独立构建目录并加上 `-DMINING_TRUCK_BENCH_CAN_ACK=ON`，烧录后由 STM32 提供 ACK。复位时串口会显示 `can listen: 500 kbit/s bench ACK`。
 
 发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。其他 ID、标准帧、远程帧、错误长度和未知数据只计入 `can_rx`。 [CAN 台架 CLI 和网页](can-simulator/README.md)
 
