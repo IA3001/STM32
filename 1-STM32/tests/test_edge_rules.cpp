@@ -152,3 +152,44 @@ TEST(headlight_turns_on_at_or_below_30_percent_and_stays_on_until_40)
     core.onLightSample(35, 70);  // 两个阈值之间保持灭
     CHECK_EQ(port.outputs().lampMask, 2);
 }
+
+TEST(turning_auto_headlight_off_freezes_the_headlight_in_its_current_state)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onLightSample(30, 10);
+    CHECK_EQ(port.outputs().lampMask, 3);
+
+    core.onCommand("policy", policy(false, true, 100), 20);
+    CHECK_EQ(port.outputs().lampMask, 3);  // 保持亮
+
+    core.onLightSample(100, 30);
+    CHECK_EQ(port.outputs().lampMask, 3);  // 自动策略已关闭，不再跟随光照
+}
+
+TEST(with_auto_headlight_off_a_dark_reading_does_not_turn_the_headlight_on)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onCommand("policy", policy(false, true, 100), 0);
+
+    core.onLightSample(0, 10);
+
+    CHECK_EQ(port.outputs().lampMask, 2);  // 保持灭
+}
+
+TEST(turning_auto_headlight_back_on_applies_the_current_light_reading_at_once)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onCommand("policy", policy(false, true, 100), 0);
+    core.onLightSample(20, 10);
+    CHECK_EQ(port.outputs().lampMask, 2);
+
+    core.onCommand("policy", policy(true, true, 100), 20);
+
+    CHECK_EQ(port.outputs().lampMask, 3);  // 不等下一次采样
+}
