@@ -2,17 +2,18 @@ function Get-Stm32Paths {
     param([switch]$BenchCanAck, [string]$BuildDir)
 
     $source = $PSScriptRoot
-    $repo = Split-Path -Parent $source
-    $local = Join-Path $repo 'local'
+    $toolchains = Join-Path $source 'toolchains'
     $defaultBuild = Join-Path $source $(if ($BenchCanAck) { 'build-bench' } else { 'build' })
 
-    # 仅当现有的纯 ASCII 目录联接指向当前工作树时才复用。
-    $parent = Split-Path -Parent $repo
-    $junction = Get-Item -LiteralPath (Join-Path $parent 'experiment-firmware') -ErrorAction SilentlyContinue
-    if ($junction -and $junction.LinkType -eq 'Junction' -and $junction.Target -eq $source) {
-        $source = $junction.FullName
-        $local = $parent
-        $defaultBuild = Join-Path $local $(if ($BenchCanAck) { 'build-firmware-bench' } else { 'build-firmware' })
+    <# 兼容已有的本机工具链安装位置。 #>
+    if (!(Test-Path -LiteralPath $toolchains -PathType Container)) {
+        $repo = Split-Path -Parent $source
+        $toolchains = Join-Path $repo 'local/toolchains'
+        $parent = Split-Path -Parent $repo
+        if ($parent -and (Split-Path -Leaf $parent) -eq 'local' -and
+            !(Test-Path -LiteralPath $toolchains -PathType Container)) {
+            $toolchains = Join-Path $parent 'toolchains'
+        }
     }
 
     if ($BuildDir) {
@@ -22,6 +23,6 @@ function Get-Stm32Paths {
     @{
         Source = $source
         Build = $defaultBuild
-        Toolchains = Join-Path $local 'toolchains'
+        Toolchains = $toolchains
     }
 }

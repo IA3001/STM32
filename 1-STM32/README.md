@@ -47,11 +47,7 @@ cmake --build build
 
 Windows 已安装 `mingw32-make` 时，也可在首次配置中把生成器换成 `-G "MinGW Makefiles"`。首次构建会联网获取固定版本的 STM32CubeF1 v1.8.7、CMSIS 设备支持和 HAL。构建生成 `build/mining_truck.elf`、`build/mining_truck.hex` 和 `build/mining_truck.map`。
 
-Windows 上如果工具链打不开含中文的路径，可从英文目录访问源码。当前工作区已把 `D:\Code\STM32\local\experiment-firmware` 链接到本目录，工具链和产物也放在英文路径。复用本机构建目录时，在 PowerShell 执行：
-
-```powershell
-cmake --build D:/Code/STM32/local/build-firmware --parallel
-```
+Windows 上如果工具链打不开含中文的路径，把工作树放在全英文路径下再编译。脚本优先从 `1-STM32/toolchains/` 查找 Arm GNU Toolchain 和 OpenOCD，该目录由 Git 忽略。普通产物在 `1-STM32/build/`，台架 ACK 产物在 `1-STM32/build-bench/`。移动工作树或工具链后应重新生成含旧路径的 CMake 缓存。
 
 ## 烧录
 
