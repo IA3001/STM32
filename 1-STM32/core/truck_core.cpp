@@ -84,7 +84,7 @@ void TruckCore::onLightSample(uint8_t lightPct, uint32_t nowMs)
 {
     now_ = nowMs;
     runTimers();
-    lightPct_ = lightPct;
+    lightPct_ = lightPct <= 100 ? lightPct : 100;
     applyEdgeRules();
     refreshOutputs();
 }
@@ -93,14 +93,13 @@ void TruckCore::onClimateSample(const ClimateSample &sample, uint32_t nowMs)
 {
     now_ = nowMs;
     runTimers();
-    if (!sample.valid) {
-        return;  // 校验失败时保持上一次有效值
+    if (sample.valid && sample.tempDeciC >= -200 && sample.tempDeciC <= 800 && sample.humidityPct <= 100) {
+        hasClimate_ = true;
+        tempDeciC_ = sample.tempDeciC;
+        humidityPct_ = sample.humidityPct;
+        applyEdgeRules();
     }
-    hasClimate_ = true;
-    tempDeciC_ = sample.tempDeciC;
-    humidityPct_ = sample.humidityPct;
-    applyEdgeRules();
-    refreshOutputs();
+    refreshOutputs();  // 无效采样仍须落实独立的看门狗和蜂鸣器计时
 }
 
 // 边缘自治规则。策略关闭的那一项保持当时的输出不变。

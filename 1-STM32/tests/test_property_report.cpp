@@ -40,6 +40,9 @@ TEST(properties_track_limited_motion_watchdog_and_cloud_subscription)
     core.reportProperties(504);
     CHECK_EQ(port.lastReport(),
              R"({"services":[{"service_id":"SmartCockpit","properties":{"Temp":45.0,"Humi":56,"LightPct":10,"AmbientOn":true,"MotorArmed":true,"SpeedPct":-40,"FanPct":100,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":29}}]})");
+    // 被拒的采样不应阻断独立的 500 ms 看门狗。
+    core.onClimateSample({false, 200, 100}, 505);
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
     core.reportProperties(505);
     CHECK_EQ(port.lastReport(),
              R"({"services":[{"service_id":"SmartCockpit","properties":{"Temp":45.0,"Humi":56,"LightPct":10,"AmbientOn":true,"MotorArmed":true,"SpeedPct":0,"FanPct":100,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":29}}]})");
