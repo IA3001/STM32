@@ -92,6 +92,39 @@ TEST(a_shorter_motion_command_shortens_the_watchdog_instead_of_extending_it)
     CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Coast, 0}));
 }
 
+TEST(car_enable_false_stops_the_wheels_at_once_and_lights_the_lock_lamp)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    enable(core, true, 0);
+    motion(core, 40, 0, 500, 10);
+
+    const CommandOutcome outcome = enable(core, false, 100);
+
+    CHECK_EQ(outcome.code, ResultCode::Executed);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"armed":false}})");
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Coast, 0}));
+    CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Coast, 0}));
+    CHECK_EQ(port.outputs().lampMask, 2);
+}
+
+TEST(rearming_after_a_stop_does_not_resume_the_old_motion)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    enable(core, true, 0);
+    motion(core, 40, 0, 500, 10);
+    enable(core, false, 100);
+
+    enable(core, true, 200);
+
+    // 原指令的看门狗（510）还没到期，但锁死时它已被清除，要等新的 VehicleMotion。
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Coast, 0}));
+    CHECK_EQ(port.outputs().lampMask, 0);
+}
+
 TEST(boot_keeps_drive_locked_with_zero_outputs)
 {
     FakePort port;
