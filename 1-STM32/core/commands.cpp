@@ -30,6 +30,11 @@ bool parseCarEnable(std::string_view paras, Command &command)
     return parseBoolParas(paras, "armed", command.armed);
 }
 
+bool parseAmbientStrip(std::string_view paras, Command &command)
+{
+    return parseBoolParas(paras, "on", command.on);
+}
+
 struct IntParam {
     std::string_view key;
     int min;
@@ -138,6 +143,7 @@ struct CommandSpec {
 };
 
 constexpr CommandSpec kCommands[] = {
+    {"AmbientStrip", CommandKind::AmbientStrip, parseAmbientStrip},
     {"CarEnable", CommandKind::CarEnable, parseCarEnable},
     {"VehicleMotion", CommandKind::VehicleMotion, parseVehicleMotion},
     {"ActuatorAction", CommandKind::ActuatorAction, parseActuatorAction},
@@ -226,6 +232,10 @@ size_t formatReceipt(const Command &command, ResultCode code, char *out, size_t 
         break;
     case ResultCode::Executed:
         switch (command.kind) {
+        case CommandKind::AmbientStrip:
+            length = std::snprintf(out, capacity, "{\"result_code\":0,\"paras\":{\"on\":%s}}",
+                                   command.on ? "true" : "false");
+            break;
         case CommandKind::CarEnable:
             length = std::snprintf(out, capacity, "{\"result_code\":0,\"paras\":{\"armed\":%s}}",
                                    command.armed ? "true" : "false");

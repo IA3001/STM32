@@ -115,6 +115,8 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
         }
         return ResultCode::Executed;
     case CommandKind::AmbientStrip:
+        ambientOn_ = command.on;
+        return ResultCode::Executed;
     case CommandKind::EdgePolicy:
         return ResultCode::Invalid;
     }
@@ -130,7 +132,12 @@ void TruckCore::refreshOutputs()
         outputs.lampMask |= static_cast<uint8_t>(Lamp::Load);
     }
     outputs.beeperOn = alarm_ && (now_ - alarmStartedAt_) % kBeeperPeriodMs < kBeeperOnMs;
-    outputs.ambient = ambientOn_ ? AmbientMode::Flow : AmbientMode::Off;
+    // 告警且鸣响时五对灯全亮并暂停流水，其余时候跟随 AmbientOn 开关。
+    if (alarm_ && actuatorMode_ == ActuatorMode::Alarm) {
+        outputs.ambient = AmbientMode::HoldAllOn;
+    } else {
+        outputs.ambient = ambientOn_ ? AmbientMode::Flow : AmbientMode::Off;
+    }
     const int limit = policy_.speedLimitPct;
     if (motorArmed_ && motionActive_) {
         // 契约 4.4：左轮 = SpeedPct + steer，右轮 = SpeedPct − steer，各自再裁剪到限速。

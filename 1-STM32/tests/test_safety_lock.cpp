@@ -256,6 +256,61 @@ TEST(repeating_the_same_alarm_command_does_not_restart_the_pulse_phase)
     CHECK_EQ(port.outputs().beeperOn, false);
 }
 
+TEST(ambient_strip_on_false_turns_the_ambient_lights_off_and_echoes_the_receipt)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::Flow);
+
+    const CommandOutcome outcome = core.onCommand(
+        "req-13", R"({"service_id":"SmartCockpit","command_name":"AmbientStrip","paras":{"on":false}})", 10);
+
+    CHECK_EQ(outcome.code, ResultCode::Executed);
+    CHECK_EQ(outcome.commandName, "AmbientStrip");
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"on":false}})");
+    CHECK_EQ(port.outputs().ambient, AmbientMode::Off);
+}
+
+TEST(alarm_with_alarm_true_holds_all_ambient_lights_on_and_then_resumes_the_flow)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+
+    core.onCommand("req-14", actuator("ALARM", true), 10);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::HoldAllOn);
+
+    core.onCommand("req-15", actuator("IDLE", false), 20);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::Flow);
+}
+
+TEST(after_a_hold_the_ambient_lights_return_to_off_if_they_were_switched_off_before)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    core.onCommand("req-16", R"({"service_id":"SmartCockpit","command_name":"AmbientStrip","paras":{"on":false}})", 0);
+
+    core.onCommand("req-17", actuator("ALARM", true), 10);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::HoldAllOn);
+
+    core.onCommand("req-18", actuator("DUMP", false), 20);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::Off);
+}
+
+TEST(the_beeper_flag_alone_does_not_touch_the_ambient_lights)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+
+    core.onCommand("req-19", actuator("LOAD", true), 10);
+
+    CHECK_EQ(port.outputs().beeperOn, true);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::Flow);
+}
+
 TEST(boot_keeps_drive_locked_with_zero_outputs)
 {
     FakePort port;
