@@ -1,6 +1,7 @@
 #include "iotda_link.hpp"
 
 #include "core/truck_core.hpp"
+#include "device_logic.hpp"
 #include "MQTTPacket.h"
 #include "stm32f1xx_hal.h"
 
@@ -53,6 +54,8 @@ char socketCommand[160];
 
 Stage stage = Stage::Inactive;
 const char *linkStatus = "cloud: not configured\r\n";
+char commandStatus[2][96];
+uint8_t commandStatusIndex = 0;
 uint32_t deadline = 0;
 uint32_t lastPing = 0;
 uint32_t lastReport = 0;
@@ -220,10 +223,11 @@ void receiveCommand(smartmine::TruckCore &core, uint32_t now)
     if (stage != Stage::Online) {
         return;  // 回执发送失败时保留连接错误日志
     }
-    if (result.commandName == "AmbientStrip" && result.code == smartmine::ResultCode::Executed) {
-        linkStatus = result.ambientOn ? "cloud: ambient on\r\n" : "cloud: ambient off\r\n";
-    } else if (result.code == smartmine::ResultCode::Invalid) {
-        linkStatus = "cloud: ambient command rejected\r\n";
+    const size_t statusLength =
+        device::formatCommandStatus(result, commandStatus[commandStatusIndex], sizeof(commandStatus[0]));
+    if (statusLength != 0) {
+        linkStatus = commandStatus[commandStatusIndex];
+        commandStatusIndex ^= 1u;  // 双缓冲让主循环的指针比较能区分连续两条回执
     }
 }
 

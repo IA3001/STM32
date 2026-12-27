@@ -1,6 +1,5 @@
 #include "device_logic.hpp"
-
-#include "test_support.hpp"
+#include "fake_port.hpp"
 
 using namespace device;
 
@@ -186,4 +185,57 @@ TEST(dht11_invalid_checksum_keeps_the_previous_valid_reading_and_bad_humidity_is
     // DHT11 湿度小数位应为 0..9；校验和正确但小数位超范围同样判无效。
     const uint8_t badFraction[5] = {56, 12, 23, 4, static_cast<uint8_t>(56 + 12 + 23 + 4)};
     CHECK_EQ(decodeDht11(badFraction).valid, false);
+}
+
+
+TEST(five_smartcockpit_commands_dispatch_through_the_core_and_echo_their_receipts)
+{
+    using namespace smartmine;
+    using smartmine::test::FakePort;
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+
+    const CommandOutcome enable = core.onCommand(
+        "enable", R"({"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"armed":true}})", 10);
+    CHECK_EQ(enable.commandName, "CarEnable");
+    CHECK_EQ(enable.code, smartmine::ResultCode::Executed);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"armed":true}})");
+
+    const CommandOutcome motion = core.onCommand(
+        "motion",
+        R"({"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":40,"steer":-20,"duration_ms":300}})",
+        20);
+    CHECK_EQ(motion.commandName, "VehicleMotion");
+    CHECK_EQ(motion.code, smartmine::ResultCode::Executed);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"throttle":40,"steer":-20,"duration_ms":300}})");
+
+    const CommandOutcome actuator = core.onCommand(
+        "actuator",
+        R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"LOAD","alarm":false}})",
+        30);
+    CHECK_EQ(actuator.commandName, "ActuatorAction");
+    CHECK_EQ(actuator.code, smartmine::ResultCode::Executed);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"mode":"LOAD","alarm":false}})");
+
+    const CommandOutcome policy = core.onCommand(
+        "policy",
+        R"({"service_id":"SmartCockpit","command_name":"EdgePolicy","paras":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":40}})",
+        40);
+    CHECK_EQ(policy.commandName, "EdgePolicy");
+    CHECK_EQ(policy.code, smartmine::ResultCode::Executed);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":40}})");
+
+    const CommandOutcome ambient = core.onCommand(
+        "ambient", R"({"service_id":"SmartCockpit","command_name":"AmbientStrip","paras":{"on":false}})", 50);
+    CHECK_EQ(ambient.commandName, "AmbientStrip");
+    CHECK_EQ(ambient.code, smartmine::ResultCode::Executed);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"on":false}})");
+
+    core.onLightSample(20, 60);
+    const ClimateSample climate{true, 450, 56};
+    core.onClimateSample(climate, 70);
+    core.reportProperties(75);
+    CHECK_EQ(port.lastReport(),
+             R"({"services":[{"service_id":"SmartCockpit","properties":{"Temp":45.0,"Humi":56,"LightPct":20,"AmbientOn":false,"MotorArmed":true,"SpeedPct":40,"FanPct":100,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":13}}]})");
 }
