@@ -72,7 +72,7 @@
     <string name="twin_url">孪生地址</string>
     <string name="config_persisted">本机配置已持久化，重启后保留；可随时清空并切回本地样例。</string>
     <string name="vision_scenario">检测场景</string>
-    <string name="vision_scenario_pending">视觉流水线待接入（#7）；此处预留场景切换入口</string>
+    <string name="vision_scenario_hint">单引擎多模型 ONNX 推理：切换场景会自动加载对应模型</string>
     <string name="vision_banner">预警横幅</string>
     <string name="vision_no_alert">暂无预警</string>
     <string name="vision_frame_source">画面来源</string>
@@ -81,6 +81,13 @@
     <string name="scenario_adas">ADAS 矿道</string>
     <string name="scenario_dms">DMS 驾驶</string>
     <string name="scenario_helmet">HELMET 安全帽</string>
+    <string name="vision_next_sample">下一张样本</string>
+    <string name="vision_loading">正在加载模型…</string>
+    <string name="vision_no_frame">等待画面…</string>
+    <string name="vision_permission_hint">点「实时取流」时请求相机权限；未授权则自动使用测试图回放</string>
+    <string name="vision_camera_denied">未授予相机权限，已停留在测试图回放</string>
+    <string name="vision_camera_hint">真机首次取流需要相机权限；无权限或模拟器请使用测试图回放</string>
+    <string name="vision_overlay_hint">画面上叠加检测框与置信度；红色框为触发告警的目标</string>
     <string name="command_section_ambient">氛围灯</string>
     <string name="command_section_power">动力</string>
     <string name="command_section_motion">点动</string>
