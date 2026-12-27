@@ -49,4 +49,39 @@ uint8_t lightPercent(uint16_t adcRaw)
     return static_cast<uint8_t>(100 - clamped / 40);
 }
 
+bool lampLevelForBit(unsigned bit, uint8_t lampMask)
+{
+    if (bit >= 5) {
+        return false;
+    }
+    return (lampMask & (1u << bit)) != 0;
+}
+
+DrivePins drivePins(smartmine::Direction direction, uint8_t powerPct)
+{
+    DrivePins pins;
+    if (powerPct > 100) {
+        powerPct = 100;
+    }
+    switch (direction) {
+    case smartmine::Direction::Forward:
+        pins.in1 = true;
+        pins.in2 = false;
+        pins.dutyPct = powerPct;
+        break;
+    case smartmine::Direction::Reverse:
+        pins.in1 = false;
+        pins.in2 = true;
+        pins.dutyPct = powerPct;
+        break;
+    case smartmine::Direction::Coast:
+        break;
+    }
+    if (pins.dutyPct == 0) {
+        pins.in1 = false;
+        pins.in2 = false;
+    }
+    return pins;
+}
+
 }  // namespace device

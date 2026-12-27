@@ -41,7 +41,7 @@ target_link_libraries(smartmine_test_main PUBLIC smartmine_core)
 add_library(smartmine_device_logic STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/device_logic.cpp
 )
-target_include_directories(smartmine_device_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../src")
+target_include_directories(smartmine_device_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_SOURCE_DIR}/../src")
 target_compile_options(smartmine_device_logic PRIVATE ${core_options})
 
 # 每个领域一个可执行文件，对应一条 CTest 用例。

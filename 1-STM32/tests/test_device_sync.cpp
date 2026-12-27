@@ -69,3 +69,46 @@ TEST(light_sensor_average_rounds_integer_division_like_the_course_driver)
     CHECK_EQ(lightPercent(averageAdc(bright, 10)), 95);
     CHECK_EQ(averageAdc(bright, 0), 0);  // 空样本不除零
 }
+
+TEST(function_lamp_mask_maps_five_bits_to_active_low_pins_and_preserves_others)
+{
+    // 契约 4.3 / 5.1：bit0 前照灯 PA5，bit1 锁定灯 PC5，bit2 装卸灯 PB1，
+    // bit3 风冷灯 PB2，bit4 云联动灯 PF11；五路低电平点亮。
+    const uint32_t mask = 2;  // 只亮锁定灯
+    CHECK_EQ(lampLevelForBit(0, mask), false);  // 前照灯灭 -> 高电平
+    CHECK_EQ(lampLevelForBit(1, mask), true);   // 锁定灯亮 -> 低电平
+    CHECK_EQ(lampLevelForBit(2, mask), false);
+    CHECK_EQ(lampLevelForBit(3, mask), false);
+    CHECK_EQ(lampLevelForBit(4, mask), false);
+
+    const uint32_t all = 0x1F;
+    for (unsigned bit = 0; bit < 5; ++bit) {
+        CHECK_EQ(lampLevelForBit(bit, all), true);
+    }
+    CHECK_EQ(lampLevelForBit(9, all), false);  // 未定义位不点亮
+}
+
+TEST(wheel_and_fan_outputs_map_direction_to_two_drive_pins_and_duty_to_ccr)
+{
+    using smartmine::Direction;
+    // TB6612 真值表：正转 1,0；反转 0,1；滑行 0,0。PWM 0..100 档直接对应 CCR。
+    const DrivePins forward = drivePins(Direction::Forward, 40);
+    CHECK_EQ(forward.in1, true);
+    CHECK_EQ(forward.in2, false);
+    CHECK_EQ(forward.dutyPct, 40);
+
+    const DrivePins reverse = drivePins(Direction::Reverse, 100);
+    CHECK_EQ(reverse.in1, false);
+    CHECK_EQ(reverse.in2, true);
+    CHECK_EQ(reverse.dutyPct, 100);
+
+    const DrivePins coast = drivePins(Direction::Coast, 100);
+    CHECK_EQ(coast.in1, false);
+    CHECK_EQ(coast.in2, false);
+    CHECK_EQ(coast.dutyPct, 0);  // 输出为 0 时方向脚和 PWM 全部为低
+
+    const DrivePins zero = drivePins(Direction::Forward, 0);
+    CHECK_EQ(zero.dutyPct, 0);
+    const DrivePins capped = drivePins(Direction::Forward, 150);  // 非法占比夹到 100
+    CHECK_EQ(capped.dutyPct, 100);
+}
