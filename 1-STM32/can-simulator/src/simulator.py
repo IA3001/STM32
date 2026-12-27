@@ -9,6 +9,8 @@ from hardware import control_can, read_heartbeat, send_frame, stm32_console
 
 AMBIENT_FRAME_ID = 0x1ABCDE01
 MOTOR_FRAME_ID = 0x1ABCDE02
+ACTUATOR_FRAME_ID = 0x1ABCDE03
+ACTUATOR_MODES = ("IDLE", "LOAD", "DUMP", "ALARM")
 BITRATE = 500_000
 
 
@@ -22,7 +24,9 @@ class Truck:
         self.dll_path = dll_path
         self.verify_port = verify_port
         self.mode = "hardware" if dll_path else "virtual"
-        self.state = dict(ambient_light="on", armed=False, throttle=0, steer=0)
+        self.state = dict(ambient_light="on", armed=False, throttle=0, steer=0,
+                          actuator_mode="IDLE", alarm=False, speed_limit_pct=100)
+        self.requested_throttle = 0
         if dll_path is not None:
             self.state = dict.fromkeys(self.state)
         self.lock = Lock()
@@ -49,6 +53,31 @@ class Truck:
                         dict(armed=armed, throttle=throttle if armed else 0, steer=steer if armed else 0),
                         "motor_cmds")
 
+    def set_actuator(self, actuator_mode, alarm, speed_limit_pct):
+        if actuator_mode not in ACTUATOR_MODES:
+            raise ValueError("actuator_mode must be IDLE, LOAD, DUMP or ALARM.")
+        if type(alarm) is not bool:
+            raise ValueError("alarm must be a boolean.")
+        validate_int(speed_limit_pct, "speed_limit_pct", 20, 100)
+        payload = bytes([ACTUATOR_MODES.index(actuator_mode), alarm, speed_limit_pct])
+        command = f"actuator mode={actuator_mode} alarm={'on' if alarm else 'off'} speed_limit={speed_limit_pct}"
+        return self.run(command, ACTUATOR_FRAME_ID, payload,
+                        dict(actuator_mode=actuator_mode, alarm=alarm, speed_limit_pct=speed_limit_pct),
+                        "actuator_cmds")
+
+    def apply_virtual(self, frame_id, changes):
+        if frame_id == MOTOR_FRAME_ID and self.state["actuator_mode"] == "ALARM":
+            return False
+        self.state.update(changes)
+        if frame_id == MOTOR_FRAME_ID:
+            self.requested_throttle = changes["throttle"]
+        elif frame_id == ACTUATOR_FRAME_ID and changes["actuator_mode"] == "ALARM":
+            self.requested_throttle = 0
+            self.state.update(armed=False, throttle=0, steer=0)
+        limit = self.state["speed_limit_pct"]
+        self.state["throttle"] = max(-limit, min(limit, self.requested_throttle))
+        return True
+
     def run(self, command, frame_id, payload, changes, counter):
         frame_hex = payload.hex().upper()
         result = {
@@ -66,8 +95,10 @@ class Truck:
 
         with self.lock:
             if self.dll_path is None:
-                result["status"] = "simulated"
-                self.state.update(changes)
+                if self.apply_virtual(frame_id, changes):
+                    result["status"] = "simulated"
+                else:
+                    result.update(ok=False, status="error", error="SafetyHold rejects motion; leave ALARM mode first.")
             else:
                 self.send(frame_id, payload, counter, result)
                 if result["status"] == "firmware_confirmed":

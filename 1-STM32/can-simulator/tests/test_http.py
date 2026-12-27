@@ -57,3 +57,31 @@ def test_virtual_motion_encodes_signed_commands_and_can_lock(request_can):
     assert status == HTTPStatus.OK
     assert result["frame"]["data"] == "00C4CE03"
     assert (result["armed"], result["throttle"], result["steer"]) == (False, 0, 0)
+
+
+def test_virtual_actuator_applies_limit_and_latches_alarm(request_can):
+    motion = {"armed": True, "throttle": 60, "steer": 20, "ttl_100ms": 5}
+    load = {"actuator_mode": "LOAD", "alarm": False, "speed_limit_pct": 40}
+    assert request_can("status")[1]["virtual"]["speed_limit_pct"] == 100
+    assert request_can("motion", motion)[0] == HTTPStatus.OK
+    for invalid in ({"actuator_mode": "load"}, {"alarm": 1}, {"speed_limit_pct": 19},
+                    {"speed_limit_pct": 101}, {"speed_limit_pct": "40"}):
+        assert request_can("actuator", load | invalid)[0] == HTTPStatus.BAD_REQUEST
+    assert request_can("status")[1]["virtual"]["throttle"] == 60
+    assert request_can("actuator", load)[1]["frame"]["data"] == "010028"
+    state = request_can("status")[1]["virtual"]
+    assert (state["actuator_mode"], state["throttle"], state["steer"]) == ("LOAD", 40, 20)
+
+    status, result = request_can("actuator", load | {"actuator_mode": "ALARM", "alarm": True})
+    assert status == HTTPStatus.OK
+    assert result["frame"] == {"id": "1ABCDE03", "extended": True, "bitrate": 500000,
+                               "dlc": 3, "data": "030128"}
+    assert (result["actuator_mode"], result["alarm"], result["speed_limit_pct"]) == ("ALARM", True, 40)
+    for armed in (True, False):
+        status, rejected = request_can("motion", motion | {"armed": armed})
+        assert status == HTTPStatus.SERVICE_UNAVAILABLE
+        assert rejected["status"] == "error" and rejected["armed"] is False
+    assert request_can("actuator", load | {"actuator_mode": "DUMP"})[0] == HTTPStatus.OK
+    state = request_can("status")[1]["virtual"]
+    assert (state["armed"], state["throttle"], state["steer"]) == (False, 0, 0)
+    assert request_can("motion", motion)[1]["throttle"] == 40

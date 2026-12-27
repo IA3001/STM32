@@ -43,7 +43,7 @@ class TruckPage(SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/api/can/ambient", "/api/can/motion"):
+        if self.path not in ("/api/can/ambient", "/api/can/motion", "/api/can/actuator"):
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown command endpoint."})
             return
 
@@ -69,9 +69,13 @@ class TruckPage(SimpleHTTPRequestHandler):
             truck = self.trucks[mode]
             if self.path == "/api/can/ambient":
                 result = truck.set_ambient(command.get("state"))
-            else:
+            elif self.path == "/api/can/motion":
                 result = truck.set_motion(*(command.get(field) for field in (
                     "armed", "throttle", "steer", "ttl_100ms",
+                )))
+            else:
+                result = truck.set_actuator(*(command.get(field) for field in (
+                    "actuator_mode", "alarm", "speed_limit_pct",
                 )))
         except ValueError as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
