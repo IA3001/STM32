@@ -421,5 +421,6 @@ def _default_live_values(config: IotdaConfig) -> dict[str, Any]:
 
 def build_backend(config: Config, *, client: IotdaClient | None = None):
     if config.mode == "mock":
-        return MockBackend()
+        device_id = config.iotda.device_id if config.iotda and config.iotda.device_id else None
+        return MockBackend(device_id=device_id)
     return LiveBackend(config.iotda or IotdaConfig(), client=client)

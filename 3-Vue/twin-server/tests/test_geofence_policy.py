@@ -242,3 +242,27 @@ def test_release_from_loading_still_in_zone_restarts_three_second_dwell(twin):
     twin.clock.advance(1.0)
     twin.app.state.service.tick()
     assert twin.get(f"/api/v1/tasks/{task_id}").json()["status"] == "HAULING"
+
+
+def test_zone_entered_during_safety_hold_is_restored_to_current_policy_on_exit(twin):
+    twin.post("/api/v1/tasks", json={"truck_id": "DEMO-01", "task_type": "HAUL"})
+    twin.post(
+        "/api/v1/control-proxy",
+        json={
+            "truck_id": "DEMO-01",
+            "service_id": "SmartCockpit",
+            "command_name": "CarEnable",
+            "paras": {"armed": False},
+        },
+    )
+    # SAFETY_HOLD 期间驶入坡道：只记 zones，不改策略
+    _fence(twin, "RAMP_ZONE", "enter", "2026-12-26T12:03:40.000Z")
+    assert twin.get("/api/v1/fleet").json()["trucks"][0]["policy"]["speed_limit_pct"] == 100
+
+    task_id = twin.get("/api/v1/tasks").json()["tasks"][0]["task_id"]
+    assert twin.post(f"/api/v1/tasks/{task_id}/release", json={}).status_code == 200
+
+    left = _fence(twin, "RAMP_ZONE", "exit", "2026-12-26T12:04:00.000Z")
+    assert left["zones"] == []
+    assert left["commands"] == []
+    assert twin.get("/api/v1/fleet").json()["trucks"][0]["policy"]["speed_limit_pct"] == 100

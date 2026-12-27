@@ -508,8 +508,9 @@ class Service:
                     else:
                         policy[key] = min(policy[key], wanted)
                 else:
-                    saved = truck.zone_saved.pop(zone, BASE_POLICY[key])
-                    policy[key] = saved
+                    saved = truck.zone_saved.pop(zone, None)
+                    if saved is not None:
+                        policy[key] = saved
                 outcome = self._set_policy(truck, policy, now)
                 if outcome is not None:
                     commands.append(self.command_result("EdgePolicy", policy, outcome))

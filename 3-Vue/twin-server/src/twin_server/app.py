@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -170,6 +171,16 @@ def create_app(
     async def handle_request_validation(_: Request, error: RequestValidationError):
         return error_response("VALIDATION_ERROR", "请求参数不合法", {"reason": "请求格式不合法"})
 
+    @app.exception_handler(Exception)
+    async def handle_unexpected(_: Request, error: Exception):
+        import uuid
+
+        return error_response(
+            "INTERNAL_ERROR",
+            "服务端内部错误",
+            {"request_id": f"req-{uuid.uuid4().hex[:12]}"},
+        )
+
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(request: Request, error: StarletteHTTPException):
         if error.status_code == 404:
@@ -268,7 +279,7 @@ def create_app(
                 raise validation_error("position", "必须是对象")
             for axis in ("x", "y", "z"):
                 value = position.get(axis)
-                if type(value) not in (int, float) or not isinstance(value, (int, float)):
+                if type(value) not in (int, float) or not math.isfinite(value):
                     raise validation_error(f"position.{axis}", "必须是数字")
         response = await asyncio.to_thread(service.geofence_event, truck_id, zone, action, at)
         return response

@@ -464,3 +464,39 @@ def test_live_without_credentials_returns_401_envelope(live_factory):
         assert body["code"] == "UNAUTHORIZED"
         assert body["details"]["operation"] == "ShowDeviceShadow"
         assert body["details"]["cause"] == "iotda_credentials_missing"
+
+
+def test_unexpected_backend_failure_returns_500_internal_error_envelope():
+    from twin_server.app import create_app
+
+    class BrokenBackend:
+        mode = "mock"
+        iotda_configured = False
+
+        def device_id_for(self, truck_id):
+            return None
+
+        def poll(self, now):
+            raise RuntimeError("boom")
+
+        def refresh(self, truck_id, now, *, allow_failure=False):
+            raise RuntimeError("boom")
+
+        def read_telemetry(self, truck_id, now):
+            raise RuntimeError("boom")
+
+        def send_command(self, truck_id, command_name, paras, now):
+            raise RuntimeError("boom")
+
+    app = create_app(
+        clock=FakeClock(),
+        backend=BrokenBackend(),
+        tick_interval=3600.0,
+        broadcast_interval=3600.0,
+    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/api/v1/fleet")
+    assert response.status_code == 500
+    body = response.json()["error"]
+    assert body["code"] == "INTERNAL_ERROR"
+    assert body["details"]["request_id"].startswith("req-")
