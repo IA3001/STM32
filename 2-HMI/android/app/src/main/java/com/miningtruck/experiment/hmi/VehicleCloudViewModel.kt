@@ -307,6 +307,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     private fun attachTwin(config: VehicleConfig) {
         twinJob?.cancel()
         twinJob = null
+        twin = null
         currentTask = null
         twinMode = null
         twinHttpStatus = null
