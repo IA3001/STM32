@@ -80,12 +80,10 @@ def create_app(
                 if not hub.has_subscribers():
                     continue
 
-                now = clock.now()
                 try:
-                    data = await asyncio.to_thread(service.ws_snapshot, now)
+                    await asyncio.to_thread(service.broadcast_fleet)
                 except Exception:  # noqa: BLE001
                     continue
-                hub.publish("fleet.update", {"trucks": data["trucks"]}, now)
 
         tasks = [asyncio.create_task(background()), asyncio.create_task(broadcaster())]
         try:
@@ -342,9 +340,7 @@ def create_app(
     @app.websocket("/api/v1/ws")
     async def websocket_endpoint(websocket: WebSocket):
         await websocket.accept()
-        now = clock.now()
-        hello_data = await asyncio.to_thread(service.initial_hello)
-        queue, hello = hub.subscribe(hello_data, now)
+        queue, hello = await asyncio.to_thread(service.subscribe)
         disconnected = asyncio.Event()
 
         async def watch_disconnect() -> None:

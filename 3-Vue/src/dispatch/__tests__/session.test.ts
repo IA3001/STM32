@@ -203,6 +203,27 @@ describe('TwinSession 连接与数据流', () => {
     expect(context.states.at(-1)?.trucks[0]?.telemetry.Temp).toBe(31.5)
   })
 
+  it('忽略旧包、重复包和迟到的车队重拉，不回退安全联锁', async () => {
+    let finish!: (fleet: FleetSnapshot) => void
+    const fetchFleet = vi.fn(() => new Promise<FleetSnapshot>((resolve) => { finish = resolve }))
+    const context = setup({ fetchFleet })
+    context.session.start()
+    const ws = context.sockets[0]!
+    const open = makeTruck(23.4)
+    const held = { ...open, telemetry: { ...open.telemetry, SafetyHold: true } }
+    ws.emitMessage({ type: 'hello', seq: 1, server_time: NOW, data: { mode: 'mock', trucks: [open] } })
+    ws.emitMessage({ type: 'alert', seq: 3, server_time: NOW, data: makeAlert() })
+    ws.emitMessage({ type: 'alert', seq: 3, server_time: NOW, data: makeAlert() })
+    ws.emitMessage({ type: 'fleet.update', seq: 4, server_time: NOW, data: { trucks: [held] } })
+    ws.emitMessage({ type: 'fleet.update', seq: 2, server_time: NOW, data: { trucks: [open] } })
+    expect(context.alerts).toHaveLength(1)
+    expect(context.session.getState().trucks[0]?.telemetry.SafetyHold).toBe(true)
+    finish({ mode: 'mock', server_time: NOW, trucks: [open] })
+    await flush()
+    expect(fetchFleet).toHaveBeenCalledOnce()
+    expect(context.session.getState().trucks[0]?.telemetry.SafetyHold).toBe(true)
+  })
+
   it('alert 报文写入时间轴并通知 3D 场景高亮', async () => {
     const context = setup()
     context.session.start()

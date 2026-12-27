@@ -37,7 +37,7 @@ class Hub:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._seq = 0
+        self._seq = 1
         self._subscribers: list[asyncio.Queue] = []
         self.loop: asyncio.AbstractEventLoop | None = None
 
@@ -48,7 +48,6 @@ class Hub:
         queue: asyncio.Queue = asyncio.Queue()
         with self._lock:
             self._subscribers.append(queue)
-            self._seq += 1
             hello = {
                 "type": "hello",
                 "seq": self._seq,
@@ -76,14 +75,13 @@ class Hub:
                 "data": data,
             }
             loop = self.loop
-            subscribers = list(self._subscribers)
-        if loop is None:
-            return
-        for queue in subscribers:
-            try:
-                loop.call_soon_threadsafe(queue.put_nowait, message)
-            except RuntimeError:
-                pass
+            if loop is None:
+                return
+            for queue in self._subscribers:
+                try:
+                    loop.call_soon_threadsafe(queue.put_nowait, message)
+                except RuntimeError:
+                    pass
 
 
 @dataclass
@@ -645,11 +643,12 @@ class Service:
             "last_alert": truck.last_alert,
         }
 
-    def initial_hello(self) -> dict[str, Any]:
+    def subscribe(self):
         with self.lock:
             now = self.clock.now()
             self._check_tablet(now)
-            return {"mode": self.mode, "trucks": self.safe_fleet_locked(now)["trucks"]}
+            data = self.safe_fleet_locked(now)
+            return self.hub.subscribe(data, now)
 
     def fleet_snapshot(self) -> dict[str, Any]:
         with self.lock:
@@ -678,11 +677,12 @@ class Service:
                 trucks.append(self.truck_snapshot(truck_id, snapshot))
         return {"mode": self.mode, "trucks": trucks}
 
-    def ws_snapshot(self, now: datetime) -> dict[str, Any]:
-        """WebSocket 周期广播用的车队快照：先判定平板离线，再容错采样。"""
+    def broadcast_fleet(self) -> None:
         with self.lock:
+            now = self.clock.now()
             self._check_tablet(now)
-            return self.safe_fleet_locked(now)
+            data = self.safe_fleet_locked(now)
+            self.hub.publish("fleet.update", {"trucks": data["trucks"]}, now)
 
     def telemetry_history(self, truck_id: str, limit: int = 60, before: datetime | None = None) -> dict[str, Any]:
         with self.lock:

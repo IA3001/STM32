@@ -137,11 +137,26 @@ def test_camera_link_is_echoed_and_broadcast(ws_twin):
     }
 
 
-def test_second_connection_gets_hello_with_higher_seq_and_same_stream(ws_twin):
+def test_joining_subscriber_does_not_create_a_gap_in_existing_stream():
+    from twin_server.app import create_app
+
+    app = create_app(clock=FakeClock(), tick_interval=3600, broadcast_interval=3600)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/ws") as original:
+        first = original.receive_json()
+        with client.websocket_connect("/api/v1/ws") as newcomer:
+            joined = newcomer.receive_json()
+            assert client.post("/api/v1/tasks", json={
+                "truck_id": "DEMO-01", "task_type": "HAUL",
+            }).status_code == 200
+            assert original.receive_json()["seq"] == first["seq"] + 1
+            assert newcomer.receive_json()["seq"] == joined["seq"] + 1
+
+
+def test_second_connection_hello_carries_current_broadcast_seq(ws_twin):
     client, _, _ = ws_twin
     with client.websocket_connect("/api/v1/ws") as ws:
         first = ws.receive_json()
     with client.websocket_connect("/api/v1/ws") as second_ws:
         second = second_ws.receive_json()
     assert first["seq"] == 1
-    assert second["seq"] > first["seq"]
+    assert second["seq"] >= first["seq"]

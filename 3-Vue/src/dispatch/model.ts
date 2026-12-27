@@ -288,7 +288,9 @@ export interface WsApplyResult {
 }
 
 export function applyWsMessage(state: DispatchState, message: WsMessage): WsApplyResult {
+  if (state.lastSeq !== null && message.seq <= state.lastSeq) return { state, resync: false }
   if (message.type === 'hello') {
+    if (state.lastSeq !== null) return { state, resync: false }
     return {
       state: {
         ...state,
@@ -303,10 +305,9 @@ export function applyWsMessage(state: DispatchState, message: WsMessage): WsAppl
     }
   }
 
-  const resync =
-    state.lastSeq !== null && message.seq > state.lastSeq + 1
-  const lastSeq = state.lastSeq === null ? message.seq : Math.max(state.lastSeq, message.seq)
-  const base: DispatchState = { ...state, lastSeq, serverTime: message.server_time }
+  if (state.lastSeq === null) return { state, resync: false }
+  const resync = message.seq > state.lastSeq + 1
+  const base: DispatchState = { ...state, lastSeq: message.seq, serverTime: message.server_time }
 
   if (message.type === 'fleet.update') {
     return {
