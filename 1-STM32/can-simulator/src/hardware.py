@@ -34,6 +34,10 @@ class CanFrame(ct.Structure):
     ]
 
 
+class DeviceCloseError(RuntimeError):
+    """Closing a device failed, possibly while unwinding a failed open."""
+
+
 @contextmanager
 def control_can(dll_path):
     if os.name != "nt" or ct.sizeof(ct.c_void_p) != 8:
@@ -70,7 +74,12 @@ def control_can(dll_path):
                 raise RuntimeError("ControlCAN could not start channel 0.")
             yield driver
         finally:
-            driver.VCI_CloseDevice(DEVICE_TYPE, DEVICE_INDEX)
+            try:
+                closed = driver.VCI_CloseDevice(DEVICE_TYPE, DEVICE_INDEX)
+            except (OSError, RuntimeError) as error:
+                raise DeviceCloseError(f"ControlCAN close failed: {error}") from error
+            if closed != 1:
+                raise DeviceCloseError("ControlCAN could not close device type 4, index 0.")
 
 
 class AdapterRejected(RuntimeError):
@@ -99,9 +108,16 @@ def stm32_console(port_name):
     port.port = port_name
     port.dtr = False
     port.rts = False
-    with port:
+    try:
+        port.open()
         port.reset_input_buffer()
         yield port
+    finally:
+        if port.is_open:
+            try:
+                port.close()
+            except (OSError, RuntimeError) as error:
+                raise DeviceCloseError(f"STM32 serial close failed: {error}") from error
 
 
 def read_heartbeat(port, accept, *, extended=False, detect_version=False, reject_boot=False):

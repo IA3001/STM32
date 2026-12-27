@@ -228,6 +228,41 @@ def test_rejection_holds_exclusivity_until_both_devices_close(bench, monkeypatch
     assert len(bench.frames) == 2
 
 
+@pytest.mark.parametrize("phase", ["before_send", "rejected", "confirmed"])
+@pytest.mark.parametrize("device", ["adapter", "serial"])
+def test_close_failure_keeps_hardware_paused(bench, monkeypatch, phase, device):
+    activity = []
+
+    def open_device(name):
+        @contextmanager
+        def open_context(_):
+            activity.append(f"{name} opened")
+            try:
+                yield bench
+            finally:
+                activity.append(f"{name} close attempted")
+                if name == device:
+                    raise OSError(f"{name} could not close")
+        return open_context
+
+    monkeypatch.setattr(simulator, "control_can", open_device("adapter"))
+    monkeypatch.setattr(simulator, "stm32_console", open_device("serial"))
+    bench.accepted = phase != "rejected"
+    if phase != "before_send":
+        bench.lines.append(heartbeat(0))
+    if phase == "confirmed":
+        bench.after_send = [heartbeat(1, ambient=1, frame="1ABCDE01#00")]
+
+    result = Truck(Path("fake.dll"), "fake-port").set_ambient("off")
+    assert result["status"] == ("confirmation_failed" if phase == "confirmed" else "error")
+    assert result["transmit_attempted"] == (phase != "before_send")
+    assert result["adapter_accepted"] == (phase == "confirmed")
+    assert result["firmware"] is None and f"{device} could not close" in result["error"]
+    retry = Truck(Path("fake.dll"), "fake-port").set_ambient("off")
+    assert not retry["transmit_attempted"]
+    assert activity == ["adapter opened", "serial opened", "serial close attempted", "adapter close attempted"]
+
+
 def test_adapter_rejection_is_not_acceptance(bench):
     bench.accepted = False
     result = Truck(Path("fake.dll")).set_ambient("off")

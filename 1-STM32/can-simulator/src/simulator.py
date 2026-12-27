@@ -1,11 +1,11 @@
 """供命令行和本地网页共用的业务命令。"""
 
-from contextlib import nullcontext
+from contextlib import ExitStack
 from pathlib import Path
 from threading import Lock
 import time
 
-from hardware import AdapterRejected, control_can, read_heartbeat, send_frame, stm32_console
+from hardware import AdapterRejected, DeviceCloseError, control_can, read_heartbeat, send_frame, stm32_console
 
 
 AMBIENT_FRAME_ID = 0x1ABCDE01
@@ -123,6 +123,7 @@ class Truck:
         pending = HARDWARE_STATE_DIR / "can-transmission.pending"
         adapter_only = HARDWARE_STATE_DIR / "can-adapter-only.pending"
         reserved = False
+        safe_to_release = True
         try:
             HARDWARE_STATE_DIR.mkdir(parents=True, exist_ok=True)
             try:
@@ -133,22 +134,21 @@ class Truck:
             if self.verify_port and adapter_only.exists():
                 raise RuntimeError(RECOVERY_MESSAGE)
 
-            console = stm32_console(self.verify_port) if self.verify_port else nullcontext()
-            rejected = None
-            with control_can(self.dll_path) as driver, console as port:
-                if port is not None:
-                    before = read_heartbeat(port, lambda _: True, extended=extended, detect_version=not extended)
-                    if before is None:
-                        raise TimeoutError("No STM32 heartbeat before sending. Check the verification port and firmware version.")
-                    extended = "last_frame" in before
-                    frame_field = "last_frame" if extended else "last_ambient"
-
-                result["transmit_attempted"] = True
+            safe_to_release = False
+            operation_error = None
+            with ExitStack() as devices:
                 try:
+                    driver = devices.enter_context(control_can(self.dll_path))
+                    port = devices.enter_context(stm32_console(self.verify_port)) if self.verify_port else None
+                    if port is not None:
+                        before = read_heartbeat(port, lambda _: True, extended=extended, detect_version=not extended)
+                        if before is None:
+                            raise TimeoutError("No STM32 heartbeat before sending. Check the verification port and firmware version.")
+                        extended = "last_frame" in before
+                        frame_field = "last_frame" if extended else "last_ambient"
+
+                    result["transmit_attempted"] = True
                     send_frame(driver, frame_id, payload)
-                except AdapterRejected as error:
-                    rejected = error
-                else:
                     result["adapter_accepted"] = True
                     result["status"] = "adapter_accepted"
                     if port is None:
@@ -171,10 +171,15 @@ class Truck:
                         if report is None:
                             raise TimeoutError("No matching STM32 receipt; execution is unknown. Further hardware sends are paused.")
                         result["firmware"] = report
+                except (OSError, RuntimeError) as error:
+                    # 先完成设备关闭，再决定发送错误是否允许解除独占。
+                    operation_error = error
+            if operation_error is not None:
+                safe_to_release = isinstance(operation_error, AdapterRejected) or (
+                    not result["transmit_attempted"] and not isinstance(operation_error, DeviceCloseError)
+                )
+                raise operation_error
             pending.unlink()
-            reserved = False
-            if rejected is not None:
-                raise rejected
             if result["firmware"] is not None:
                 result["status"] = "firmware_confirmed"
         except (OSError, RuntimeError) as error:
@@ -182,9 +187,8 @@ class Truck:
             result["status"] = "confirmation_failed" if result["adapter_accepted"] else "error"
             result["firmware"] = None
             result["error"] = str(error)
-        finally:
-            if reserved and not result["transmit_attempted"]:
+            if reserved and safe_to_release:
                 try:
                     pending.unlink(missing_ok=True)
-                except OSError as error:
-                    result["error"] += f" Could not release the hardware bench marker: {error}"
+                except OSError as release_error:
+                    result["error"] += f" Could not release the hardware bench marker: {release_error}"
