@@ -53,6 +53,34 @@ jobs:
       - name: Run host tests
         run: ctest --test-dir 1-STM32/build-host-ci --output-on-failure
 
+  firmware-cross:
+    name: STM32 ARM firmware build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install ARM toolchain and CMake
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+
+      - name: Build default firmware
+        run: |
+          cmake -S 1-STM32 -B 1-STM32/build-firmware-ci -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=1-STM32/cmake/arm-none-eabi.cmake \
+            -DCMAKE_BUILD_TYPE=MinSizeRel
+          cmake --build 1-STM32/build-firmware-ci --parallel
+
+      - name: Build bench ACK firmware
+        run: |
+          cmake -S 1-STM32 -B 1-STM32/build-firmware-bench-ci -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=1-STM32/cmake/arm-none-eabi.cmake \
+            -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DMINING_TRUCK_BENCH_CAN_ACK=ON
+          cmake --build 1-STM32/build-firmware-bench-ci --parallel
+
   android:
     name: Android unit tests and lint
     runs-on: ubuntu-latest

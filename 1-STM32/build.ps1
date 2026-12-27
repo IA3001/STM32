@@ -30,10 +30,17 @@ if (!(Test-Path -LiteralPath (Join-Path $paths.Build 'CMakeCache.txt'))) {
 
 $toolchainBin = $env:STM32_TOOLCHAIN_BIN
 if (!$toolchainBin) {
-    $localBin = Join-Path $paths.Toolchains 'bin'
-    if (Test-Path -LiteralPath (Join-Path $localBin 'arm-none-eabi-gcc.exe')) {
-        $toolchainBin = $localBin
+    $candidates = @(
+        (Join-Path $paths.Toolchains 'bin'),
+        (Join-Path $paths.Toolchains 'arm-none-eabi/bin')
+    )
+    if (Test-Path -LiteralPath $paths.Toolchains -PathType Container) {
+        $candidates += Get-ChildItem -LiteralPath $paths.Toolchains -Directory -ErrorAction SilentlyContinue |
+            ForEach-Object { Join-Path $_.FullName 'bin' }
     }
+    $toolchainBin = $candidates |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_ 'arm-none-eabi-gcc.exe') -PathType Leaf } |
+        Select-Object -First 1
 }
 
 $previousPath = $env:Path

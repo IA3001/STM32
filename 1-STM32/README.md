@@ -40,7 +40,7 @@ CAN 收帧只提供 ID、帧类型、长度和载荷，灯怎么动作取决于�
 每组在自己的 Windows 电脑上安装一次。`toolchains/` 放本机安装文件，由 Git 忽略，构建脚本使用已有的工具。
 
 1. 安装 CMake 3.20+ 和 Ninja。重新打开 PowerShell 后，确认能运行 `cmake --version` 和 `ninja --version`。 [CMake 下载](https://cmake.org/download/) · [Ninja 下载](https://github.com/ninja-build/ninja/releases)
-2. 下载 Windows x64 的 `arm-none-eabi` 工具链，项目已验证 **14.3.Rel1**。将压缩包中的 `bin`、`lib` 等目录一起解压到 `1-STM32/toolchains/`，确认 `toolchains/bin/arm-none-eabi-gcc.exe` 存在。已有工具链时，也可将它的 `bin` 加到 `PATH`，或用 `STM32_TOOLCHAIN_BIN` 指定 `bin` 的完整路径。 [Arm GNU Toolchain 下载](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
+2. 下载 Windows x64 的 `arm-none-eabi` 工具链，项目已验证 **14.3.Rel1**。将压缩包中的 `bin`、`lib` 等目录一起解压到 `1-STM32/toolchains/`，确认 `toolchains/bin/arm-none-eabi-gcc.exe` 或 `toolchains/arm-none-eabi/bin/arm-none-eabi-gcc.exe` 存在。构建脚本会自动识别这两种目录结构，也可将工具链的 `bin` 加到 `PATH`，或用 `STM32_TOOLCHAIN_BIN` 指定 `bin` 的完整路径。 [Arm GNU Toolchain 下载](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
 3. 烧录用 xPack OpenOCD。将已验证的 **0.12.0-7** Windows x64 版解压到 `1-STM32/toolchains/`，保留 `xpack-openocd-0.12.0-7` 目录，确认其中有 `bin/openocd.exe`。已有 OpenOCD 时，也可将它加到 `PATH`，或用 `STM32_OPENOCD` 指定 `openocd.exe` 的完整路径。 [OpenOCD 0.12.0-7 下载](https://github.com/xpack-dev-tools/openocd-xpack/releases/tag/v0.12.0-7)
 
 ## 构建
