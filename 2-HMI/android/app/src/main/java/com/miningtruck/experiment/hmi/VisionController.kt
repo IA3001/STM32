@@ -203,7 +203,7 @@ internal class VisionController(
             }
             var windowStart = System.currentTimeMillis()
             var framesInWindow = 0
-            var hasFrame = false
+            var reportedEpoch: Long? = null
             while (true) {
                 val requestGeneration = cloud.configurationGeneration
                 val truckId = cloud.truckId
@@ -224,9 +224,13 @@ internal class VisionController(
                     null
                 }
                 if (outcome != null && (camera == null || camera.isStreaming(outcome.streamEpoch))) {
-                    if (!hasFrame) {
-                        hasFrame = true
-                        cloud.selectFrameSource(outcome.frameSource, camera?.let { { it.isStreaming() } })
+                    if (reportedEpoch != outcome.streamEpoch) {
+                        if (reportedEpoch != null) cloud.clearVisionReportStatus()
+                        reportedEpoch = outcome.streamEpoch
+                        cloud.selectFrameSource(
+                            outcome.frameSource,
+                            camera?.let { source -> { source.isStreaming(outcome.streamEpoch) } },
+                        )
                     }
                     statusText = null
                     loading = false
@@ -239,8 +243,8 @@ internal class VisionController(
                         windowStart = now
                     }
                     applyOutcome(outcome, requestGeneration)
-                } else if (hasFrame && camera?.isStreaming() != true) {
-                    hasFrame = false
+                } else if (reportedEpoch != null && camera?.isStreaming(reportedEpoch) != true) {
+                    reportedEpoch = null
                     cloud.selectFrameSource(null)
                     cloud.clearVisionReportStatus()
                     clearFrame()

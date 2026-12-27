@@ -244,6 +244,8 @@ class VisionEventPipelineTest {
             assertNull(pipeline.processNext()!!.emittedEvent)
             now += 100
         }
+        camera.submit(image)
+        val previousEpoch = pipeline.processNext()!!.streamEpoch
         camera.submit(image) // buffered before the stall
         now += 1_250
         assertTrue(!camera.isStreaming())
@@ -251,12 +253,13 @@ class VisionEventPipelineTest {
         repeat(2) {
             camera.submit(image)
             assertTrue(camera.isStreaming())
+            assertTrue(!camera.isStreaming(previousEpoch))
             assertNull(pipeline.processNext()!!.emittedEvent)
             now += 100
         }
         camera.submit(image)
         val found = requireNotNull(pipeline.processNext()!!.emittedEvent)
-        assertEquals("camera--6", found.frameId)
+        assertEquals("camera--7", found.frameId)
         assertEquals("1970-01-01T00:00:11.450Z", found.occurredAt)
     }
 

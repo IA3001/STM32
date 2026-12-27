@@ -267,7 +267,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
 
     fun selectFrameSource(source: String?, isFresh: (() -> Boolean)? = null) {
         frameSourceFresh = isFresh
-        if (frameSource == source) return
+        if (frameSource == source && isFresh == null) return
         frameSource = source
         requestHeartbeat()
     }
