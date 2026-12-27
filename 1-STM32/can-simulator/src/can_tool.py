@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import sys
 
-from simulator import Truck
+from simulator import ACTUATOR_MODES, Truck
 
 
 WEB_DIST = Path(__file__).resolve().parents[3] / "3-Vue" / "dist"
@@ -31,8 +31,21 @@ class TruckPage(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def allow_local_api(self, *, require_origin):
+        port = self.server.server_port
+        host = self.headers.get("Host")
+        origin = self.headers.get("Origin")
+        if host in (f"127.0.0.1:{port}", f"localhost:{port}") and (
+            origin == f"http://{host}" or (not require_origin and origin is None)
+        ):
+            return True
+        self.send_json(HTTPStatus.FORBIDDEN, {"error": "Open the local simulator page to use the CAN API."})
+        return False
+
     def do_GET(self):
         if self.path == "/api/can/status":
+            if not self.allow_local_api(require_origin=False):
+                return
             self.send_json(HTTPStatus.OK, {
                 "virtual": self.trucks["virtual"].status(),
                 "hardware": self.trucks["hardware"].status() if "hardware" in self.trucks else None,
@@ -43,14 +56,11 @@ class TruckPage(SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
-        if self.path != "/api/can/ambient":
+        if self.path not in ("/api/can/ambient", "/api/can/motion", "/api/can/actuator"):
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown command endpoint."})
             return
 
-        port = self.server.server_port
-        host = self.headers.get("Host")
-        if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or self.headers.get("Origin") != f"http://{host}":
-            self.send_json(HTTPStatus.FORBIDDEN, {"error": "Open the local simulator page to send commands."})
+        if not self.allow_local_api(require_origin=True):
             return
 
         try:
@@ -66,7 +76,17 @@ class TruckPage(SimpleHTTPRequestHandler):
             if mode not in self.trucks:
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "The local service has no hardware configuration."})
                 return
-            result = self.trucks[mode].set_ambient(command.get("state"))
+            truck = self.trucks[mode]
+            if self.path == "/api/can/ambient":
+                result = truck.set_ambient(command.get("state"))
+            elif self.path == "/api/can/motion":
+                result = truck.set_motion(*(command.get(field) for field in (
+                    "armed", "throttle", "steer", "ttl_100ms",
+                )))
+            else:
+                result = truck.set_actuator(*(command.get(field) for field in (
+                    "actuator_mode", "alarm", "speed_limit_pct",
+                )))
         except ValueError as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             return
@@ -86,6 +106,17 @@ def main():
     ambient = commands.add_parser("ambient", help="Run an ambient-light command and print JSON.")
     ambient.add_argument("state", choices=("on", "off"))
     add_hardware_options(ambient)
+    motion = commands.add_parser("motion", help="Run a motor command and print JSON.")
+    motion.add_argument("armed", choices=("armed", "locked"))
+    motion.add_argument("throttle", type=int, help="-100..100 percent")
+    motion.add_argument("steer", type=int, help="-100..100 percent")
+    motion.add_argument("ttl_100ms", type=int, help="1..20 units of 100 ms")
+    add_hardware_options(motion)
+    actuator = commands.add_parser("actuator", help="Run an actuator command and print JSON.")
+    actuator.add_argument("actuator_mode", choices=ACTUATOR_MODES)
+    actuator.add_argument("alarm", choices=("on", "off"))
+    actuator.add_argument("speed_limit_pct", type=int, help="20..100 percent")
+    add_hardware_options(actuator)
     commands.add_parser("demo", help="Run off/on against one virtual truck and print JSON.")
     serve = commands.add_parser("serve", help="Serve the built Vue page on localhost.")
     serve.add_argument("--port", type=int, default=8765)
@@ -108,8 +139,16 @@ def main():
         parser.error("--dll and --verify-port require explicit --mode hardware")
     truck = Truck(dll, args.verify_port)
 
-    if args.command == "ambient":
-        result = truck.set_ambient(args.state)
+    if args.command != "serve":
+        try:
+            if args.command == "ambient":
+                result = truck.set_ambient(args.state)
+            elif args.command == "motion":
+                result = truck.set_motion(args.armed == "armed", args.throttle, args.steer, args.ttl_100ms)
+            else:
+                result = truck.set_actuator(args.actuator_mode, args.alarm == "on", args.speed_limit_pct)
+        except ValueError as error:
+            parser.error(str(error))
         print(json.dumps(result))
         return 0 if result["ok"] else 1
 

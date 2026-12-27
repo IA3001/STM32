@@ -34,6 +34,10 @@ class CanFrame(ct.Structure):
     ]
 
 
+class DeviceCloseError(RuntimeError):
+    """Closing a device failed, possibly while unwinding a failed open."""
+
+
 @contextmanager
 def control_can(dll_path):
     if os.name != "nt" or ct.sizeof(ct.c_void_p) != 8:
@@ -70,7 +74,16 @@ def control_can(dll_path):
                 raise RuntimeError("ControlCAN could not start channel 0.")
             yield driver
         finally:
-            driver.VCI_CloseDevice(DEVICE_TYPE, DEVICE_INDEX)
+            try:
+                closed = driver.VCI_CloseDevice(DEVICE_TYPE, DEVICE_INDEX)
+            except (OSError, RuntimeError) as error:
+                raise DeviceCloseError(f"ControlCAN close failed: {error}") from error
+            if closed != 1:
+                raise DeviceCloseError("ControlCAN could not close device type 4, index 0.")
+
+
+class AdapterRejected(RuntimeError):
+    """The driver explicitly reported that it did not accept the frame."""
 
 
 def send_frame(driver, frame_id, payload):
@@ -78,10 +91,10 @@ def send_frame(driver, frame_id, payload):
     frame.id = frame_id
     frame.send_type = 1  # 单次发送。
     frame.extended = 1
-    frame.length = 1
-    frame.data[0] = payload
+    frame.length = len(payload)
+    frame.data[:frame.length] = payload
     if driver.VCI_Transmit(DEVICE_TYPE, DEVICE_INDEX, CAN_CHANNEL, ct.byref(frame), 1) != 1:
-        raise RuntimeError("ControlCAN did not accept the frame.")
+        raise AdapterRejected("ControlCAN did not accept the frame.")
 
 
 @contextmanager
@@ -95,28 +108,57 @@ def stm32_console(port_name):
     port.port = port_name
     port.dtr = False
     port.rts = False
-    with port:
+    try:
+        port.open()
         port.reset_input_buffer()
         yield port
+    finally:
+        if port.is_open:
+            try:
+                port.close()
+            except (OSError, RuntimeError) as error:
+                raise DeviceCloseError(f"STM32 serial close failed: {error}") from error
 
 
-def read_heartbeat(port, accept, *, extended=False):
-    pattern = EXTENDED_HEARTBEAT if extended else HEARTBEAT
+def read_heartbeat(port, accept, *, extended=False, detect_version=False, reject_boot=False):
     deadline = time.monotonic() + 3
-    pending = b""
+    pending = bytearray()
+    discard_line = False
+    legacy = None
     while time.monotonic() < deadline:
-        pending += port.read_until(size=128)
-        if not pending.endswith(b"\n") and len(pending) < 128:
+        chunk = port.read_until(size=128)
+        if not chunk:
+            if legacy is not None:
+                return legacy
             continue
-        match = pattern.fullmatch(pending)
-        pending = b""
-        if match:
-            report = {"can_rx": int(match[1]), "ambient_cmds": int(match[2])}
-            if extended:
-                report.update(motor_cmds=int(match[3]), actuator_cmds=int(match[4]),
-                              last_frame=match[5].decode("ascii"))
-            else:
-                report["last_ambient"] = match[3].decode("ascii")
-            if accept(report):
-                return report
-    return None
+        if not discard_line:
+            pending.extend(chunk)
+        if not chunk.endswith(b"\n"):
+            if len(pending) >= 128:
+                pending.clear()
+                discard_line = True
+            continue
+        line = bytes(pending)
+        pending.clear()
+        discard_line = False
+        if reject_boot and line.rstrip(b"\r\n") == b"STM32F103ZET6 boot":
+            raise RuntimeError("STM32 rebooted during verification; execution is unknown.")
+        if extended or detect_version:
+            match = EXTENDED_HEARTBEAT.fullmatch(line)
+            if match:
+                report = {"can_rx": int(match[1]), "ambient_cmds": int(match[2]),
+                          "motor_cmds": int(match[3]), "actuator_cmds": int(match[4]),
+                          "last_frame": match[5].decode("ascii")}
+                if accept(report):
+                    return report
+        if not extended:
+            match = HEARTBEAT.fullmatch(line)
+            if match:
+                report = {"can_rx": int(match[1]), "ambient_cmds": int(match[2]),
+                          "last_ambient": match[3].decode("ascii")}
+                if accept(report):
+                    if not detect_version:
+                        return report
+                    # v0.2 紧接旧兼容行输出扩展行；等一轮串口空读再判定为旧版。
+                    legacy = report
+    return legacy

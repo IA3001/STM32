@@ -447,7 +447,7 @@ heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 last_frame=1ABCD
 | `actuator_cmds` | 被接受的 0x1ABCDE03 帧数 |
 | `last_frame` | 最近一条被接受的帧，`ID#数据` 简写；没有时为 `none` |
 
-台架发帧后，用对应计数加 1 且 `last_frame` 等于所发帧作为"固件已确认"的判据。`can_rx` 增加而计数不变，说明帧被判为非法。
+台架在独占的隔离总线上比对发送前后的心跳：`can_rx` 和对应命令计数各加 1（32 位回绕），其他可见命令计数不变，且 `last_frame` 等于所发帧（旧版氛围灯用 `last_ambient`）。任一条件不能归属到本次发送时，不确认；例如 `can_rx` 增加而对应计数不变，不能证明本次执行。超时、复位或计数断点后的迟到心跳不得用于确认重试，恢复边界见 [CAN 台架说明](../1-STM32/can-simulator/README.md#回读暂停与恢复由现场人员操作)。
 
 ### 3.7 CAN 台架本地 HTTP API
 
@@ -490,6 +490,8 @@ v0.1 接口，保持不变。
 ```json
 {"ok":true,"mode":"virtual","command":"actuator mode=ALARM alarm=on speed_limit=40","frame":{"id":"1ABCDE03","extended":true,"bitrate":500000,"dlc":3,"data":"030128"},"adapter_accepted":false,"firmware":null,"status":"simulated","error":null,"actuator_mode":"ALARM","alarm":true,"speed_limit_pct":40}
 ```
+
+对含 `frame` 的结果，`transmit_attempted` 为 `false` 表示未调用硬件发送，`true` 仅表示已尝试；`adapter_accepted` 表示适配器明确受理，不代表总线送达或固件执行。回读暂停时的硬件请求返回 503、`status:"error"`、`transmit_attempted:false`；此前未确认的命令仍是执行未知。
 
 三条 POST 的成功响应都是 HTTP 200；适配器受理后等不到固件确认是 503 且 `status` 为 `confirmation_failed`；请求 `mode:"hardware"` 而本机没有配置硬件时也是 503，响应体是 `{"error":"The local service has no hardware configuration."}`。请求不合法（不是 `application/json`、超过 256 字节、字段非法）是 400，跨源是 403，未知路径是 404。实板模式下确认成功时 `firmware` 是解析后的心跳字段：
 
