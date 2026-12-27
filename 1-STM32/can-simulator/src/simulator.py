@@ -1,10 +1,11 @@
 """供命令行和本地网页共用的业务命令。"""
 
 from contextlib import nullcontext
+from pathlib import Path
 from threading import Lock
 import time
 
-from hardware import control_can, read_heartbeat, send_frame, stm32_console
+from hardware import AdapterRejected, control_can, read_heartbeat, send_frame, stm32_console
 
 
 AMBIENT_FRAME_ID = 0x1ABCDE01
@@ -12,6 +13,11 @@ MOTOR_FRAME_ID = 0x1ABCDE02
 ACTUATOR_FRAME_ID = 0x1ABCDE03
 ACTUATOR_MODES = ("IDLE", "LOAD", "DUMP", "ALARM")
 BITRATE = 500_000
+HARDWARE_STATE_DIR = Path(__file__).resolve().parents[1] / ".runtime"
+RECOVERY_MESSAGE = (
+    "No frame sent: the hardware bench has an unresolved transmission (or is busy). "
+    "Do not retry until the adapter and STM32 are reset and the receipt baseline is re-established; see the CAN bench README."
+)
 
 
 def validate_int(value, name, low, high):
@@ -88,6 +94,7 @@ class Truck:
                 "id": f"{frame_id:08X}", "extended": True,
                 "bitrate": BITRATE, "dlc": len(payload), "data": frame_hex,
             },
+            "transmit_attempted": False,
             "adapter_accepted": False,
             "firmware": None,
             "error": None,
@@ -113,7 +120,19 @@ class Truck:
 
     def send(self, frame_id, payload, counter, result):
         extended = frame_id != AMBIENT_FRAME_ID
+        pending = HARDWARE_STATE_DIR / "can-transmission.pending"
+        adapter_only = HARDWARE_STATE_DIR / "can-adapter-only.pending"
+        reserved = False
         try:
+            HARDWARE_STATE_DIR.mkdir(parents=True, exist_ok=True)
+            try:
+                pending.touch(exist_ok=False)
+            except FileExistsError:
+                raise RuntimeError(RECOVERY_MESSAGE) from None
+            reserved = True
+            if self.verify_port and adapter_only.exists():
+                raise RuntimeError(RECOVERY_MESSAGE)
+
             console = stm32_console(self.verify_port) if self.verify_port else nullcontext()
             with control_can(self.dll_path) as driver, console as port:
                 if port is not None:
@@ -123,24 +142,37 @@ class Truck:
                     extended = "last_frame" in before
                     frame_field = "last_frame" if extended else "last_ambient"
 
-                send_frame(driver, frame_id, payload)
+                result["transmit_attempted"] = True
+                try:
+                    send_frame(driver, frame_id, payload)
+                except AdapterRejected:
+                    pending.unlink()
+                    reserved = False
+                    raise
                 result["adapter_accepted"] = True
                 result["status"] = "adapter_accepted"
                 if port is None:
-                    # 暂缓关闭设备，为已入队的单次发送帧留出发送时间。
+                    # 仅为已入队的帧留出发送时间，不是执行或队列排空的证据。
                     time.sleep(0.05)
-                    return
-
-                expected_count = (before[counter] + 1) & 0xFFFFFFFF
-                expected_frame = f"{frame_id:08X}#{payload.hex().upper()}"
-                report = read_heartbeat(port, lambda received: (
-                    received[counter] == expected_count and received[frame_field] == expected_frame
-                ), extended=extended)
-                if report is None:
-                    raise TimeoutError("No matching STM32 confirmation. Check the device state, CAN wiring and ACK.")
-                result["firmware"] = report
+                    adapter_only.touch()
+                else:
+                    expected_count = (before[counter] + 1) & 0xFFFFFFFF
+                    expected_frame = f"{frame_id:08X}#{payload.hex().upper()}"
+                    report = read_heartbeat(port, lambda received: (
+                        received[counter] == expected_count and received[frame_field] == expected_frame
+                    ), extended=extended)
+                    if report is None:
+                        raise TimeoutError("No matching STM32 receipt; execution is unknown. Further hardware sends are paused.")
+                    result["firmware"] = report
+            pending.unlink()
+            reserved = False
+            if result["firmware"] is not None:
                 result["status"] = "firmware_confirmed"
         except (OSError, RuntimeError) as error:
             result["ok"] = False
             result["status"] = "confirmation_failed" if result["adapter_accepted"] else "error"
+            result["firmware"] = None
             result["error"] = str(error)
+        finally:
+            if reserved and not result["transmit_attempted"]:
+                pending.unlink(missing_ok=True)

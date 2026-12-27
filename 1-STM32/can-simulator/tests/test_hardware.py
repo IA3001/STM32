@@ -37,8 +37,9 @@ class FakeBench:
 
 
 @pytest.fixture
-def bench(monkeypatch):
+def bench(monkeypatch, tmp_path):
     bench = FakeBench()
+    monkeypatch.setattr(simulator, "HARDWARE_STATE_DIR", tmp_path / "bench-state", raising=False)
 
     @contextmanager
     def fake_open(_):
@@ -100,17 +101,47 @@ def test_hardware_actuator_does_not_leave_an_older_motion_snapshot(bench):
     assert truck.status()["actuator_mode"] == "ALARM"
 
 
+def test_late_receipt_cannot_confirm_retry_even_in_a_new_truck(bench):
+    def new_client():
+        return Truck(Path("fake.dll"), "fake-port")
+
+    bench.lines.append(heartbeat(10))
+    bench.after_send = []
+    first = new_client().set_motion(False, 0, 0, 1)
+    assert first["status"] == "confirmation_failed" and first["adapter_accepted"]
+    assert first["firmware"] is None
+
+    # The old frame's execution was not yet visible when the retry would sample a baseline.
+    bench.lines.append(heartbeat(10))
+    bench.after_send = [heartbeat(11, motor=1, frame="1ABCDE02#00000001")]
+    retry = new_client().set_motion(False, 0, 0, 1)
+    assert retry["status"] == "error" and not retry["adapter_accepted"]
+    assert not retry["transmit_attempted"] and retry["firmware"] is None
+    assert len(bench.frames) == 1
+
+
 def test_adapter_acceptance_is_not_confirmation(bench):
     result = Truck(Path("fake.dll")).set_motion(False, 0, 0, 1)
     assert result["ok"] and result["adapter_accepted"] and result["status"] == "adapter_accepted"
-    assert result["firmware"] is None and result["armed"] is None
+    assert result["transmit_attempted"] and result["firmware"] is None and result["armed"] is None
 
+    bench.lines.append(heartbeat(10))
+    bench.after_send = [heartbeat(11, motor=1, frame="1ABCDE02#00000001")]
+    result = Truck(Path("fake.dll"), "fake-port").set_motion(False, 0, 0, 1)
+    assert result["status"] == "error" and not result["transmit_attempted"]
+    assert len(bench.frames) == 1
+
+
+def test_unchanged_motion_counter_is_not_confirmation(bench):
     bench.lines.append(heartbeat(10, motor=1, frame="1ABCDE02#00000001"))
     bench.after_send = [heartbeat(11, motor=1, frame="1ABCDE02#00000001")]
     result = Truck(Path("fake.dll"), "fake-port").set_motion(False, 0, 0, 1)
     assert not result["ok"] and result["adapter_accepted"] and result["status"] == "confirmation_failed"
-    assert result["firmware"] is None and result["armed"] is None
+    assert result["transmit_attempted"] and result["firmware"] is None and result["armed"] is None
 
+
+def test_adapter_rejection_is_not_acceptance(bench):
     bench.accepted = False
     result = Truck(Path("fake.dll")).set_ambient("off")
     assert not result["ok"] and not result["adapter_accepted"] and result["status"] == "error"
+    assert result["transmit_attempted"]

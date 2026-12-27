@@ -73,6 +73,10 @@ def control_can(dll_path):
             driver.VCI_CloseDevice(DEVICE_TYPE, DEVICE_INDEX)
 
 
+class AdapterRejected(RuntimeError):
+    """The driver explicitly reported that it did not accept the frame."""
+
+
 def send_frame(driver, frame_id, payload):
     frame = CanFrame()
     frame.id = frame_id
@@ -81,7 +85,7 @@ def send_frame(driver, frame_id, payload):
     frame.length = len(payload)
     frame.data[:frame.length] = payload
     if driver.VCI_Transmit(DEVICE_TYPE, DEVICE_INDEX, CAN_CHANNEL, ct.byref(frame), 1) != 1:
-        raise RuntimeError("ControlCAN did not accept the frame.")
+        raise AdapterRejected("ControlCAN did not accept the frame.")
 
 
 @contextmanager
