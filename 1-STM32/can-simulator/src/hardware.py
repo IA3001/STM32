@@ -100,23 +100,43 @@ def stm32_console(port_name):
         yield port
 
 
-def read_heartbeat(port, accept, *, extended=False):
-    pattern = EXTENDED_HEARTBEAT if extended else HEARTBEAT
+def read_heartbeat(port, accept, *, extended=False, detect_version=False):
     deadline = time.monotonic() + 3
-    pending = b""
+    pending = bytearray()
+    discard_line = False
+    legacy = None
     while time.monotonic() < deadline:
-        pending += port.read_until(size=128)
-        if not pending.endswith(b"\n") and len(pending) < 128:
+        chunk = port.read_until(size=128)
+        if not chunk:
+            if legacy is not None:
+                return legacy
             continue
-        match = pattern.fullmatch(pending)
-        pending = b""
-        if match:
-            report = {"can_rx": int(match[1]), "ambient_cmds": int(match[2])}
-            if extended:
-                report.update(motor_cmds=int(match[3]), actuator_cmds=int(match[4]),
-                              last_frame=match[5].decode("ascii"))
-            else:
-                report["last_ambient"] = match[3].decode("ascii")
-            if accept(report):
-                return report
-    return None
+        if not discard_line:
+            pending.extend(chunk)
+        if not chunk.endswith(b"\n"):
+            if len(pending) >= 128:
+                pending.clear()
+                discard_line = True
+            continue
+        line = bytes(pending)
+        pending.clear()
+        discard_line = False
+        if extended or detect_version:
+            match = EXTENDED_HEARTBEAT.fullmatch(line)
+            if match:
+                report = {"can_rx": int(match[1]), "ambient_cmds": int(match[2]),
+                          "motor_cmds": int(match[3]), "actuator_cmds": int(match[4]),
+                          "last_frame": match[5].decode("ascii")}
+                if accept(report):
+                    return report
+        if not extended:
+            match = HEARTBEAT.fullmatch(line)
+            if match:
+                report = {"can_rx": int(match[1]), "ambient_cmds": int(match[2]),
+                          "last_ambient": match[3].decode("ascii")}
+                if accept(report):
+                    if not detect_version:
+                        return report
+                    # v0.2 紧接旧兼容行输出扩展行；等一轮串口空读再判定为旧版。
+                    legacy = report
+    return legacy

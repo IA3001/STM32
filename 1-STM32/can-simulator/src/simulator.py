@@ -110,14 +110,15 @@ class Truck:
 
     def send(self, frame_id, payload, counter, result):
         extended = frame_id != AMBIENT_FRAME_ID
-        frame_field = "last_frame" if extended else "last_ambient"
         try:
             console = stm32_console(self.verify_port) if self.verify_port else nullcontext()
             with control_can(self.dll_path) as driver, console as port:
                 if port is not None:
-                    before = read_heartbeat(port, lambda _: True, extended=extended)
+                    before = read_heartbeat(port, lambda _: True, extended=extended, detect_version=not extended)
                     if before is None:
                         raise TimeoutError("No STM32 heartbeat before sending. Check the verification port and firmware version.")
+                    extended = "last_frame" in before
+                    frame_field = "last_frame" if extended else "last_ambient"
 
                 send_frame(driver, frame_id, payload)
                 result["adapter_accepted"] = True
