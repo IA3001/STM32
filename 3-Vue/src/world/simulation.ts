@@ -129,6 +129,9 @@ export function createSimulation({ truck, driver, worker, doorMarker, barriers }
         interaction,
       }
     },
+    get seated() {
+      return seated
+    },
     get subject() {
       return seated ? truck : worker
     },

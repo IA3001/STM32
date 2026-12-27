@@ -2,6 +2,8 @@
 import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import type { SimulationStatus } from './simulation'
 import { mountViewport, type WorldView } from './viewport'
+import { zoneById } from './geofence'
+import type { SceneStatus } from './fleetScene'
 import './world.css'
 
 const views = [
@@ -28,13 +30,16 @@ const host = useTemplateRef('host')
 const controlButton = useTemplateRef('controlButton')
 const view = ref<WorldView>('overview')
 const error = ref('')
+const cruiseEnabled = ref(false)
+const sceneStatus = ref<SceneStatus>({ zones: [], speedLimitPct: 100, cruising: false })
 const status = ref<SimulationStatus>({ mode: 'observe', speedKmh: 0, interaction: 'approach' })
 let viewport: ReturnType<typeof mountViewport> | undefined
 
 onMounted(() => {
   if (!host.value) return
   try {
-    viewport = mountViewport(host.value, (next) => { status.value = next }, releaseControl)
+    viewport = mountViewport(host.value, (next) => { status.value = next }, releaseControl,
+      (next) => { sceneStatus.value = next }, async () => undefined)
   } catch (cause) {
     console.error('启动矿区场景失败', cause)
     error.value = '无法启动 3D 场景，请检查浏览器的 WebGL 2 支持与图形加速设置。'
@@ -62,6 +67,11 @@ function toggleControl() {
   } else {
     releaseControl()
   }
+}
+
+function setCruise(on: boolean) {
+  cruiseEnabled.value = on
+  viewport?.setCruise(on)
 }
 
 function interact() {
@@ -133,6 +143,13 @@ function interact() {
             <template v-else-if="status.mode === 'drive'">W 前进 · S 倒车 · A / D 转向 · 空格刹车 · E 下车 · Esc 退出接管</template>
             <template v-else>接管后使用键盘在矿区步行或驾驶。</template>
           </p>
+        </section>
+        <section aria-labelledby="cruise-heading">
+          <h2 id="cruise-heading">场景巡航与电子围栏</h2>
+          <button type="button" :aria-pressed="cruiseEnabled" :disabled="!!error" @click="setCruise(!cruiseEnabled)">
+            {{ cruiseEnabled ? '暂停场景巡航' : '启动场景巡航' }}
+          </button>
+          <p class="keyboard">场景限速 {{ sceneStatus.speedLimitPct }}% · {{ sceneStatus.zones.map((id) => zoneById(id)?.label).join(' / ') || '围栏外' }}</p>
         </section>
         <section aria-labelledby="camera-heading">
           <h2 id="camera-heading">观察视角</h2>
