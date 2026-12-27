@@ -1,5 +1,8 @@
-import { Mesh, PerspectiveCamera, Vector3, WebGLRenderer } from 'three'
+import { LineSegments, PerspectiveCamera, Vector3, WebGLRenderer } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import type { GeofenceEventRequest } from '../contracts'
+import { disposeMeshes } from './assets'
+import { createFleetScene, type SceneStatus } from './fleetScene'
 import { createMine } from './mine'
 import { createSimulation, type MotionKey, type SimulationStatus } from './simulation'
 
@@ -17,6 +20,8 @@ export function mountViewport(
   host: HTMLElement,
   onStatus: (status: SimulationStatus) => void,
   onRelease: () => void,
+  onSceneStatus: (status: SceneStatus) => void,
+  reportGeofence: (event: GeofenceEventRequest) => Promise<unknown>,
 ) {
   const renderer = new WebGLRenderer({ antialias: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
@@ -29,10 +34,12 @@ export function mountViewport(
   const mine = createMine()
   const { scene, truck, cabin, road } = mine
   const simulation = createSimulation(mine)
+  const fleet = createFleetScene(mine, reportGeofence, onSceneStatus)
+  let cruiseSpeed: number | null = null
   const overview = new PerspectiveCamera(46, 1, 0.1, 180)
-  overview.position.set(29, 31, 37)
+  overview.position.set(35, 39, 42)
   const controls = new OrbitControls(overview, renderer.domElement)
-  controls.target.set(2, 0, -9)
+  controls.target.set(12, 0, 0)
   controls.minDistance = 9
   controls.maxDistance = 93
   controls.maxPolarAngle = Math.PI * 0.48
@@ -53,6 +60,7 @@ export function mountViewport(
 
   function reportStatus() {
     const status = simulation.status()
+    if (cruiseSpeed !== null) status.speedKmh = cruiseSpeed
     if (
       previousStatus?.mode === status.mode &&
       previousStatus.speedKmh === status.speedKmh &&
@@ -140,7 +148,9 @@ export function mountViewport(
     lastFrame = now
     held.clear()
     for (const key of pressed.values()) held.add(key)
-    simulation.step(dt, held)
+    const status = simulation.status()
+    simulation.step(dt, held, { speedLimitPct: fleet.speedLimitPct, hold: fleet.held })
+    cruiseSpeed = fleet.step(dt, now, status.mode !== 'observe' || simulation.seated)
     reportStatus()
     if (controls.enabled) controls.update()
     if (camera === follow) updateFollow(1 - Math.exp(-8 * dt))
@@ -149,6 +159,18 @@ export function mountViewport(
 
   return {
     setView,
+    setFleet: fleet.setFleet,
+    setCruise: fleet.setCruise,
+    position: fleet.position,
+    markAlert: fleet.markAlert,
+    focusAlert(eventId: string) {
+      const target = fleet.selectAlert(eventId)
+      if (!target) return false
+      overview.position.add(target.clone().sub(controls.target))
+      controls.target.copy(target)
+      setView('overview')
+      return true
+    },
     setActive(active: boolean) {
       pressed.clear()
       simulation.setActive(active)
@@ -170,14 +192,18 @@ export function mountViewport(
       window.removeEventListener('blur', clearInput)
       document.removeEventListener('visibilitychange', clearInput)
       controls.dispose()
+      fleet.dispose()
+      for (const label of mine.labels) label.dispose()
+      for (const rig of [mine.demo, mine.secondary]) {
+        rig.dispose()
+        rig.truck.removeFromParent()
+      }
+      disposeMeshes(scene)
       scene.traverse((object) => {
-        if (!(object instanceof Mesh)) return
+        if (!(object instanceof LineSegments)) return
         object.geometry.dispose()
-        if (Array.isArray(object.material)) {
-          object.material.forEach((material) => material.dispose())
-        } else {
-          object.material.dispose()
-        }
+        const materials = Array.isArray(object.material) ? object.material : [object.material]
+        for (const material of materials) material.dispose()
       })
       renderer.dispose()
       canvas.remove()
