@@ -15,13 +15,27 @@
 | Android ↔ IoTDA | 通过华为云应用侧 Java SDK 的 `ShowDeviceShadow` 读取 `SmartCockpit` 影子 10 个属性，通过 `CreateCommand` 下发五条命令并按 `result_code` 与 `paras` 回显判定设备回执。 |
 | IoTDA ↔ 本车 STM32 | 由固件组通过 ESP8266、MQTT 和 UART 实现。Android 使用同一完整设备 ID。 |
 | 平板 ↔ 本车 STM32 | 直连是后续车内通信方案。先验证平板 USB Host、转接器兼容性和同时供电，再约定板端标识、心跳和状态接口。 |
-| 平板 ↔ Vue 仿真 | 演示模式计划使用同一辆虚拟矿卡的驾驶舱和前方道路两路画面。实车模式对应平板前摄和后摄，具体取景由平板安装位置决定。 |
+| 平板 ↔ Vue 仿真 | 演示模式计划使用同一辆虚拟矿卡的驾驶舱和前方道路两路画面；Android 侧已提供 `FrameSource` 抽象与 `VirtualDualFrameSource` 双路占位，跨设备实时取流仍待大屏组接入。实车模式对应平板前摄和后摄。 |
 | 平板 ↔ 数字孪生服务 | `TwinClient` 每 5 秒向 `TWIN_SERVER_URL` 提交心跳并取回当前调度任务，向 `/api/v1/trucks/{truck_id}/events` 上报 `DetectionEvent`；服务运行模式由 `/api/v1/health` 读取。 |
+
+## 驾驶视觉（单引擎多模型 ONNX）
+
+「驾驶视觉」页已接入统一推理入口 `YoloOnnxEngine`（320×320 letterbox、灰边 114、`/255`、RGB→CHW，输出 `[1,4+C,2100]` 解码与逐类 NMS），通过 `VisionScenario` 配置表驱动三个场景：
+
+| 场景 | 模型与资产 | 类别与规则 | 事件 |
+| --- | --- | --- | --- |
+| `HELMET` 安全帽 | `assets/helmet3_trained.onnx` | `helmet/head/person`；`head` 未被 `helmet` 覆盖（IoU ≤ 0.4）→ 告警 | `NO_HELMET`，固定 `CRITICAL` |
+| `ADAS` 矿道 | `assets/adas9.onnx` | 9 类道路目标；框高法单目测距 `d=0.8×图宽×H/框高`（行人 1.65 m / 车 1.5 m / 动物 0.6 m，框高 <0.04×图宽跳过），`<5 m` `CRITICAL`、`<10 m` `HIGH`，10–20 m 仅框底落入下 1/3 时 `HIGH`，近处低风险类别按位置加权 | `ADAS_COLLISION_RISK`，`HIGH`/`CRITICAL` |
+| `DMS` 驾驶 | `assets/dms6_best.onnx` | `Open Eye/Closed Eye/Cigarette/Phone/Seatbelt`；`Phone` `CRITICAL`，`Closed Eye`/`Cigarette` 及“有眼部框但未见 `Seatbelt`” `HIGH` | `DMS_DRIVER_ALERT`，`HIGH`/`CRITICAL` |
+
+- 场景判定后经 `VisionDebouncer` 按契约 [9] 语义做连续帧确认（`HELMET=3`、`ADAS=5`、`DMS=5`）与冷却抑制（`3000/5000/4000 ms`），`occurred_at` 取连续命中第一帧，事件 `event_id` 为 UUID v4；`suppressed_count` 为该次事件前被冷却抑制的次数。满足确认且冷却结束的 `HIGH`/`CRITICAL` 事件由 `VisionController` 触发本地蜂鸣/震动（`ToneGenerator` + `Vibrator`，需 `VIBRATE` 权限），并通过 `VehicleCloudViewModel.submitDetectionEvent` 调用 `TwinClient` 上报孪生服务（触发 `SAFETY_HOLD`）；写入 `visionAlert` 横幅。
+- `FrameSource` 抽象：`SampleFrameSource` 回放内置样本图（`assets/samples/`），`CameraFrameSource` 接收 CameraX `ImageAnalysis` 实时帧（`RGBA_8888`、KEEP_ONLY_LATEST，页面按需请求 `CAMERA` 权限），`VirtualDualFrameSource` 预留大屏双路虚拟帧（`ROAD` 优先 / `CAB`）扩展接口。无相机权限或模拟器时样本回放可完整演示检测框、告警横幅与事件上报。
+- 模型与样本来源：三份 ONNX 从本机被忽略目录 `local/__原版_newappcom/app/src/main/assets/` 复制入 `assets/` 并以 `androidResources { noCompress += "onnx" }` 原样打包（APK 内 `compress_type=0`）；样本图取自本机 `backup/数据集/`（头盔数据集、ADAS 实拍、驾驶员行为数据集的低分辨率脱敏裁剪，不含原始人像高分辨率原图），来源与说明见 [android README](android/README.md#驾驶视觉与视觉模型)。
 
 ## 车机组接下来做什么
 
 1. 先把离线样例、云端影子查询、五条命令回执和孪生心跳分别跑通。用同一辆车的设备 ID 核对查询、命令和串口日志。
-2. 在「驾驶视觉」页接入 ONNX 视觉流水线（见 [Spec #1](https://github.com/IA3001/STM32/issues/1) 与 #7），通过 `VehicleCloudViewModel.reportDetectionEvent` 上报 `DetectionEvent`，并写入该页预留的预警横幅槽位。
+2. 用各组平板和真机相机实测三场景的推理延迟、取景与准确率，并和固件组/大屏组核对 `DetectionEvent` 上报后的 `SAFETY_HOLD` 联动；当前 JVM 测试只覆盖纯逻辑与假 HTTP 上报，真机 CameraX 与原生 ONNX Runtime 推理需实机验收。
 3. 在同一识别流程里接入实拍和仿真两种画面来源。先和大屏组用双路画面验证车号、时间和取景，再依据课程要求和模型能力挑选可演示的动作或道路事件。
 
 [总项目通信架构](../README.md#通信架构) · [氛围灯接口](../docs/ambient-strip.md) · [Vue 镜头与演示模式](../3-Vue/README.md#大屏组接下来做什么)

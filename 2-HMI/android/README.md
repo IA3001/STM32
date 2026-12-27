@@ -29,7 +29,7 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 
 - 在「车况总览」点「切换样例」，确认 `demo-truck-01` 的温度从 `23.4 °C` 变为 `24.1 °C`，光照、车速、风扇、装卸模式、功能灯掩码和采样时间同步改变。
 - 切换到「车辆控制」，离线样例模式下点「开灯」「解锁动力」「前进」「装料」「声光告警」等按钮，确认回执显示「车辆已确认」，并回「车况总览」看到对应属性与功能灯掩码变化；未解锁时点「前进」显示「车辆拒绝执行（result_code=2）」。
-- 切换到「驾驶视觉」，可在「检测场景」切换 `ADAS` / `DMS` / `HELMET`，预警横幅槽位显示「暂无预警」。实际视觉流水线见 [2-HMI 开发入口](../README.md)。
+- 切换到「驾驶视觉」，默认使用内置测试图回放，选「ADAS 矿道」「DMS 驾驶」「HELMET 安全帽」切换场景，首张图分别演示近距行人、闭眼和未戴安全帽。看到检测框与置信度后，等待连续命中触发声光提示与事件上报。也可点「实时取流」按提示授予相机权限改用后置/前置相机；模拟器无相机时请留在测试图回放。详见[驾驶视觉与视觉模型](#驾驶视觉与视觉模型)。
 - 在「设置与连接」确认数据来源、云端连接、车号、孪生连接和模式；清空配置后回到本地样例。
 - 旋转设备后，确认保留所选菜单。切回「车况总览」时应继续显示之前选中的样例。
 
@@ -44,6 +44,12 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 | `VehicleCommandTest` | 五条命令的契约报文与范围校验、`result_code` 与 `paras` 回显判定、超时、离线、拒绝与未确认 |
 | `SampleVehicleGatewayTest` | 离线样例对五条命令的状态模拟 |
 | `TwinClientTest` | 本地 HTTP 测试服务上的 `health`、心跳（路径、请求体、任务解析）与 `DetectionEvent` 上报、非 2xx 错误包络与不可达 |
+| `YoloOnnxEngineTest` | 320×320 letterbox 几何与 RGB(114) 填充、`/255`、RGB→CHW 预处理；`[4+C,N]` 解码到原图坐标；逐类 NMS 与置信度排序 |
+| `VisionScenarioTest` | `HELMET` 头盔/裸头 IoU 去重与固定 `CRITICAL`；`ADAS` 框高法单目测距与 5/10/20 m 分级、近处加权；`DMS` 闭眼/手机/抽烟/缺安全带判定 |
+| `VisionDebouncerTest` | `confirm_frames` 连续帧确认、冷却期抑制与 `suppressed_count`、`occurred_at` 取首帧 |
+| `FrameSourceTest` | 样本回放选帧与帧号、相机最新帧、双路虚拟帧 road 优先 |
+| `VisionEventPipelineTest` | 合成模型输出 → 场景判定 → 防抖 → `DetectionEvent` 构造 → 假 HTTP 孪生服务（经真实 `TwinClient`）校验上报报文 |
+| `RawImageSupportTest` | CameraX RGBA 行填充解析与 90/180/270° 旋转 |
 
 ## 连接本组的华为云 IoTDA
 
@@ -125,20 +131,41 @@ Copy-Item deployment.example.properties deployment.local.properties
 
 和固件组项目一起验收时，用同一设备 ID 核对平板提示、USART1 日志、IoTDA 影子的 10 个属性与板上灯效。车机只负责发命令和判定回执，不代替实物验收。
 
+## 驾驶视觉与视觉模型
+
+「驾驶视觉」页在单引擎 [`YoloOnnxEngine`](app/src/main/java/com/miningtruck/experiment/hmi/vision/YoloOnnxEngine.kt) 上按 `VisionScenario` 配置表切换三份 ONNX 模型（`320×320` letterbox 灰边 114、`/255`、RGB→CHW，输出 `[1,4+C,2100]` 解码与逐类 NMS；模型无 anchors，坐标按 320 尺度还原原图）：
+
+| 场景 | 模型资产 | 标签（索引顺序，亦见于模型 `metadata_props.names`） | 阈值 | 判定与事件 |
+| --- | --- | --- | --- | --- |
+| `HELMET` | `assets/helmet3_trained.onnx` | `helmet, head, person` | conf 0.30 / IoU 0.45 | `head` 未被 `helmet` 覆盖（IoU ≤ 0.4）→ `NO_HELMET`，固定 `CRITICAL` |
+| `ADAS` | `assets/adas9.onnx` | `pedestrian, pothole, vehicle, animal, speed_breaker, left_hand_curve, right_hand_curve, bridge_ahead, name_board` | conf 0.30 / IoU 0.45 | 框高法 `d=0.8×图宽×H/框高`（H：行人 1.65 / 车 1.5 / 动物 0.6 m；框高 ≤0.04×图宽跳过）；`<5 m` `CRITICAL`、`<10 m` `HIGH`、10–20 m 且框底在下 1/3 时 `HIGH`；无距离类别按风险基数（`[3,2,2,3,1,1,1,1,0]` + 下 1/3 加权）定级 → `ADAS_COLLISION_RISK` `HIGH`/`CRITICAL` |
+| `DMS` | `assets/dms6_best.onnx` | `Open Eye, Closed Eye, Cigarette, Phone, Seatbelt` | conf 0.35 / IoU 0.45 | `Phone` `CRITICAL`；`Closed Eye`/`Cigarette` `HIGH`；有眼部框但未见 `Seatbelt` `HIGH` → `DMS_DRIVER_ALERT` |
+
+- **防抖冷却**。`VisionDebouncer` 按契约第 9 节确认连续命中（HELMET 3 帧、ADAS 5 帧、DMS 5 帧）。`occurred_at` 取第一帧。冷却期（3000、5000、4000 ms）内重复检出计入 `suppressed_count`。事件使用 UUID v4。确认帧立即更新画面、横幅、蜂鸣和震动。孪生事件由独立 FIFO 队列异步上报，等待队列最多 16 条。队列已满、配置已变更、服务未配置或请求失败时，界面显示对应结果。离开视觉页后，当前配置下已经排队的事件继续上报。更改配置时，旧配置下尚未发送的事件失效，已发送请求的迟到回执不更新新配置的状态。
+- **画面来源**。`FrameSource` 支持样本回放、CameraX 实时采集及预留的虚拟双路接口。心跳的 `frame_source` 取实际帧来源，显示中的样本为 `sample`，相机收到有效帧后为 `camera`。离页、后台暂停、相机启动失败或相机超过 1 秒无帧时为 `null`。拒绝权限时界面回到样本模式，首张实际样本解码与处理完成后才发送 `sample`。更换帧源或相机从中断恢复时重新累计连续帧和冷却。
+- **模型资产打包**：三份模型约 36 MB，从本机被忽略目录 `local/__原版_newappcom/app/src/main/assets/` 复制入 `assets/`；`app/build.gradle.kts` 的 `androidResources { noCompress += listOf("onnx") }` 保证 APK 内以 STORED 方式存储。可用 `unzip -lv app-debug.apk | grep onnx` 或 Python `zipfile` 检查 `compress_type == 0`。模型依赖 `com.microsoft.onnxruntime:onnxruntime-android:1.14.0`（与旧工程一致，在本地 Gradle 缓存中）；升级版本时需重新验证真机推理。
+- **内置样本图**。`assets/samples/synthetic_*.jpg` 为此项目使用 Pillow 的基本形状、线条与色块原创绘制的 640×480 合成插画，人物为虚构形象。素材随项目分发，未使用相机照片、数据集或外部素材。三种模式均把图像像素交给 APK 内的 ONNX Runtime 实际推理。默认首图用于演示近距行人、闭眼或裸头。其余图可用于切换检查，插画中的每种目标未必都会被模型检出。
+
+**API 31 模拟器回放**。模拟器禁用前后相机，访问回环 `mock` 服务。三种首图均在画面中产生检测框和告警，并收到服务器回执。ADAS 检出 `pedestrian`，约 3.8 m，`CRITICAL`。DMS 检出 `Closed Eye`，`HIGH`。HELMET 检出 `head`，`CRITICAL`。模拟派车后，ADAS 将任务从 `TO_LOAD` 置为 `SAFETY_HOLD`，车机收到更新。选相机时界面提示无可用摄像头，心跳发 `null`，离开视觉页后仍为 `null`。
+
+**已验证范围**。JVM 单测覆盖预处理、解码、NMS、三场景规则、帧源切换与过期恢复、防抖冷却、慢上报、本地假 HTTP 与事件报文。APK 校验三份 ONNX 均以 `ZIP_STORED` 存储。合成样本只用于检查演示链路。真机 CameraX、真机蜂鸣和震动、模型现场精度及实车 `SAFETY_HOLD` 仍需现场验收。`adas9` 和 `dms6_best` 为课程包模型，无公开 mAP 记录。
+
 ## 孪生服务联动
 
 配置 `TWIN_SERVER_URL` 与 `TRUCK_ID` 后，车机通过 `TwinClient` 以 HTTP 调用孪生服务：
 
 - 启动时 `GET /api/v1/health` 显示服务运行模式（`mock` / `live`）；
 - 每 5 秒 `POST /api/v1/trucks/{truck_id}/heartbeat`，上报当前场景与画面来源，并把响应里的当前任务显示在「车况总览 → 当前调度任务」；
-- 视觉流水线通过 `VehicleCloudViewModel.reportDetectionEvent(event)` 调用 `POST /api/v1/trucks/{truck_id}/events` 上报 `DetectionEvent`（见[契约 6.5 与 9](../../docs/smartmine-contract.md#65-ai-检测事件上报-post-apiv1truckstruck_idevents)），成功后刷新心跳与任务横幅。
+- 视觉流水线通过 `VehicleCloudViewModel.submitDetectionEvent` 调用 `POST /api/v1/trucks/{truck_id}/events` 上报 `DetectionEvent`（见[契约 6.5 与 9](../../docs/smartmine-contract.md#65-ai-检测事件上报-post-apiv1truckstruck_idevents)），成功后刷新心跳与任务横幅。
 
 车机不做孪生服务鉴权（服务仅在本机或可信局域网使用），`TWIN_SERVER_URL` 未填时只显示「未配置孪生服务」。`Application` 已允许明文 HTTP 以便连接局域网孪生服务，真实云访问仍走 HTTPS。
 
 ## 代码入口
 
 - [MainActivity.kt](app/src/main/java/com/miningtruck/experiment/hmi/MainActivity.kt) 启动 Compose 并应用车机主题。
-- [VehicleDashboard.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleDashboard.kt) 定义四个 Tab 和面板，用 `rememberSaveable` 保存当前页面；「驾驶视觉」预留预警横幅、场景切换和画面来源入口。
+- [VehicleDashboard.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleDashboard.kt) 定义四个 Tab 和面板，用 `rememberSaveable` 保存当前页面；「驾驶视觉」包含场景/画面来源切换、检测框叠加、告警横幅与相机权限流程。
+- [VisionController.kt](app/src/main/java/com/miningtruck/experiment/hmi/VisionController.kt) 编排视觉页：管理样本/相机帧源、加载 ONNX 会话、后台推理循环、预览位图与告警横幅、本地声光提示与事件上报。
+- `vision/` 包：[YoloOnnxEngine.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/YoloOnnxEngine.kt)（预处理/解码/NMS）、[VisionScenario.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/VisionScenario.kt)（三场景规则与测距）、[VisionDebouncer.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/VisionDebouncer.kt)（防抖冷却）、[FrameSource.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/FrameSource.kt)（样本/相机/双路虚拟帧）、[VisionPipeline.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/VisionPipeline.kt)（本地推理结果与事件构造）、[OnnxYoloSession.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/OnnxYoloSession.kt)（ONNX Runtime 适配）、[CameraXSupport.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/CameraXSupport.kt)（CameraX 绑定与旋转）、[AndroidVisionSupport.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/AndroidVisionSupport.kt)（资产加载、RGBA 解析、声光提示）。
 - [VehicleCloudViewModel.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleCloudViewModel.kt) 处理配置导入与持久化、影子读取、五条命令回执、样例模拟、心跳与事件上报。
 - [VehicleConfig.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleConfig.kt) 定义 `VehicleConfig`、`KeyValueStore`、`VehicleConfigStore` 和属性文件校验。
 - [PrefsKeyValueStore.kt](app/src/main/java/com/miningtruck/experiment/hmi/PrefsKeyValueStore.kt) 用 `SharedPreferences` 实现 `KeyValueStore`。
