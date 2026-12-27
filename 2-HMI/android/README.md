@@ -42,7 +42,7 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 | `VehicleConfigStoreTest`、`VehicleConfigImportTest` | `SharedPreferences` 键值存取、导入属性文件校验、清空后回到样例 |
 | `ShadowParserTest` | `SmartCockpit` 影子 10 个属性、首个采样前缺温湿度、字符串数值、越界与类型异常 |
 | `VehicleCommandTest` | 五条命令的契约报文与范围校验、`result_code` 与 `paras` 回显判定、超时、离线、拒绝与未确认 |
-| `SampleVehicleTest` | 离线样例对五条命令的状态模拟 |
+| `SampleVehicleGatewayTest` | 离线样例对五条命令的状态模拟 |
 | `TwinClientTest` | 本地 HTTP 测试服务上的 `health`、心跳（路径、请求体、任务解析）与 `DetectionEvent` 上报、非 2xx 错误包络与不可达 |
 
 ## 连接本组的华为云 IoTDA
@@ -146,5 +146,5 @@ Copy-Item deployment.example.properties deployment.local.properties
 - [ShadowParser.kt](app/src/main/java/com/miningtruck/experiment/hmi/ShadowParser.kt) 解析 `SmartCockpit` 影子的全部 10 个属性。
 - [VehicleCommand.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleCommand.kt) 定义五条命令的参数校验、契约报文与回执判定。
 - [TwinClient.kt](app/src/main/java/com/miningtruck/experiment/hmi/TwinClient.kt) 调用孪生服务的 `health`、心跳和 `DetectionEvent` 接口。
-- [SampleVehicle.kt](app/src/main/java/com/miningtruck/experiment/hmi/SampleVehicle.kt) 与 [VehicleSamples.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleSamples.kt) 定义离线样例读数与命令模拟。
+- [SampleVehicle.kt](app/src/main/java/com/miningtruck/experiment/hmi/SampleVehicle.kt) 是离线样例模式下实现 `VehicleGateway` 的本地模拟；[VehicleSamples.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleSamples.kt) 定义两条样例读数。
 - [strings.xml](app/src/main/res/values/strings.xml) 保存 UTF-8 界面文字和单位格式。

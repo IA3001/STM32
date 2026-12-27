@@ -27,6 +27,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         ),
     )
     private var gateway: VehicleGateway? = null
+    private var sampleVehicle = SampleVehicleGateway(sampleTelemetry.first())
     private var twin: TwinClient? = null
     private var twinJob: Job? = null
     private var generation = 0
@@ -40,8 +41,9 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     var cloudTelemetry by mutableStateOf<VehicleTelemetry?>(null)
         private set
     private var sampleIndex by mutableStateOf(0)
-    private var sampleState by mutableStateOf(sampleTelemetry.first())
-    val telemetry: VehicleTelemetry? get() = if (cloudMode) cloudTelemetry else sampleState
+    var sampleReading by mutableStateOf(sampleVehicle.telemetry)
+        private set
+    val telemetry: VehicleTelemetry? get() = if (cloudMode) cloudTelemetry else sampleReading
 
     var busy by mutableStateOf(false)
         private set
@@ -166,9 +168,9 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         commandResultCode = null
         commandHttpStatus = null
         if (!cloudMode) {
-            val (next, receipt) = SampleVehicle.apply(sampleState, command)
-            sampleState = next
-            applyReceipt(command, receipt)
+            val result = sampleVehicle.send(command) as GatewayResult.Success
+            sampleReading = sampleVehicle.telemetry
+            applyReceipt(command, result.value)
             return
         }
         val activeGateway = gateway ?: return
@@ -206,7 +208,8 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     fun nextSample() {
         if (cloudMode) return
         sampleIndex = (sampleIndex + 1) % sampleTelemetry.size
-        sampleState = sampleTelemetry[sampleIndex]
+        sampleVehicle = SampleVehicleGateway(sampleTelemetry[sampleIndex])
+        this.sampleReading = sampleVehicle.telemetry
         commandLabelRes = null
         commandStatus = R.string.command_idle
         commandResultCode = null
@@ -223,7 +226,8 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         configStore.clear()
         cloudTelemetry = null
         sampleIndex = 0
-        sampleState = sampleTelemetry.first()
+        sampleVehicle = SampleVehicleGateway(sampleTelemetry.first())
+        sampleReading = sampleVehicle.telemetry
         busy = false
         status = R.string.not_configured
         httpStatus = null
