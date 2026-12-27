@@ -69,14 +69,14 @@ jobs:
       - name: Build default firmware
         run: |
           cmake -S 1-STM32 -B 1-STM32/build-firmware-ci -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE=1-STM32/cmake/arm-none-eabi.cmake \
+            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/1-STM32/cmake/arm-none-eabi.cmake" \
             -DCMAKE_BUILD_TYPE=MinSizeRel
           cmake --build 1-STM32/build-firmware-ci --parallel
 
       - name: Build bench ACK firmware
         run: |
           cmake -S 1-STM32 -B 1-STM32/build-firmware-bench-ci -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE=1-STM32/cmake/arm-none-eabi.cmake \
+            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/1-STM32/cmake/arm-none-eabi.cmake" \
             -DCMAKE_BUILD_TYPE=MinSizeRel \
             -DMINING_TRUCK_BENCH_CAN_ACK=ON
           cmake --build 1-STM32/build-firmware-bench-ci --parallel
