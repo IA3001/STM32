@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { CommandName, TimelineEntry, TruckId } from '../contracts'
 import { TRUCK_IDS } from '../contracts'
 import { zoneById } from '../world/geofence'
@@ -10,6 +10,7 @@ const props = defineProps<{ state: DispatchState; api: TwinApi; mappedHere: bool
 const emit = defineEmits<{ dispatched: []; locate: [event: TimelineEntry] }>()
 const selected = ref<TruckId>('DEMO-01')
 const busy = ref(false)
+const confirmingRelease = ref(false)
 const feedback = ref('')
 const failure = ref(false)
 const online = computed(() => props.state.connection === 'online')
@@ -23,6 +24,9 @@ const selectedHeld = computed(() => task.value?.status === 'SAFETY_HOLD' || curr
 const canSend = computed(() => online.value && !busy.value)
 const fleetAvailable = computed(() => canSend.value && !!current.value)
 const demoOnline = computed(() => canSend.value && demo.value?.online === true)
+const canRelease = computed(() => fleetAvailable.value && selectedHeld.value &&
+  (task.value?.status === 'SAFETY_HOLD' || selected.value === 'DEMO-01'))
+watch([selected, canRelease], () => { confirmingRelease.value = false })
 
 async function run(action: () => Promise<string>) {
   if (!canSend.value) return
@@ -55,7 +59,8 @@ function reset() {
 
 function release() {
   const active = task.value
-  if (!window.confirm(`确认现场风险已解除，并解除 ${selected.value} 的安全联锁？`)) return
+  if (!canRelease.value || !confirmingRelease.value) return
+  confirmingRelease.value = false
   if (active?.status === 'SAFETY_HOLD') {
     void run(async () => {
       const released = await props.api.releaseTask(active.task_id)
@@ -95,7 +100,14 @@ function simulateHelmetAlert() {
         <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status) || (selected === 'DEMO-01' && mappedHere)" @click="dispatch('HAUL')">派发运石</button>
         <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status)" @click="dispatch('INSPECT')">派发巡检</button>
         <button type="button" :disabled="!fleetAvailable || !task || selectedHeld || task.status === 'IDLE'" @click="reset">复位任务</button>
-        <button type="button" :disabled="!fleetAvailable || !selectedHeld || (task?.status !== 'SAFETY_HOLD' && selected !== 'DEMO-01')" @click="release">确认安全解除</button>
+        <button type="button" :disabled="!canRelease" :aria-expanded="confirmingRelease" @click="confirmingRelease = !confirmingRelease">安全解除</button>
+      </div>
+      <div v-if="confirmingRelease">
+        <p class="keyboard">请确认 {{ selected }} 的现场风险已解除。</p>
+        <div class="dispatch-actions">
+          <button type="button" @click="release">确认解除联锁</button>
+          <button type="button" @click="confirmingRelease = false">取消</button>
+        </div>
       </div>
       <p v-if="mappedHere && selected === 'DEMO-01'" class="keyboard">驶离装料位后可派发运石。</p>
       <p v-if="!online" class="keyboard">离线仿真可用。派车和车端控制需要孪生服务连接。</p>

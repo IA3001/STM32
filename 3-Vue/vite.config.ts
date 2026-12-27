@@ -3,10 +3,11 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
+const proxy = { '/api/v1': { target: 'http://127.0.0.1:8000', ws: true } }
+
 function developmentServer(mode: string) {
   const root = fileURLToPath(new URL('.', import.meta.url))
   const configuredPort = loadEnv(mode, root, 'VUE_DEV_PORT').VUE_DEV_PORT?.trim()
-  const proxy = { '/api': { target: 'http://127.0.0.1:8000', ws: true } }
   if (!configuredPort) return { proxy }
   const port = Number(configuredPort)
   if (!/^\d+$/.test(configuredPort) || port < 1 || port > 65535) {
@@ -19,7 +20,7 @@ function developmentServer(mode: string) {
 export default defineConfig(({ command, isPreview, mode }) => ({
   plugins: [vue()],
   server: command === 'serve' && !isPreview ? developmentServer(mode) : undefined,
-  preview: { proxy: developmentServer(mode).proxy },
+  preview: { proxy },
   build: {
     rolldownOptions: {
       input: {
