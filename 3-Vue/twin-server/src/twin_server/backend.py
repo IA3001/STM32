@@ -33,6 +33,10 @@ class CommandOutcome:
     response_paras: dict[str, Any] | None = None
     completed_at: datetime | None = None
     message: str | None = None
+    iotda_code: str | None = None
+    operation: str = "CreateCommand"
+    http_status: int | None = None
+    cause: str | None = None
 
 
 @dataclass
@@ -45,6 +49,8 @@ class TelemetrySnapshot:
 
 
 class TwinBackend(Protocol):
+    """车端来源适配层：mock 为内存模拟，live 为华为云 IoTDA。"""
+
     mode: str
     iotda_configured: bool
 
@@ -54,7 +60,13 @@ class TwinBackend(Protocol):
     def poll(self, now: datetime) -> None:
         ...
 
-    def read_telemetry(self, truck_id: str, now: datetime, *, refresh: bool = True) -> TelemetrySnapshot:
+    def refresh(self, truck_id: str, now: datetime, *, allow_failure: bool = False) -> None:
+        ...
+
+    def read_telemetry(self, truck_id: str, now: datetime) -> TelemetrySnapshot:
+        ...
+
+    def cached_telemetry(self, truck_id: str, now: datetime) -> TelemetrySnapshot:
         ...
 
     def send_command(
@@ -239,7 +251,13 @@ class MockBackend:
         for vehicle in self.vehicles.values():
             vehicle.refresh(now)
 
-    def read_telemetry(self, truck_id: str, now: datetime, *, refresh: bool = True) -> TelemetrySnapshot:
+    def refresh(self, truck_id: str, now: datetime, *, allow_failure: bool = False) -> None:
+        self.vehicles[truck_id].refresh(now)
+
+    def read_telemetry(self, truck_id: str, now: datetime) -> TelemetrySnapshot:
+        return self.cached_telemetry(truck_id, now)
+
+    def cached_telemetry(self, truck_id: str, now: datetime) -> TelemetrySnapshot:
         vehicle = self.vehicles[truck_id]
         vehicle.refresh(now)
         reported = now if truck_id == "SIM-02" else None

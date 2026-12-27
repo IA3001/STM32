@@ -13,7 +13,8 @@ from .backend import MockBackend
 from .clock import Clock, RealClock, TimestampError, format_iso, parse_iso
 from .commands import validate_command
 from .errors import ApiError, error_response, validation_error
-from .service import Hub, Service, require_truck
+from .events import validate_detection_event
+from .service import GEOFENCE_EVENTS, GEOFENCE_ZONES, Hub, Service, require_truck
 
 
 async def _read_json(request: Request, *, allow_empty: bool = False) -> Any:
@@ -35,17 +36,40 @@ async def _read_object(request: Request, *, allow_empty: bool = False) -> dict[s
     return payload
 
 
+def _require_int_range(value: object, field: str, low: int, high: int, *, default: int) -> int:
+    if value is None:
+        return default
+    if type(value) is not int or value < low or value > high:
+        raise validation_error(field, f"必须是 {low}..{high} 的整数")
+    return value
+
+
 def _upstream_error(outcome: Any, truck_id: str, command_name: str) -> ApiError:
-    error_code = outcome.error_code or "IOTDA_ERROR"
-    if error_code == "VEHICLE_OFFLINE":
-        device_id = outcome.message or None
-        details = {"truck_id": truck_id, "device_id": device_id}
-        return ApiError("VEHICLE_OFFLINE", "设备离线，命令未送达", details)
-    if error_code == "IOTDA_TIMEOUT":
+    code = outcome.error_code or "IOTDA_ERROR"
+    if code == "VEHICLE_OFFLINE":
         return ApiError(
-            "IOTDA_TIMEOUT", "IoTDA 请求超时", {"command_name": command_name}
+            "VEHICLE_OFFLINE",
+            "设备离线，命令未送达",
+            {"truck_id": truck_id, "device_id": outcome.message, "iotda_error_code": outcome.iotda_code},
         )
-    return ApiError("IOTDA_ERROR", "IoTDA 请求失败", {"command_name": command_name})
+    if code == "IOTDA_TIMEOUT":
+        details: dict[str, Any] = {"command_name": command_name}
+        if outcome.iotda_code:
+            details["iotda_error_code"] = outcome.iotda_code
+        return ApiError("IOTDA_TIMEOUT", "设备在 20 秒内没有回执", details)
+    if code in ("UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"):
+        details = {"http_status": outcome.http_status, "operation": outcome.operation}
+        messages = {
+            "UNAUTHORIZED": "IoTDA 凭据无效或已过期，请重新导入" if outcome.operation != "ShowDeviceShadow" else "IoTDA 凭据无效或已过期，请重新导入",
+            "FORBIDDEN": "IoTDA 拒绝访问：IAM 身份缺少权限",
+            "NOT_FOUND": "设备不存在" if outcome.message != "task" else "任务不存在",
+        }
+        return ApiError(code, messages[code], details)
+    return ApiError(
+        "IOTDA_ERROR",
+        "IoTDA 请求失败",
+        {"operation": outcome.operation, "cause": outcome.cause or outcome.error_code},
+    )
 
 
 def create_app(
@@ -74,16 +98,36 @@ def create_app(
                     pass
                 await asyncio.sleep(tick_interval)
 
-        task = asyncio.create_task(background())
+        async def broadcaster() -> None:
+            while not stop.is_set():
+                await asyncio.sleep(broadcast_interval)
+                if not hub.has_subscribers():
+                    continue
+
+                def emit() -> None:
+                    now = clock.now()
+                    with service.lock:
+                        service._check_tablet(now)
+                        data = service.safe_fleet(now)
+                    hub.publish("fleet.update", {"trucks": data["trucks"]}, now)
+
+                try:
+                    await asyncio.to_thread(emit)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        tasks = [asyncio.create_task(background()), asyncio.create_task(broadcaster())]
         try:
             yield
         finally:
             stop.set()
-            task.cancel()
-            try:
-                await task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
+            for task in tasks:
+                task.cancel()
+            for task in tasks:
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
 
     app = FastAPI(title="SmartMine Co-Pilot Twin Server", version=VERSION, lifespan=lifespan)
     service = Service(backend, clock, hub=hub)
@@ -123,6 +167,103 @@ def create_app(
             "iotda_configured": bool(backend.iotda_configured),
         }
 
+    # ---------- 车机 ----------
+
+    @app.post("/api/v1/trucks/{truck_id}/heartbeat")
+    async def heartbeat(truck_id: str, request: Request):
+        require_truck(truck_id)
+        body = await _read_object(request)
+        ts = None
+        if body.get("ts") is not None:
+            try:
+                ts = parse_iso(body.get("ts"))
+            except TimestampError as exc:
+                raise validation_error("ts", str(exc)) from None
+        scenario = body.get("scenario")
+        if scenario is not None and scenario not in ("ADAS", "DMS", "HELMET"):
+            raise validation_error("scenario", "必须是 ADAS、DMS、HELMET 或 null")
+        frame_source = body.get("frame_source")
+        if frame_source is not None and frame_source not in ("camera", "sample"):
+            raise validation_error("frame_source", "必须是 camera、sample 或 null")
+        app_version = body.get("app_version")
+        if app_version is not None and not isinstance(app_version, str):
+            raise validation_error("app_version", "必须是字符串")
+        battery_pct = body.get("battery_pct")
+        if battery_pct is not None:
+            if type(battery_pct) is not int or battery_pct < 0 or battery_pct > 100:
+                raise validation_error("battery_pct", "必须是 0..100 的整数")
+        payload = dict(body)
+        payload["scenario"] = scenario
+        payload["frame_source"] = frame_source
+        return await asyncio.to_thread(service.heartbeat, truck_id, payload, ts)
+
+    @app.post("/api/v1/trucks/{truck_id}/events")
+    async def post_event(truck_id: str, request: Request):
+        require_truck(truck_id)
+        body = await _read_object(request)
+        event = validate_detection_event(body, truck_id=truck_id)
+        status, response_body = await asyncio.to_thread(service.handle_event, truck_id, event)
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(status_code=status, content=response_body)
+
+    @app.get("/api/v1/trucks/{truck_id}/events")
+    def get_events(truck_id: str, limit: str | None = None):
+        require_truck(truck_id)
+        parsed_limit = 50
+        if limit is not None:
+            try:
+                parsed_limit = int(limit)
+            except ValueError:
+                raise validation_error("limit", "必须是 1..200 的整数") from None
+            if parsed_limit < 1 or parsed_limit > 200:
+                raise validation_error("limit", "必须是 1..200 的整数")
+        return service.list_events(truck_id, parsed_limit)
+
+    @app.post("/api/v1/trucks/{truck_id}/geofence-events")
+    async def geofence_event(truck_id: str, request: Request):
+        require_truck(truck_id)
+        body = await _read_object(request)
+        zone = body.get("zone")
+        if zone not in GEOFENCE_ZONES:
+            raise validation_error("zone", "必须是 DARK_ZONE、LOAD_ZONE、DUMP_ZONE、RAMP_ZONE 之一")
+        action = body.get("event")
+        if action not in GEOFENCE_EVENTS:
+            raise validation_error("event", "必须是 enter 或 exit")
+        at_raw = body.get("at")
+        try:
+            at = parse_iso(at_raw)
+        except TimestampError as exc:
+            raise validation_error("at", str(exc)) from None
+        position = body.get("position")
+        if position is not None:
+            if not isinstance(position, dict):
+                raise validation_error("position", "必须是对象")
+            for axis in ("x", "y", "z"):
+                value = position.get(axis)
+                if type(value) not in (int, float) or not isinstance(value, (int, float)):
+                    raise validation_error(f"position.{axis}", "必须是数字")
+        response = await asyncio.to_thread(service.geofence_event, truck_id, zone, action, at)
+        return response
+
+    @app.post("/api/v1/trucks/{truck_id}/camera-links")
+    async def camera_links(truck_id: str, request: Request):
+        require_truck(truck_id)
+        body = await _read_object(request)
+        cab = body.get("cab_frame_id")
+        road = body.get("road_frame_id")
+        if not isinstance(cab, str) or not cab:
+            raise validation_error("cab_frame_id", "必须是非空字符串")
+        if not isinstance(road, str) or not road:
+            raise validation_error("road_frame_id", "必须是非空字符串")
+        try:
+            captured_at = parse_iso(body.get("captured_at"))
+        except TimestampError as exc:
+            raise validation_error("captured_at", str(exc)) from None
+        return await asyncio.to_thread(service.camera_link, truck_id, cab, road, captured_at)
+
+    # ---------- 任务 ----------
+
     @app.post("/api/v1/tasks")
     async def create_task(request: Request):
         body = await _read_object(request)
@@ -140,8 +281,17 @@ def create_app(
                 raise validation_error("duration_s", "仅 INSPECT 使用")
         elif task_type == "INSPECT":
             duration_s = 60
-        task = await asyncio.to_thread(service.dispatch, truck_id, task_type, duration_s)
-        return task
+        return await asyncio.to_thread(service.dispatch, truck_id, task_type, duration_s)
+
+    @app.get("/api/v1/tasks")
+    def list_tasks(truck_id: str | None = None):
+        if truck_id is not None:
+            require_truck(truck_id)
+        return service.list_tasks(truck_id)
+
+    @app.get("/api/v1/tasks/{task_id}")
+    def get_task(task_id: str):
+        return service.get_task(task_id)
 
     @app.post("/api/v1/tasks/{task_id}/reset")
     async def reset_task(task_id: str, request: Request):
@@ -149,8 +299,20 @@ def create_app(
         operator = body.get("operator")
         if operator is not None and not isinstance(operator, str):
             raise validation_error("operator", "必须是字符串")
-        task = await asyncio.to_thread(service.reset, task_id, operator)
-        return task
+        return await asyncio.to_thread(service.reset, task_id, operator)
+
+    @app.post("/api/v1/tasks/{task_id}/release")
+    async def release_task(task_id: str, request: Request):
+        body = await _read_object(request, allow_empty=True)
+        operator = body.get("operator")
+        if operator is not None and not isinstance(operator, str):
+            raise validation_error("operator", "必须是字符串")
+        note = body.get("note")
+        if note is not None and not isinstance(note, str):
+            raise validation_error("note", "必须是字符串")
+        return await asyncio.to_thread(service.release, task_id, operator, note)
+
+    # ---------- 车队与遥测 ----------
 
     @app.get("/api/v1/fleet")
     def get_fleet():
@@ -174,6 +336,8 @@ def create_app(
             except TimestampError as exc:
                 raise validation_error("before", str(exc)) from None
         return service.telemetry_history(truck_id, parsed_limit, parsed_before)
+
+    # ---------- 控制代理 ----------
 
     @app.post("/api/v1/control-proxy")
     async def control_proxy(request: Request):
@@ -206,5 +370,47 @@ def create_app(
             "response_paras": outcome.response_paras if outcome.response_paras is not None else normalized["paras"],
             "completed_at": format_iso(completed_at),
         }
+
+    # ---------- WebSocket ----------
+
+    @app.websocket("/api/v1/ws")
+    async def websocket_endpoint(websocket):
+        await websocket.accept()
+        now = clock.now()
+        hello_data = await asyncio.to_thread(service.initial_hello)
+        queue, hello = hub.subscribe(hello_data, now)
+        disconnected = asyncio.Event()
+
+        async def watch_disconnect() -> None:
+            try:
+                while True:
+                    message = await websocket.receive()
+                    if message.get("type") == "websocket.disconnect":
+                        break
+            except Exception:  # noqa: BLE001
+                pass
+            disconnected.set()
+
+        watcher = asyncio.create_task(watch_disconnect())
+        try:
+            await websocket.send_json(hello)
+            while not disconnected.is_set():
+                pending = asyncio.create_task(queue.get())
+                done, _ = await asyncio.wait(
+                    {pending, watcher}, return_when=asyncio.FIRST_COMPLETED
+                )
+                if pending in done:
+                    await websocket.send_json(pending.result())
+                else:
+                    pending.cancel()
+                    try:
+                        await pending
+                    except asyncio.CancelledError:
+                        pass
+        except Exception:  # noqa: BLE001 - 连接断开即退出
+            pass
+        finally:
+            watcher.cancel()
+            hub.unsubscribe(queue)
 
     return app
