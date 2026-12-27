@@ -85,6 +85,8 @@ cmake -S tests -B build-host -G "MinGW Makefiles" -DSMARTMINE_TEST_PAHO_SOURCE_D
 
 ## 烧录
 
+完整的接线、工具安装、构建选择、预检查、烧录、串口验收和故障排查见[STM32 固件构建与烧录教程](../docs/firmware-flashing.md)。
+
 将 ST-Link 接到战舰板的 SWD 接口。给主板供电，确认本次烧录的板子和探针。v0.2 起的动力控制见[跨端协议契约](../docs/smartmine-contract.md)。在 `1-STM32/` 执行：
 
 ```powershell
