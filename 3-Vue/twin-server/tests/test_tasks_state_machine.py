@@ -286,6 +286,49 @@ def test_reset_moves_task_to_idle_and_sends_idle_actuator_action(twin):
     assert twin.get(f"/api/v1/tasks/{task_id}").json()["status"] == "IDLE"
 
 
+def test_reset_historical_task_preserves_current_loading_and_its_timer(twin):
+    old_id = _dispatch(twin, task_type="INSPECT", duration_s=10).json()["task_id"]
+    twin.clock.advance(10)
+    twin.app.state.service.tick()
+    old_url = f"/api/v1/tasks/{old_id}"
+    old_task = twin.get(old_url).json()
+    assert old_task["status"] == "COMPLETED"
+
+    current_id = _dispatch(twin).json()["task_id"]
+    _geofence(twin, "LOAD_ZONE", "enter", "2026-12-26T12:00:10.000Z")
+    before = twin.get("/api/v1/fleet").json()["trucks"][0]
+    assert before["task"]["status"] == "LOADING"
+    assert before["telemetry"]["ActuatorMode"] == "LOAD"
+
+    rejected = twin.post(f"{old_url}/reset", json={})
+    assert rejected.status_code == 409
+    assert rejected.json()["error"]["code"] == "CONFLICT"
+    assert twin.get(old_url).json() == old_task
+    assert twin.get("/api/v1/fleet").json()["trucks"][0] == before
+
+    twin.clock.advance(3)
+    twin.app.state.service.tick()
+    assert twin.get(f"/api/v1/tasks/{current_id}").json()["status"] == "HAULING"
+
+
+def test_reset_historical_task_does_not_clear_current_interlock(twin):
+    old_id = _dispatch(twin).json()["task_id"]
+    assert twin.post(f"/api/v1/tasks/{old_id}/reset", json={}).status_code == 200
+    _dispatch(twin)
+    assert twin.post("/api/v1/control-proxy", json={
+        "truck_id": "DEMO-01", "service_id": "SmartCockpit",
+        "command_name": "CarEnable", "paras": {"armed": False},
+    }).status_code == 200
+    before = twin.get("/api/v1/fleet").json()["trucks"][0]
+    assert before["task"]["status"] == "SAFETY_HOLD"
+    assert before["telemetry"]["SafetyHold"] is True
+
+    rejected = twin.post(f"/api/v1/tasks/{old_id}/reset", json={})
+    assert rejected.status_code == 409
+    assert rejected.json()["error"]["code"] == "CONFLICT"
+    assert twin.get("/api/v1/fleet").json()["trucks"][0] == before
+
+
 def test_release_returns_to_held_from_and_clears_safety_state(twin):
     task_id = _dispatch(twin).json()["task_id"]
     _geofence(twin, "LOAD_ZONE", "enter", "2026-12-26T12:00:10.000Z")

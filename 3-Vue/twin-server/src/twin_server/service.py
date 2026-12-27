@@ -273,13 +273,19 @@ class Service:
         with self.lock:
             now = self.clock.now()
             task = self.find_task(task_id)
+            truck = self.trucks[task.truck_id]
+            if truck.task is not task:
+                raise ApiError(
+                    "CONFLICT",
+                    "只能复位车辆的当前任务",
+                    {"task_id": task.task_id, "truck_id": task.truck_id, "status": task.status},
+                )
             if task.status == "SAFETY_HOLD":
                 raise ApiError(
                     "CONFLICT",
                     "任务处于 SAFETY_HOLD，必须先安全解除",
                     {"task_id": task.task_id, "truck_id": task.truck_id, "status": task.status},
                 )
-            truck = self.trucks[task.truck_id]
             if task.status != "IDLE":
                 self._append_status(task, "IDLE", "reset", now, held_from=None)
                 task.inspect_deadline = None

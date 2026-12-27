@@ -928,7 +928,7 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 
 ### 6.12 复位 `POST /api/v1/tasks/{task_id}/reset`
 
-把任务置回 `IDLE`，向该车下发 `ActuatorAction{mode:"IDLE",alarm:false}` 清掉装卸灯和告警。任务处于 `SAFETY_HOLD` 时返回 409 `CONFLICT`，必须先安全解除。`operator` 可省略。
+仅允许复位该车的当前任务。把任务置回 `IDLE`，向该车下发 `ActuatorAction{mode:"IDLE",alarm:false}` 清掉装卸灯和告警。历史任务或处于 `SAFETY_HOLD` 的任务均返回 409 `CONFLICT`，不下发命令；后者必须先安全解除。`operator` 可省略。
 
 ```json
 {"operator":"dispatcher-01"}
