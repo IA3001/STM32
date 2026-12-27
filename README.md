@@ -47,7 +47,7 @@ flowchart LR
 | 链路 | 现在能跑到哪一步 | 证据 |
 | --- | --- | --- |
 | Android → IoTDA → STM32 氛围灯 | 车机通过 SDK 下发 `SmartCockpit.AmbientStrip`，固件执行后按原请求编号回执。 | 平板的「车辆已确认」、串口处理日志和灯脚回读。[氛围灯接口与实板记录](docs/ambient-strip.md) |
-| Android → IoTDA 设备影子 | 已实现读取 `SmartCockpit` 的温湿度及上报时间。v0.2 固件在订阅后上报逻辑状态；真实传感器未接入时不报温湿度。 | 以本组设备影子里的最新上报为准。车机和 Vue 的两条样例都用于离线验证显示。 |
+| Android → IoTDA 设备影子 | 读取 `SmartCockpit` 的 10 个车况属性及上报时间；v0.2 固件首次有效采样前省略温湿度。 | 现场以本组最新设备影子为准。车机和 Vue 的离线读数不是设备影子。 |
 | CAN 台架 → STM32 | CLI 和网页共用三条扩展帧；虚拟模式不向适配器发送，实板模式才接总线。 | `firmware_confirmed` 是匹配的串口执行回执；`adapter_accepted` 仅是适配器受理。[台架验收](1-STM32/can-simulator/README.md#验收记录) |
 | Vue → 孪生服务，Android → 孪生服务 | 大屏展示两车遥测、任务、围栏和告警；车机上报心跳及事件。默认 `mock` 不访问云端，`live` 由现场单独启用。 | [大屏启动与验收](3-Vue/README.md)；大屏内的驾驶和巡航不直接驱动实车。 |
 

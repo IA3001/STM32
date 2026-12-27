@@ -1,6 +1,6 @@
 # 2-HMI · Android 车机与识别
 
-车机组负责平板上的车况、控制和反馈，以及后续的相机识别。`main` 的运行入口是 [`2-HMI/android/`](android/README.md)，车机经 HTTPS 直连 IoTDA。课程版的 `2-HMI/backend/` 保存在 `course-archive` 标签。Windows 上的 CAN 台架由 [STM32 模拟器](../1-STM32/can-simulator/README.md) 独立运行。车况字段、命令和孪生服务接口以[跨端协议契约](../docs/smartmine-contract.md)为准。
+车机组负责车况、车辆控制反馈、相机与合成样本的三场景识别。实验车机的运行入口是 [`2-HMI/android/`](android/README.md)，车机经 HTTPS 直连 IoTDA，并可通过 HTTP 连接本机孪生服务。课程版的 `2-HMI/backend/` 保存在 `course-archive` 标签。Windows 上的 CAN 台架由 [STM32 模拟器](../1-STM32/can-simulator/README.md) 独立运行。车况字段、命令和孪生服务接口以[跨端协议契约](../docs/smartmine-contract.md)为准。
 
 ## 第一次运行
 
