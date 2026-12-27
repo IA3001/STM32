@@ -99,13 +99,8 @@ internal object CommandReceipts {
             else -> CommandReceipt.Unconfirmed
         }
         val receipt = response.response as? Map<*, *> ?: return CommandReceipt.Unconfirmed
-        val code = receipt.integer("result_code") ?: return CommandReceipt.Unconfirmed
+        val code = receipt["result_code"] as? Int ?: return CommandReceipt.Unconfirmed
         if (code != 0) return CommandReceipt.Rejected(code)
         return if (receipt["paras"] == command.paras) CommandReceipt.Confirmed else CommandReceipt.Unconfirmed
-    }
-
-    private fun Map<*, *>.integer(key: String): Int? = when (val value = this[key]) {
-        is Number -> value.toInt()
-        else -> null
     }
 }

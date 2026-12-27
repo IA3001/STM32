@@ -30,7 +30,7 @@
 
 - 场景判定后经 `VisionDebouncer` 按契约 [9] 语义做连续帧确认（`HELMET=3`、`ADAS=5`、`DMS=5`）与冷却抑制（`3000/5000/4000 ms`），`occurred_at` 取连续命中第一帧，事件 `event_id` 为 UUID v4；`suppressed_count` 为该次事件前被冷却抑制的次数。满足确认且冷却结束的 `HIGH`/`CRITICAL` 事件由 `VisionController` 触发本地蜂鸣/震动（`ToneGenerator` + `Vibrator`，需 `VIBRATE` 权限），并通过 `VehicleCloudViewModel.submitDetectionEvent` 调用 `TwinClient` 上报孪生服务（触发 `SAFETY_HOLD`）；写入 `visionAlert` 横幅。
 - `FrameSource` 抽象：`SampleFrameSource` 回放内置样本图（`assets/samples/`），`CameraFrameSource` 接收 CameraX `ImageAnalysis` 实时帧（`RGBA_8888`、KEEP_ONLY_LATEST，页面按需请求 `CAMERA` 权限），`VirtualDualFrameSource` 预留大屏双路虚拟帧（`ROAD` 优先 / `CAB`）扩展接口。无相机权限或模拟器时样本回放可完整演示检测框、告警横幅与事件上报。
-- 模型与样本来源：三份 ONNX 从本机被忽略目录 `local/__原版_newappcom/app/src/main/assets/` 复制入 `assets/` 并以 `androidResources { noCompress += "onnx" }` 原样打包（APK 内 `compress_type=0`）；样本图取自本机 `backup/数据集/`（头盔数据集、ADAS 实拍、驾驶员行为数据集的低分辨率脱敏裁剪，不含原始人像高分辨率原图），来源与说明见 [android README](android/README.md#驾驶视觉与视觉模型)。
+- 模型与样本：三份 ONNX 随应用资产以 `ZIP_STORED` 打包，内置样本为项目原创的合成插画，不是现场照片或模型精度评估数据。来源与回放方式见 [Android README](android/README.md#驾驶视觉与视觉模型)，本轮软件证据及真机待测项见 [#10 回归记录](../docs/t9-regression.txt)。
 
 ## 车机组接下来做什么
 

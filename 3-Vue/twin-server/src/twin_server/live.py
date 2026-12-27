@@ -263,7 +263,7 @@ class LiveBackend:
             )
         result_code = receipt.get("result_code")
         response_paras = receipt.get("paras") if isinstance(receipt.get("paras"), dict) else None
-        if not isinstance(result_code, int):
+        if type(result_code) is not int:
             return CommandOutcome(
                 status="failed",
                 error_code="IOTDA_ERROR",
@@ -281,7 +281,10 @@ class LiveBackend:
                 completed_at=now,
             )
         # 契约 2.3：车辆已确认 = result_code 为 0 且回显 paras 与下发一致
-        if response_paras != paras:
+        if response_paras is None or response_paras.keys() != paras.keys() or any(
+            type(response_paras[key]) is not type(value) or response_paras[key] != value
+            for key, value in paras.items()
+        ):
             return CommandOutcome(
                 status="failed",
                 error_code="IOTDA_ERROR",
@@ -321,8 +324,7 @@ class LiveBackend:
             else:
                 values["SafetyHold"] = False
                 values["ActuatorMode"] = mode
-        elif command_name == "VehicleMotion":
-            values["SpeedPct"] = int(paras["throttle"])
+        # VehicleMotion 回执只回显请求；实际 SpeedPct 要等设备上报。
         self._reported = values
 
 
