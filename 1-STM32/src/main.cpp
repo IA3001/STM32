@@ -186,12 +186,12 @@ extern "C" void HAL_UART_MspInit(UART_HandleTypeDef *uart)
 
 int main()
 {
+    // 上电最先钉住车轮方向与 PWM 脚为低电平（PB6/PB7 挂 24C02 上拉，防止空转）。
+    MotorDrive::safeState();
+
     if (HAL_Init() != HAL_OK) {
         halt();
     }
-
-    // 上电最先钉住车轮方向与 PWM 脚为低电平（PB6/PB7 挂 24C02 上拉，防止空转）。
-    MotorDrive::safeState();
 
     const bool externalClockReady = useExternalClock();
     console.Instance = USART1;

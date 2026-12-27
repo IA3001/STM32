@@ -25,7 +25,6 @@ private:
         Idle,
         StartLow,
         WaitResponse,
-        Done,
     };
 
     void start(uint32_t nowMs);
