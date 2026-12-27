@@ -47,9 +47,18 @@ add_executable(mining_truck
     core/json.cpp
     core/truck_core.cpp
     src/ambient_light.cpp
+    src/beeper.cpp
     src/can_bus.cpp
+    src/device_logic.cpp
+    src/dht11_sensor.cpp
+    src/fan_pwm.cpp
+    src/function_lamps.cpp
     src/iotda_link.cpp
+    src/iotda_serial.cpp
+    src/light_sensor.cpp
     src/main.cpp
+    src/motor_drive.cpp
+    src/voice_uart.cpp
     src/runtime.c
     "${mqtt}/MQTTConnectClient.c"
     "${mqtt}/MQTTDeserializePublish.c"
@@ -59,11 +68,15 @@ add_executable(mining_truck
     "${device_templates}/gcc/startup_stm32f103xe.s"
     "${device_templates}/system_stm32f1xx.c"
     "${hal}/Src/stm32f1xx_hal.c"
+    "${hal}/Src/stm32f1xx_hal_adc.c"
+    "${hal}/Src/stm32f1xx_hal_adc_ex.c"
     "${hal}/Src/stm32f1xx_hal_can.c"
     "${hal}/Src/stm32f1xx_hal_cortex.c"
     "${hal}/Src/stm32f1xx_hal_dma.c"
     "${hal}/Src/stm32f1xx_hal_gpio.c"
     "${hal}/Src/stm32f1xx_hal_rcc.c"
+    "${hal}/Src/stm32f1xx_hal_rcc_ex.c"
+    "${hal}/Src/stm32f1xx_hal_tim.c"
     "${hal}/Src/stm32f1xx_hal_uart.c"
 )
 set_target_properties(mining_truck PROPERTIES
@@ -86,7 +99,7 @@ target_include_directories(mining_truck PRIVATE
 target_compile_definitions(mining_truck PRIVATE STM32F103xE USE_HAL_DRIVER USER_VECT_TAB_ADDRESS)
 target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_BENCH_CAN_ACK=$<BOOL:${MINING_TRUCK_BENCH_CAN_ACK}>)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/deployment_config.local.h")
-    target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_LOCAL_CONFIG)
+    target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_DEPLOYMENT_CONFIG="deployment_config.local.h")
 endif()
 target_compile_options(mining_truck PRIVATE
     -mcpu=cortex-m3 -mthumb -ffunction-sections -fdata-sections
