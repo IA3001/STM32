@@ -2,12 +2,14 @@
 #define STM32F1XX_HAL_CONF_H
 
 #define HAL_MODULE_ENABLED
+#define HAL_ADC_MODULE_ENABLED
 #define HAL_CAN_MODULE_ENABLED
 #define HAL_CORTEX_MODULE_ENABLED
 #define HAL_DMA_MODULE_ENABLED
 #define HAL_FLASH_MODULE_ENABLED
 #define HAL_GPIO_MODULE_ENABLED
 #define HAL_RCC_MODULE_ENABLED
+#define HAL_TIM_MODULE_ENABLED
 #define HAL_UART_MODULE_ENABLED
 
 #define HSE_VALUE 8000000U
@@ -16,7 +18,7 @@
 #define LSI_VALUE 40000U
 #define LSE_VALUE 32768U
 #define LSE_STARTUP_TIMEOUT 5000U
-#define TICK_INT_PRIORITY 0x0FU
+#define TICK_INT_PRIORITY 0x00U  /* SysTick 优先撤除车轮动力，早于串口及 DHT11。 */
 #define PREFETCH_ENABLE 1U
 #define USE_HAL_CAN_REGISTER_CALLBACKS 0U
 #define USE_HAL_UART_REGISTER_CALLBACKS 0U
@@ -26,7 +28,9 @@
 #include "stm32f1xx_hal_gpio.h"
 #include "stm32f1xx_hal_rcc.h"
 #include "stm32f1xx_hal_dma.h"
+#include "stm32f1xx_hal_adc.h"
 #include "stm32f1xx_hal_can.h"
+#include "stm32f1xx_hal_tim.h"
 #include "stm32f1xx_hal_uart.h"
 
 #define assert_param(expression) ((void)0U)
