@@ -263,6 +263,56 @@ def test_close_failure_keeps_hardware_paused(bench, monkeypatch, phase, device):
     assert activity == ["adapter opened", "serial opened", "serial close attempted", "adapter close attempted"]
 
 
+@pytest.mark.parametrize("device", ["adapter", "serial"])
+def test_open_failure_without_transmission_allows_retry(bench, monkeypatch, device):
+    target = "control_can" if device == "adapter" else "stm32_console"
+
+    @contextmanager
+    def fail_open(_):
+        raise OSError(f"{device} could not open")
+        yield
+
+    truck = Truck(Path("fake.dll"), "fake-port")
+    with monkeypatch.context() as patch:
+        patch.setattr(simulator, target, fail_open)
+        result = truck.set_ambient("off")
+    assert result["status"] == "error" and not result["transmit_attempted"]
+    assert result["firmware"] is None and not bench.frames
+
+    bench.lines.append(heartbeat(0))
+    bench.after_send = [heartbeat(1, ambient=1, frame="1ABCDE01#00")]
+    assert truck.set_ambient("off")["status"] == "firmware_confirmed"
+
+
+@pytest.mark.parametrize("failure", [KeyboardInterrupt, OSError])
+def test_interrupted_or_unknown_transmission_keeps_hardware_paused(bench, monkeypatch, failure):
+    opens = []
+
+    @contextmanager
+    def open_adapter(_):
+        opens.append("opened")
+        try:
+            yield bench
+        finally:
+            opens.append("closed")
+
+    def fail_transmit(*args):
+        raise failure("no driver result")
+
+    monkeypatch.setattr(simulator, "control_can", open_adapter)
+    monkeypatch.setattr(bench, "VCI_Transmit", fail_transmit)
+    truck = Truck(Path("fake.dll"))
+    if failure is KeyboardInterrupt:
+        with pytest.raises(KeyboardInterrupt):
+            truck.set_ambient("off")
+    else:
+        result = truck.set_ambient("off")
+        assert result["status"] == "error" and result["transmit_attempted"]
+        assert not result["adapter_accepted"] and result["firmware"] is None
+    retry = Truck(Path("fake.dll")).set_ambient("off")
+    assert not retry["transmit_attempted"] and opens == ["opened", "closed"]
+
+
 def test_adapter_rejection_is_not_acceptance(bench):
     bench.accepted = False
     result = Truck(Path("fake.dll")).set_ambient("off")
