@@ -1,42 +1,141 @@
 from __future__ import annotations
 
-from datetime import datetime
+import asyncio
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import VERSION
+from .backend import MockBackend
 from .clock import Clock, RealClock, format_iso
-from .errors import ApiError, error_response
+from .errors import ApiError, error_response, validation_error
+from .service import Hub, Service, require_truck
+
+
+async def _read_json(request: Request, *, allow_empty: bool = False) -> Any:
+    raw = await request.body()
+    if not raw.strip():
+        if allow_empty:
+            return {}
+        raise validation_error(None, "请求体不能为空")
+    try:
+        return await request.json()
+    except Exception as exc:  # noqa: BLE001 - 任意解析错误都映射为契约错误
+        raise validation_error(None, "请求体不是合法 JSON") from exc
+
+
+async def _read_object(request: Request, *, allow_empty: bool = False) -> dict[str, Any]:
+    payload = await _read_json(request, allow_empty=allow_empty)
+    if not isinstance(payload, dict):
+        raise validation_error(None, "请求体必须是 JSON 对象")
+    return payload
 
 
 def create_app(
     *,
     clock: Clock | None = None,
-    tick_interval: float = 0.25,
+    tick_interval: float = 0.05,
     broadcast_interval: float = 0.5,
+    backend: Any | None = None,
     **_: Any,
 ) -> FastAPI:
     clock = clock or RealClock()
-    started_at = clock.now()
+    backend = backend or MockBackend()
+    hub = Hub()
 
-    app = FastAPI(title="SmartMine Co-Pilot Twin Server", version=VERSION)
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        loop = asyncio.get_running_loop()
+        hub.bind_loop(loop)
+        stop = asyncio.Event()
+
+        async def background() -> None:
+            while not stop.is_set():
+                try:
+                    await asyncio.to_thread(service.tick)
+                except Exception:  # noqa: BLE001 - 后台定时任务不因单次错误退出
+                    pass
+                await asyncio.sleep(tick_interval)
+
+        task = asyncio.create_task(background())
+        try:
+            yield
+        finally:
+            stop.set()
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+
+    app = FastAPI(title="SmartMine Co-Pilot Twin Server", version=VERSION, lifespan=lifespan)
+    service = Service(backend, clock, hub=hub)
+    app.state.service = service
+    app.state.clock = clock
+    app.state.hub = hub
 
     @app.exception_handler(ApiError)
     async def handle_api_error(_: Request, error: ApiError):
         return error_response(error.code, error.message, error.details, error.status_code)
 
+    @app.exception_handler(RequestValidationError)
+    async def handle_request_validation(_: Request, error: RequestValidationError):
+        return error_response("VALIDATION_ERROR", "请求参数不合法", {"reason": "请求格式不合法"})
+
+    @app.exception_handler(StarletteHTTPException)
+    async def handle_http_exception(request: Request, error: StarletteHTTPException):
+        if error.status_code == 404:
+            return error_response(
+                "NOT_FOUND", "路径不存在", {"path": request.url.path}, status_code=404
+            )
+        return error_response(
+            "VALIDATION_ERROR",
+            "请求不合法",
+            {"reason": str(error.detail)},
+            status_code=error.status_code,
+        )
+
     @app.get("/api/v1/health")
     def health():
         return {
             "status": "ok",
-            "mode": "mock",
+            "mode": service.mode,
             "version": VERSION,
-            "started_at": format_iso(started_at),
+            "started_at": format_iso(service.started_at),
             "server_time": format_iso(clock.now()),
-            "iotda_configured": False,
+            "iotda_configured": bool(backend.iotda_configured),
         }
 
-    app.state.tick_interval = tick_interval
-    app.state.broadcast_interval = broadcast_interval
+    @app.post("/api/v1/tasks")
+    async def create_task(request: Request):
+        body = await _read_object(request)
+        truck_id = require_truck(body.get("truck_id"))
+        task_type = body.get("task_type")
+        if not isinstance(task_type, str) or task_type not in ("HAUL", "INSPECT"):
+            raise validation_error("task_type", "必须是 HAUL 或 INSPECT")
+        duration_s = body.get("duration_s")
+        if duration_s is not None:
+            if type(duration_s) is not int:
+                raise validation_error("duration_s", "必须是整数")
+            if duration_s < 10 or duration_s > 3600:
+                raise validation_error("duration_s", "必须在 10..3600 之间")
+            if task_type != "INSPECT":
+                raise validation_error("duration_s", "仅 INSPECT 使用")
+        elif task_type == "INSPECT":
+            duration_s = 60
+        task = await asyncio.to_thread(service.dispatch, truck_id, task_type, duration_s)
+        return task
+
+    @app.post("/api/v1/tasks/{task_id}/reset")
+    async def reset_task(task_id: str, request: Request):
+        body = await _read_object(request, allow_empty=True)
+        operator = body.get("operator")
+        if operator is not None and not isinstance(operator, str):
+            raise validation_error("operator", "必须是字符串")
+        task = await asyncio.to_thread(service.reset, task_id, operator)
+        return task
+
     return app
