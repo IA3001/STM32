@@ -22,8 +22,10 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 在 Android Studio 打开 `2-HMI/android/`，把 Gradle JDK 设为 17，在 SDK Manager 安装 Android SDK Platform 36。平板或模拟器使用 Android 11 及以上版本。在已配置 `JAVA_HOME` 和 Android SDK 路径的 PowerShell 中，也可从本目录执行下列构建和检查命令。
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+.\gradlew.bat :app:clean :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
+
+独立工作树只需 Android Studio 生成的 `local.properties`（`sdk.dir`）或已配置的 Android SDK 路径，无需部署配置。检查 APK 内三份 ONNX 都是 `ZIP_STORED`；见 [#10 软件结果与真机检查栏](../../docs/t9-regression.txt)。
 
 在 Android Studio 选择设备后运行 `app`，或安装 `app/build/outputs/apk/debug/app-debug.apk`。打开「矿卡车机 · 实验」。
 
@@ -127,7 +129,7 @@ Copy-Item deployment.example.properties deployment.local.properties
 | 装卸与告警 | 装料 / 卸料 / 声光告警 / 解除告警 → `ActuatorAction` | [2.7](../../docs/smartmine-contract.md#27-actuatoraction) |
 | 边缘策略 | 默认策略 / 坡道限速 40% → `EdgePolicy` | [2.8](../../docs/smartmine-contract.md#28-edgepolicy) |
 
-车机只有在回执 `result_code=0` 且 `paras` 与下发参数完全相等时才显示「车辆已确认」。`result_code` 为 1 或 2 显示「车辆拒绝执行（result_code=…）」；`IOTDA.014016` / `IOTDA.014112` 显示设备离线；`IOTDA.014111` 显示 20 秒无回执；HTTP 401/403/404 显示对应鉴权与设备错误。离线样例模式不连云端，由 `SampleVehicle` 按[契约 4.1](../../docs/smartmine-contract.md#41-安全锁运动看门狗与-safetyhold) 的车端语义在本地响应命令并回显，便于在没有板子时验证交互。
+车机只有在回执 `result_code` 为 JSON 整数 0 且 `paras` 与下发参数的键、值和类型完全相等时才显示「车辆已确认」。格式错误或回显不一致时显示未确认，不代表车辆未执行。`result_code` 为 1 或 2 显示「车辆拒绝执行（result_code=…）」；`IOTDA.014016` / `IOTDA.014112` 显示设备离线；`IOTDA.014111` 显示 20 秒无回执；HTTP 401/403/404 显示对应鉴权与设备错误。离线样例模式不连云端，由 `SampleVehicle` 按[契约 4.1](../../docs/smartmine-contract.md#41-安全锁运动看门狗与-safetyhold) 的车端语义在本地响应命令并回显，便于在没有板子时验证交互。
 
 和固件组项目一起验收时，用同一设备 ID 核对平板提示、USART1 日志、IoTDA 影子的 10 个属性与板上灯效。车机只负责发命令和判定回执，不代替实物验收。
 
@@ -146,7 +148,7 @@ Copy-Item deployment.example.properties deployment.local.properties
 - **模型资产打包**：三份模型约 36 MB，从本机被忽略目录 `local/__原版_newappcom/app/src/main/assets/` 复制入 `assets/`；`app/build.gradle.kts` 的 `androidResources { noCompress += listOf("onnx") }` 保证 APK 内以 STORED 方式存储。可用 `unzip -lv app-debug.apk | grep onnx` 或 Python `zipfile` 检查 `compress_type == 0`。模型依赖 `com.microsoft.onnxruntime:onnxruntime-android:1.14.0`（与旧工程一致，在本地 Gradle 缓存中）；升级版本时需重新验证真机推理。
 - **内置样本图**。`assets/samples/synthetic_*.jpg` 为此项目使用 Pillow 的基本形状、线条与色块原创绘制的 640×480 合成插画，人物为虚构形象。素材随项目分发，未使用相机照片、数据集或外部素材。三种模式均把图像像素交给 APK 内的 ONNX Runtime 实际推理。默认首图用于演示近距行人、闭眼或裸头。其余图可用于切换检查，插画中的每种目标未必都会被模型检出。
 
-**API 31 模拟器回放**。模拟器禁用前后相机，访问回环 `mock` 服务。三种首图均在画面中产生检测框和告警，并收到服务器回执。ADAS 检出 `pedestrian`，约 3.8 m，`CRITICAL`。DMS 检出 `Closed Eye`，`HIGH`。HELMET 检出 `head`，`CRITICAL`。模拟派车后，ADAS 将任务从 `TO_LOAD` 置为 `SAFETY_HOLD`，车机收到更新。选相机时界面提示无可用摄像头，心跳发 `null`，离开视觉页后仍为 `null`。
+**历史 API 31 模拟器回放（#7，不是 #10 真机验证）**。模拟器禁用前后相机，访问回环 `mock` 服务。三种首图均在画面中产生检测框和告警，并收到服务器回执。ADAS 检出 `pedestrian`，约 3.8 m，`CRITICAL`。DMS 检出 `Closed Eye`，`HIGH`。HELMET 检出 `head`，`CRITICAL`。模拟派车后，ADAS 将任务从 `TO_LOAD` 置为 `SAFETY_HOLD`，车机收到更新。选相机时界面提示无可用摄像头，心跳发 `null`，离开视觉页后仍为 `null`。
 
 **已验证范围**。JVM 单测覆盖预处理、解码、NMS、三场景规则、帧源切换与过期恢复、防抖冷却、慢上报、本地假 HTTP 与事件报文。APK 校验三份 ONNX 均以 `ZIP_STORED` 存储。合成样本只用于检查演示链路。真机 CameraX、真机蜂鸣和震动、模型现场精度及实车 `SAFETY_HOLD` 仍需现场验收。`adas9` 和 `dms6_best` 为课程包模型，无公开 mAP 记录。
 

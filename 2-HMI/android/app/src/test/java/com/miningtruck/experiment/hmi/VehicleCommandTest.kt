@@ -66,6 +66,15 @@ class VehicleCommandTest {
     }
 
     @Test
+    fun `小数结果码不能确认车辆执行`() {
+        val response = ObjectMapper().readValue(
+            """{"response":{"result_code":0.5,"paras":{"on":true}}}""",
+            CreateCommandResponse::class.java,
+        )
+        assertEquals(CommandReceipt.Unconfirmed, CommandReceipts.judge(VehicleCommand.AmbientStrip(true), response))
+    }
+
+    @Test
     fun `回执 result_code 为 0 且 paras 回显入参才算车辆已确认`() {
         val mapper = ObjectMapper()
         val command = VehicleCommand.VehicleMotion(40, -20, 300)

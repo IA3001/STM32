@@ -114,7 +114,7 @@ CAN 台架(Python) ──USB-CAN──▶ STM32；STM32 ──USART1 心跳─�
 | 1 | 参数校验失败 | 省略 | 上面四条任一不满足。和 v0.1 的 `AmbientStrip` 完全一致，报文就是 `{"result_code":1}` |
 | 2 | 当前状态拒绝执行 | 省略 | `VehicleMotion` 在 `MotorArmed=false` 或 `SafetyHold=true` 时；`CarEnable` 的 `armed=true` 在 `SafetyHold=true` 时 |
 
-调用方判定"车辆已确认"的条件：HTTP 200，`response.result_code` 等于 0，且 `response.paras` 与下发的 `paras` 相等。其余情况一律按未确认或被拒绝处理，见 [2.10](#210-应用侧调用与-iotda-错误)。重复下发同一条命令是安全的，各命令都按状态幂等处理。
+调用方判定“车辆已确认”的条件：HTTP 200，`response.result_code` 是 JSON 整数 0，且 `response.paras` 的键、值和 JSON 类型与下发的 `paras` 完全一致（例如 `true` 不等于 `1`）。其余情况一律按未确认或被拒绝处理，见 [2.10](#210-应用侧调用与-iotda-错误)。重复下发同一条命令是安全的，各命令都按状态幂等处理。
 
 ### 2.4 AmbientStrip
 
@@ -354,7 +354,7 @@ Content-Type: application/json
 | `0x1ABCDE02` | 0 | `armed_flag` | 0x00 / 0x01 | 0 锁死，1 解锁。其他值非法 |
 | `0x1ABCDE02` | 1 | `throttle_int8` | -100..100 | 补码，正为前进、负为倒车。其他值非法 |
 | `0x1ABCDE02` | 2 | `steer_int8` | -100..100 | 补码，正为右转、负为左转。其他值非法 |
-| `0x1ABCDE02` | 3 | `ttl_100ms` | 1..20 | 生效时间等于 `ttl_100ms` × 100 ms，对应 `duration_ms`。其他值非法 |
+| `0x1ABCDE02` | 3 | `ttl_100ms` | 1..20 | 请求时长等于 `ttl_100ms` × 100 ms，对应 `duration_ms`，实际最多 500 ms。其他值非法 |
 | `0x1ABCDE03` | 0 | `actuator_mode_enum` | 0x00 / 0x01 / 0x02 / 0x03 | IDLE / LOAD / DUMP / ALARM。其他值非法 |
 | `0x1ABCDE03` | 1 | `alarm_flag` | 0x00 / 0x01 | 是否鸣响。其他值非法 |
 | `0x1ABCDE03` | 2 | `speed_limit_pct` | 20..100 | 油门绝对值上限百分比，即 0x14..0x64。其他值非法 |
@@ -952,7 +952,7 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 
 ### 6.14 控制代理 `POST /api/v1/control-proxy`
 
-把一条 `SmartCockpit` 命令原样代理到实车。请求体的 `service_id`、`command_name`、`paras` 必须符合 [2.4](#24-ambientstrip)–[2.8](#28-edgepolicy)，否则 400。只有设备回执 `result_code=0` 才返回 200。
+把一条 `SmartCockpit` 命令原样代理到实车。请求体的 `service_id`、`command_name`、`paras` 必须符合 [2.4](#24-ambientstrip)–[2.8](#28-edgepolicy)，否则 400。只有设备回执满足 [2.3](#23-命令公共规则) 的确认条件才返回 200；类型错误或回显不匹配返回 `502 IOTDA_ERROR`，不能据此判定设备未执行。`VehicleMotion` 的回显油门也不替换影子上报的 `SpeedPct`。
 
 ```json
 {"truck_id":"DEMO-01","service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":40,"steer":0,"duration_ms":300}}

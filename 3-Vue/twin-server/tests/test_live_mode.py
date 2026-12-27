@@ -219,6 +219,51 @@ def test_live_control_proxy_sends_command_and_reports_confirmed(live_factory):
 
 
 @pytest.mark.parametrize(
+    "result_code, echo, cause",
+    [
+        (False, {"on": True}, "invalid_result_code"),
+        (0, {"on": 1}, "paras_mismatch"),
+        (0, {"on": True, "extra": False}, "paras_mismatch"),
+    ],
+)
+def test_live_control_proxy_does_not_confirm_malformed_receipt(live_factory, result_code, echo, cause):
+    client, _, _ = live_factory(lambda op, req: _command_response(result_code=result_code, paras=echo))
+    with client:
+        response = client.post(
+            "/api/v1/control-proxy",
+            json={
+                "truck_id": "DEMO-01",
+                "service_id": "SmartCockpit",
+                "command_name": "AmbientStrip",
+                "paras": {"on": True},
+            },
+        )
+    assert response.status_code == 502
+    error = response.json()["error"]
+    assert error["code"] == "IOTDA_ERROR"
+    assert error["details"]["cause"] == cause
+
+
+def test_live_motion_ack_does_not_replace_reported_speed_with_requested_throttle():
+    from twin_server.live import LiveBackend
+
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            return _command_response(paras=request.body.paras)
+        return _shadow_response()
+
+    backend = LiveBackend(_live_config().iotda, _make_client(handler))
+    now = FakeClock().now()
+    backend.refresh("DEMO-01", now)
+    outcome = backend.send_command(
+        "DEMO-01", "VehicleMotion", {"throttle": 60, "steer": 0, "duration_ms": 500}, now
+    )
+
+    assert outcome.status == "confirmed"
+    assert backend.read_telemetry("DEMO-01", now).values["SpeedPct"] == 40
+
+
+@pytest.mark.parametrize(
     "status,code,http,error_code",
     [
         (401, "APIGW.0301", 401, "UNAUTHORIZED"),
