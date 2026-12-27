@@ -25,6 +25,14 @@ class TimestampError(ValueError):
     pass
 
 
+def parse_iotda_time(value: str) -> datetime | None:
+    """IoTDA 的 event_time：yyyyMMddTHHmmssZ（UTC）；格式不符返回 None。"""
+    try:
+        return datetime.strptime(value.strip(), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    except (ValueError, AttributeError):
+        return None
+
+
 def parse_iso(value: object) -> datetime:
     if not isinstance(value, str) or not value.strip():
         raise TimestampError("必须是 ISO 8601 时间字符串")

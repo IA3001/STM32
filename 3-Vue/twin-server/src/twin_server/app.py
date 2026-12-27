@@ -12,8 +12,10 @@ from . import VERSION
 from .backend import MockBackend
 from .clock import Clock, RealClock, TimestampError, format_iso, parse_iso
 from .commands import validate_command
+from .config import Config, load_config, parse_config
 from .errors import ApiError, error_response, validation_error
 from .events import validate_detection_event
+from .live import build_backend
 from .service import GEOFENCE_EVENTS, GEOFENCE_ZONES, Hub, Service, require_truck
 
 
@@ -50,38 +52,63 @@ def _upstream_error(outcome: Any, truck_id: str, command_name: str) -> ApiError:
         return ApiError(
             "VEHICLE_OFFLINE",
             "设备离线，命令未送达",
-            {"truck_id": truck_id, "device_id": outcome.message, "iotda_error_code": outcome.iotda_code},
+            {
+                "truck_id": truck_id,
+                "device_id": outcome.device_id,
+                "iotda_error_code": outcome.iotda_code,
+            },
         )
     if code == "IOTDA_TIMEOUT":
         details: dict[str, Any] = {"command_name": command_name}
         if outcome.iotda_code:
             details["iotda_error_code"] = outcome.iotda_code
-        return ApiError("IOTDA_TIMEOUT", "设备在 20 秒内没有回执", details)
-    if code in ("UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"):
-        details = {"http_status": outcome.http_status, "operation": outcome.operation}
-        messages = {
-            "UNAUTHORIZED": "IoTDA 凭据无效或已过期，请重新导入" if outcome.operation != "ShowDeviceShadow" else "IoTDA 凭据无效或已过期，请重新导入",
-            "FORBIDDEN": "IoTDA 拒绝访问：IAM 身份缺少权限",
-            "NOT_FOUND": "设备不存在" if outcome.message != "task" else "任务不存在",
-        }
-        return ApiError(code, messages[code], details)
-    return ApiError(
-        "IOTDA_ERROR",
-        "IoTDA 请求失败",
-        {"operation": outcome.operation, "cause": outcome.cause or outcome.error_code},
-    )
+        if outcome.cause:
+            details["cause"] = outcome.cause
+        return ApiError("IOTDA_TIMEOUT", "设备在 20 秒内没有回执" if outcome.iotda_code else "IoTDA 请求超时", details)
+    if code == "UNAUTHORIZED":
+        return ApiError(
+            "UNAUTHORIZED",
+            "IoTDA 凭据无效或已过期，请重新导入",
+            {"http_status": 401, "operation": outcome.operation},
+        )
+    if code == "FORBIDDEN":
+        return ApiError(
+            "FORBIDDEN",
+            "IoTDA 拒绝访问：IAM 身份缺少命令下发权限",
+            {"http_status": 403, "operation": outcome.operation},
+        )
+    if code == "NOT_FOUND":
+        return ApiError(
+            "NOT_FOUND",
+            "IoTDA 设备 ID 不存在",
+            {"http_status": 404, "operation": outcome.operation},
+        )
+    details: dict[str, Any] = {"operation": outcome.operation, "cause": outcome.cause or outcome.iotda_code or code}
+    if outcome.http_status is not None:
+        details["http_status"] = outcome.http_status
+    if outcome.iotda_code:
+        details["iotda_error_code"] = outcome.iotda_code
+    return ApiError("IOTDA_ERROR", "IoTDA 请求失败", details)
 
 
 def create_app(
     *,
     clock: Clock | None = None,
-    tick_interval: float = 0.05,
-    broadcast_interval: float = 0.5,
+    tick_interval: float | None = None,
+    broadcast_interval: float | None = None,
     backend: Any | None = None,
+    config: Config | None = None,
+    iotda_client: Any | None = None,
     **_: Any,
 ) -> FastAPI:
     clock = clock or RealClock()
-    backend = backend or MockBackend()
+    config = config or parse_config({})
+    if backend is None:
+        backend = build_backend(config, client=iotda_client)
+    tick_interval = config.server.tick_interval if tick_interval is None else tick_interval
+    broadcast_interval = (
+        config.server.broadcast_interval if broadcast_interval is None else broadcast_interval
+    )
     hub = Hub()
 
     @asynccontextmanager
@@ -108,7 +135,7 @@ def create_app(
                     now = clock.now()
                     with service.lock:
                         service._check_tablet(now)
-                        data = service.safe_fleet(now)
+                        data = service.safe_fleet_locked(now)
                     hub.publish("fleet.update", {"trucks": data["trucks"]}, now)
 
                 try:

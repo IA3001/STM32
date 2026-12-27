@@ -1,0 +1,29 @@
+# SmartMine Co-Pilot 孪生服务端本机配置模板（UTF-8 TOML）。
+# 用法：复制为同目录 config.local.toml 并按本组环境填写；config.local.toml 已被 Git 忽略。
+# 默认不创建任何本机配置就能以 mock 模式运行。只在本机或可信局域网内使用，服务自身不做鉴权。
+
+# 运行模式：mock（内存闭环，默认，无需凭据）或 live（经华为云 IoTDA 官方 SDK 接入实车）
+mode = "mock"
+
+[server]
+# 默认只绑定本机回环地址；供局域网平板访问时改为具体网卡地址（如 "192.168.1.20"）
+host = "127.0.0.1"
+port = 8000
+# 后台计时与服务端周期广播周期（秒）
+tick_interval = 0.25
+broadcast_interval = 0.5
+
+# live 模式必填项以下四项留空即可，真实值只写在 config.local.toml，不要提交
+[iotda]
+region = ""
+project_id = ""
+# 与 Android 的 IOTDA_DEVICE_ID 相同：DEMO-01 对应的完整 IoTDA 设备 ID
+device_id = ""
+# 临时 AK/SK/SecurityToken，来自 IAM 临时凭据（与车机使用的凭据同族）
+ak = ""
+sk = ""
+security_token = ""
+# 可选：物理多租实例 ID；留空表示不发送 Instance-Id
+instance_id = ""
+# 可选：自定义接入地址，仅接受 https://*.myhuaweicloud.com；留空按 region 使用官方默认地址
+endpoint = ""

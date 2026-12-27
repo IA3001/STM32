@@ -585,9 +585,12 @@ class Service:
 
     def truck_snapshot(self, truck_id: str, snapshot: Any) -> dict[str, Any]:
         truck = self.trucks[truck_id]
-        age_ms = 0
-        if snapshot.reported_at is not None:
+        if snapshot.age_ms is not None:
+            age_ms = snapshot.age_ms
+        elif snapshot.reported_at is not None:
             age_ms = max(0, int((snapshot.observed_at - snapshot.reported_at).total_seconds() * 1000))
+        else:
+            age_ms = 0
         tablet = truck.tablet
         return {
             "truck_id": truck.truck_id,
@@ -618,8 +621,10 @@ class Service:
         }
 
     def initial_hello(self) -> dict[str, Any]:
-        snapshot = self.fleet_snapshot()
-        return {"mode": snapshot["mode"], "trucks": snapshot["trucks"]}
+        with self.lock:
+            now = self.clock.now()
+            self._check_tablet(now)
+            return {"mode": self.mode, "trucks": self.safe_fleet_locked(now)["trucks"]}
 
     def fleet_snapshot(self) -> dict[str, Any]:
         with self.lock:
@@ -632,18 +637,25 @@ class Service:
                 trucks.append(self.truck_snapshot(truck_id, snapshot))
             return {"server_time": format_iso(now), "mode": self.mode, "trucks": trucks}
 
-    def safe_fleet(self, now: datetime) -> dict[str, Any]:
-        """供 WebSocket 周期广播：上游失败时沿用缓存，不抛错。"""
-        with self.lock:
-            trucks = []
-            for truck_id in KNOWN_TRUCKS:
-                try:
-                    self.backend.refresh(truck_id, now)
-                    snapshot = self.backend.read_telemetry(truck_id, now)
-                except Exception:  # noqa: BLE001
-                    snapshot = self.backend.cached_telemetry(truck_id, now)
+    def safe_fleet_locked(self, now: datetime) -> dict[str, Any]:
+        """上游失败时沿用缓存，不抛错（WebSocket 广播与 hello 使用）。"""
+        trucks = []
+        for truck_id in KNOWN_TRUCKS:
+            try:
+                self.backend.refresh(truck_id, now, allow_failure=True)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                snapshot = self.backend.read_telemetry(truck_id, now)
+            except Exception:  # noqa: BLE001
+                snapshot = None
+            if snapshot is not None:
                 trucks.append(self.truck_snapshot(truck_id, snapshot))
-            return {"mode": self.mode, "trucks": trucks}
+        return {"mode": self.mode, "trucks": trucks}
+
+    def safe_fleet(self, now: datetime) -> dict[str, Any]:
+        with self.lock:
+            return self.safe_fleet_locked(now)
 
     def telemetry_history(self, truck_id: str, limit: int = 60, before: datetime | None = None) -> dict[str, Any]:
         with self.lock:
@@ -664,14 +676,15 @@ class Service:
             last = self._last_sample_at[truck_id]
             if last is not None and (now - last).total_seconds() < 1.0:
                 continue
-            if self.mode == "live" and truck_id == "DEMO-01":
-                try:
-                    self.backend.refresh(truck_id, now, allow_failure=True)
-                except Exception:  # noqa: BLE001
-                    pass
+            try:
+                self.backend.refresh(truck_id, now, allow_failure=True)
+            except Exception:  # noqa: BLE001
+                pass
             try:
                 snapshot = self.backend.read_telemetry(truck_id, now)
             except Exception:  # noqa: BLE001
+                continue
+            if snapshot.source == "iotda_shadow" and not snapshot.online and snapshot.reported_at is None:
                 continue
             self._last_sample_at[truck_id] = now
             buffer = self._history[truck_id]
