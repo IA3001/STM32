@@ -10,6 +10,11 @@ export interface SimulationStatus {
   interaction: Interaction
 }
 
+export interface SimulationStepOptions {
+  /** 当前生效的限速百分比（20..100），来自电子围栏或孪生策略。 */
+  speedLimitPct?: number
+}
+
 const groundHeight = 0.07
 const up = new Vector3(0, 1, 0)
 const workerRadius = 0.34
@@ -75,10 +80,11 @@ export function createSimulation({ truck, driver, worker, doorMarker, barriers }
     if (canWalkTo(candidate)) worker.position.z = candidate.z
   }
 
-  function drive(dt: number, keys: ReadonlySet<MotionKey>) {
+  function drive(dt: number, keys: ReadonlySet<MotionKey>, speedLimitPct: number) {
+    const limit = MathUtils.clamp(speedLimitPct, 20, 100) / 100
     const forward = keys.has('forward')
     const reverse = keys.has('back')
-    const target = keys.has('brake') || forward === reverse ? 0 : forward ? 7 : -3
+    const target = keys.has('brake') || forward === reverse ? 0 : forward ? 7 * limit : -3 * limit
     const deceleration = keys.has('brake') ? 12 : 4
     const rate = target === 0 || target * speed < 0 ? deceleration : 3.6
     speed += MathUtils.clamp(target - speed, -rate * dt, rate * dt)
@@ -133,9 +139,9 @@ export function createSimulation({ truck, driver, worker, doorMarker, barriers }
       updateInteraction()
       return true
     },
-    step(dt: number, keys: ReadonlySet<MotionKey>) {
+    step(dt: number, keys: ReadonlySet<MotionKey>, options: SimulationStepOptions = {}) {
       if (!active) return
-      if (seated) drive(dt, keys)
+      if (seated) drive(dt, keys, options.speedLimitPct ?? 100)
       else walk(dt, keys)
       updateInteraction()
     },
