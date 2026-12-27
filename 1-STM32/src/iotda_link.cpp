@@ -3,10 +3,11 @@
 #include "core/truck_core.hpp"
 #include "device_logic.hpp"
 #include "MQTTPacket.h"
-#include "stm32f1xx_hal.h"
+#include "iotda_serial.hpp"
 
-#ifdef MINING_TRUCK_LOCAL_CONFIG
-#include "deployment_config.local.h"
+
+#ifdef MINING_TRUCK_DEPLOYMENT_CONFIG
+#include MINING_TRUCK_DEPLOYMENT_CONFIG
 #else
 #include "deployment_config.example.h"
 #endif
@@ -22,7 +23,8 @@ enum class Stage {
     Socket, Transparent, Prompt, ConnAck, SubAck, Online,
 };
 
-constexpr uint16_t kRxSize = 2048;
+constexpr unsigned kTxDepth = 8;
+constexpr unsigned kTxTimeoutMs = 110;
 constexpr unsigned kPropertyIntervalMs = 1000;
 constexpr unsigned kKeepAliveSeconds = 30;
 constexpr unsigned kPingIntervalMs = 15000;
@@ -39,13 +41,18 @@ static_assert(sizeof(DEPLOY_WIFI_SSID) <= 33 && sizeof(DEPLOY_WIFI_PASSWORD) <= 
 static_assert(sizeof(DEPLOY_MQTT_HOST) <= 128 && sizeof(DEPLOY_IOTDA_DEVICE_ID) <= 129);
 static_assert(sizeof(DEPLOY_MQTT_CLIENT_ID) <= 257 && sizeof(DEPLOY_MQTT_PASSWORD) <= 257);
 
-UART_HandleTypeDef modem{};
-volatile uint8_t rxRing[kRxSize];
-volatile uint16_t rxHead = 0;
-volatile uint16_t rxTail = 0;
-volatile bool rxFault = false;
 unsigned char received[1024];
 unsigned char outgoing[1024];
+struct TxPacket {
+    size_t size;
+    uint8_t data[sizeof(outgoing)];
+};
+TxPacket txQueue[kTxDepth];
+unsigned txHead = 0;
+unsigned txCount = 0;  // 包含仍由 USART3 中断持有的队首。
+bool txActive = false;
+const char *txFault = nullptr;
+uint32_t txDeadline = 0;
 char atLine[96];
 size_t atLineSize = 0;
 bool discardLine = false;
@@ -76,51 +83,79 @@ bool expired(uint32_t now, uint32_t at)
 
 void retry(uint32_t now, const char *message)
 {
+    IotdaSerial::abortTx();
+    IotdaSerial::setReset(true);
+    txHead = txCount = 0;
+    txActive = false;
+    txFault = nullptr;
+    stream = {};
+    pingPending = false;
     linkStatus = message;
     advance(Stage::Retry, now, 5000);
 }
 
-bool transmit(const uint8_t *bytes, size_t length)
+bool enqueue(const uint8_t *bytes, size_t size)
 {
-    return HAL_UART_Transmit(&modem, bytes, length, 110) == HAL_OK;
+    if (txFault) {
+        return false;
+    }
+    if (size == 0 || size > sizeof(outgoing) || txCount == kTxDepth) {
+        txFault = "cloud: serial packet invalid or TX queue full\r\n";
+        return false;
+    }
+    auto &packet = txQueue[(txHead + txCount) % kTxDepth];
+    packet.size = size;
+    std::memcpy(packet.data, bytes, size);
+    ++txCount;
+    return true;
+}
+
+void reapTx(uint32_t now)
+{
+    if (txActive && IotdaSerial::txComplete()) {
+        txActive = false;
+        txHead = (txHead + 1) % kTxDepth;
+        --txCount;
+    } else if (txActive && expired(now, txDeadline)) {
+        txFault = "cloud: ESP8266 UART transmit timed out\r\n";
+    }
+}
+
+void startTx(uint32_t now)
+{
+    if (txFault == nullptr && !txActive && txCount != 0) {
+        const auto &packet = txQueue[txHead];
+        if (IotdaSerial::beginTx(packet.data, packet.size)) {
+            txActive = true;
+            txDeadline = now + kTxTimeoutMs;
+        } else {
+            txFault = "cloud: ESP8266 UART transmit start failed\r\n";
+        }
+    }
+    if (txFault) {
+        retry(now, txFault);
+    }
 }
 
 void sendAt(Stage next, const char *command, uint32_t now, uint32_t timeout)
 {
     atLineSize = 0;
     discardLine = false;
-    if (transmit(reinterpret_cast<const uint8_t *>(command), std::strlen(command))) {
+    if (enqueue(reinterpret_cast<const uint8_t *>(command), std::strlen(command))) {
         advance(next, now, timeout);
-    } else {
-        retry(now, "cloud: ESP8266 serial write failed\r\n");
     }
 }
 
-bool sendMqtt(int length, uint32_t now)
+bool sendMqtt(int length)
 {
-    if (length <= 0 || !transmit(outgoing, static_cast<size_t>(length))) {
-        retry(now, "cloud: MQTT packet write failed\r\n");
-        return false;
-    }
-    return true;
-}
-
-bool readByte(uint8_t &byte)
-{
-    const uint16_t tail = rxTail;
-    if (tail == rxHead) {
-        return false;
-    }
-    byte = rxRing[tail];
-    rxTail = (tail + 1) % kRxSize;
-    return true;
+    return enqueue(outgoing, length > 0 ? static_cast<size_t>(length) : 0);
 }
 
 int readMqtt(void *, unsigned char *buffer, int length)
 {
     int read = 0;
     uint8_t byte;
-    while (read < length && readByte(byte)) {
+    for (int consumed = 0; read < length && consumed < length + 16 && IotdaSerial::readByte(byte); ++consumed) {
         // MQTT CONNACK 以 0x20 开头，因此提示符后只跳过换行字符。
         if (skipPromptPadding && (byte == '\r' || byte == '\n')) {
             continue;
@@ -149,7 +184,7 @@ void connectMqtt(uint32_t now)
     options.password.cstring = const_cast<char *>(DEPLOY_MQTT_PASSWORD);
     options.cleansession = 1;
     options.keepAliveInterval = kKeepAliveSeconds;
-    if (sendMqtt(MQTTSerialize_connect(outgoing, sizeof(outgoing), &options), now)) {
+    if (sendMqtt(MQTTSerialize_connect(outgoing, sizeof(outgoing), &options))) {
         advance(Stage::ConnAck, now, 8000);
     }
 }
@@ -159,7 +194,7 @@ void subscribe(uint32_t now)
     MQTTString topic = MQTTString_initializer;
     topic.cstring = const_cast<char *>(kSubscription);
     int qos = 1;
-    if (sendMqtt(MQTTSerialize_subscribe(outgoing, sizeof(outgoing), 0, kSubscriptionId, 1, &topic, &qos), now)) {
+    if (sendMqtt(MQTTSerialize_subscribe(outgoing, sizeof(outgoing), 0, kSubscriptionId, 1, &topic, &qos))) {
         advance(Stage::SubAck, now, 8000);
     }
 }
@@ -175,7 +210,7 @@ void publish(MQTTString topic, std::string_view json)
 {
     const int length = MQTTSerialize_publish(outgoing, sizeof(outgoing), 0, 0, 0, 0, topic,
         reinterpret_cast<unsigned char *>(const_cast<char *>(json.data())), json.size());
-    sendMqtt(length, HAL_GetTick());
+    sendMqtt(length);
 }
 
 void receiveCommand(smartmine::TruckCore &core, uint32_t now)
@@ -206,8 +241,9 @@ void receiveCommand(smartmine::TruckCore &core, uint32_t now)
         retry(now, "cloud: invalid MQTT publish\r\n");
         return;
     }
-    if (qos == 1 && !sendMqtt(MQTTSerialize_puback(outgoing, sizeof(outgoing), packetId), now)) {
-        return;
+    if (qos == 1) {
+        // 先排队传输确认，再生成同一条命令的业务回执。排队失败也须执行本地命令。
+        sendMqtt(MQTTSerialize_puback(outgoing, sizeof(outgoing), packetId));
     }
     std::string_view name(topic.lenstring.data, topic.lenstring.len);
     if (retained || name.size() <= kRequestPrefix.size() ||
@@ -219,9 +255,9 @@ void receiveCommand(smartmine::TruckCore &core, uint32_t now)
         return;
     }
     const auto result = core.onCommand(name,
-        {reinterpret_cast<const char *>(payload), static_cast<size_t>(payloadLength)}, HAL_GetTick());
-    if (stage != Stage::Online) {
-        return;  // 回执发送失败时保留连接错误日志
+        {reinterpret_cast<const char *>(payload), static_cast<size_t>(payloadLength)}, now);
+    if (txFault) {
+        return;  // poll() 将记录链路故障并复位发送队列。
     }
     const size_t statusLength =
         device::formatCommandStatus(result, commandStatus[commandStatusIndex], sizeof(commandStatus[0]));
@@ -253,11 +289,7 @@ void pollMqtt(smartmine::TruckCore &core, uint32_t now)
             pingPending = false;
             linkStatus = "cloud: IoTDA online, subscribed\r\n";
             core.setCloudSubscribed(true, now);
-            lastReport = now;
-            core.reportProperties(now);
-            if (stage != Stage::Online) {
-                core.setCloudSubscribed(false, HAL_GetTick());
-            }
+            lastReport = now - kPropertyIntervalMs;  // 本轮可发送首份快照。
         } else {
             retry(now, "cloud: MQTT subscription rejected\r\n");
         }
@@ -271,8 +303,8 @@ void pollMqtt(smartmine::TruckCore &core, uint32_t now)
     } else if (stage == Stage::Online) {
         if (pingPending && expired(now, deadline)) {
             retry(now, "cloud: MQTT keepalive timed out\r\n");
-        } else if (!pingPending && now - lastPing >= kPingIntervalMs &&
-                   sendMqtt(MQTTSerialize_pingreq(outgoing, sizeof(outgoing)), now)) {
+        } else if (!pingPending && txCount < kTxDepth && now - lastPing >= kPingIntervalMs &&
+                   sendMqtt(MQTTSerialize_pingreq(outgoing, sizeof(outgoing)))) {
             pingPending = true;
             lastPing = now;
             deadline = now + kPingTimeoutMs;
@@ -313,7 +345,7 @@ void handleAtLine(std::string_view line, uint32_t now)
 void pollAt(uint32_t now)
 {
     uint8_t byte;
-    for (unsigned n = 0; n < 128 && readByte(byte); ++n) {
+    for (unsigned n = 0; n < 128 && IotdaSerial::readByte(byte); ++n) {
         if (stage == Stage::Prompt && byte == '>') {
             connectMqtt(now);
             return;
@@ -360,28 +392,9 @@ char *appendAtArgument(char *out, std::string_view value)
 
 }  // 匿名命名空间
 
-extern "C" void USART3_IRQHandler()
-{
-    const uint32_t flags = USART3->SR;
-    const uint8_t byte = static_cast<uint8_t>(USART3->DR);
-    if ((flags & (USART_SR_ORE | USART_SR_FE | USART_SR_NE)) != 0) {
-        rxFault = true;
-    }
-    if ((flags & USART_SR_RXNE) != 0) {
-        const uint16_t head = rxHead;
-        const uint16_t next = (head + 1) % kRxSize;
-        if (next == rxTail) {
-            rxFault = true;
-        } else {
-            rxRing[head] = byte;
-            rxHead = next;
-        }
-    }
-}
-
 namespace Iotda {
 
-void start()
+void start(uint32_t now)
 {
     if (sizeof(DEPLOY_WIFI_SSID) == 1 || sizeof(DEPLOY_MQTT_HOST) == 1 ||
         sizeof(DEPLOY_IOTDA_DEVICE_ID) == 1 || sizeof(DEPLOY_MQTT_CLIENT_ID) == 1 ||
@@ -403,42 +416,16 @@ void start()
     std::snprintf(socketCommand, sizeof(socketCommand), "AT+CIPSTART=\"TCP\",\"%s\",%u\r\n",
                   DEPLOY_MQTT_HOST, static_cast<unsigned>(DEPLOY_MQTT_PORT));
 
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-    __HAL_RCC_USART3_CLK_ENABLE();
-    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_RESET);
-    GPIO_InitTypeDef pin{};
-    pin.Pin = GPIO_PIN_4;
-    pin.Mode = GPIO_MODE_OUTPUT_PP;
-    pin.Speed = GPIO_SPEED_FREQ_LOW;
-    HAL_GPIO_Init(GPIOA, &pin);
-    pin.Pin = GPIO_PIN_10;
-    pin.Mode = GPIO_MODE_AF_PP;
-    pin.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(GPIOB, &pin);
-    pin.Pin = GPIO_PIN_11;
-    pin.Mode = GPIO_MODE_INPUT;
-    pin.Pull = GPIO_PULLUP;
-    HAL_GPIO_Init(GPIOB, &pin);
-
-    modem.Instance = USART3;
-    modem.Init = {115200, UART_WORDLENGTH_8B, UART_STOPBITS_1, UART_PARITY_NONE,
-                  UART_MODE_TX_RX, UART_HWCONTROL_NONE, UART_OVERSAMPLING_16};
-    if (HAL_UART_Init(&modem) != HAL_OK) {
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET);
+    if (!IotdaSerial::init()) {
         linkStatus = "cloud: ESP8266 UART init failed\r\n";
         return;
     }
-    HAL_NVIC_SetPriority(USART3_IRQn, 1, 0);
-    HAL_NVIC_EnableIRQ(USART3_IRQn);
-    __HAL_UART_ENABLE_IT(&modem, UART_IT_RXNE);
     linkStatus = "cloud: starting ESP8266\r\n";
-    advance(Stage::Reset, HAL_GetTick(), 100);
+    advance(Stage::Reset, now, 100);
 }
 
-void poll(smartmine::TruckCore &core)
+void poll(smartmine::TruckCore &core, uint32_t now)
 {
-    const uint32_t now = HAL_GetTick();
     if (stage == Stage::Inactive) {
         return;
     }
@@ -447,34 +434,35 @@ void poll(smartmine::TruckCore &core)
             return;
         }
         if (stage == Stage::Retry) {
-            HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_RESET);
+            IotdaSerial::setReset(true);
             linkStatus = "cloud: restarting ESP8266\r\n";
             advance(Stage::Reset, now, 100);
         } else if (stage == Stage::Reset) {
-            HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET);
+            IotdaSerial::setReset(false);
             advance(Stage::Boot, now, 1500);
         } else {
-            rxTail = rxHead;
-            rxFault = false;
+            IotdaSerial::discardRx();
             sendAt(Stage::Probe, "AT\r\n", now, 1500);
+            startTx(now);
         }
         return;
     }
     const bool wasOnline = stage == Stage::Online;
-    if (rxFault) {
+    reapTx(now);
+    if (IotdaSerial::rxFaulted()) {
         retry(now, "cloud: ESP8266 UART receive error\r\n");
     } else if (stage == Stage::ConnAck || stage == Stage::SubAck || stage == Stage::Online) {
         pollMqtt(core, now);
     } else {
         pollAt(now);
     }
-    const uint32_t afterPoll = HAL_GetTick();
-    if (wasOnline && stage == Stage::Online && afterPoll - lastReport >= kPropertyIntervalMs) {
-        lastReport = afterPoll;
-        core.reportProperties(afterPoll);
+    if (stage == Stage::Online && !txFault && txCount == 0 && now - lastReport >= kPropertyIntervalMs) {
+        lastReport = now;
+        core.reportProperties(now);
     }
-    if (wasOnline && stage != Stage::Online) {
-        core.setCloudSubscribed(false, HAL_GetTick());
+    startTx(now);
+    if ((wasOnline || stage == Stage::Retry) && stage != Stage::Online) {
+        core.setCloudSubscribed(false, now);
     }
 }
 
@@ -493,7 +481,7 @@ void publishCommandResult(std::string_view requestId, std::string_view json)
 
 void publishProperties(std::string_view json)
 {
-    if (stage == Stage::Online) {
+    if (stage == Stage::Online && txCount == 0) {
         MQTTString topic = MQTTString_initializer;
         topic.cstring = const_cast<char *>(kPropertiesTopic);
         publish(topic, json);

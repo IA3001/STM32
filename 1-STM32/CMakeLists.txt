@@ -54,6 +54,7 @@ add_executable(mining_truck
     src/fan_pwm.cpp
     src/function_lamps.cpp
     src/iotda_link.cpp
+    src/iotda_serial.cpp
     src/light_sensor.cpp
     src/main.cpp
     src/motor_drive.cpp
@@ -98,7 +99,7 @@ target_include_directories(mining_truck PRIVATE
 target_compile_definitions(mining_truck PRIVATE STM32F103xE USE_HAL_DRIVER USER_VECT_TAB_ADDRESS)
 target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_BENCH_CAN_ACK=$<BOOL:${MINING_TRUCK_BENCH_CAN_ACK}>)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/deployment_config.local.h")
-    target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_LOCAL_CONFIG)
+    target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_DEPLOYMENT_CONFIG="deployment_config.local.h")
 endif()
 target_compile_options(mining_truck PRIVATE
     -mcpu=cortex-m3 -mthumb -ffunction-sections -fdata-sections

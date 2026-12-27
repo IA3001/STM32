@@ -234,7 +234,7 @@ int main()
     port.initStatus(periphStatus, sizeof(periphStatus));
     printStartupMessage(periphStatus);
     core.init(lastHeartbeatAt);
-    Iotda::start();
+    Iotda::start(HAL_GetTick());
     const char *printedCloudStatus = nullptr;
 
     while (true) {
@@ -258,12 +258,12 @@ int main()
             core.onLightSample(lightPct, now);
         }
 
-        Iotda::poll(core);
+        Iotda::poll(core, HAL_GetTick());
         now = HAL_GetTick();
         core.tick(now);
         if (Iotda::status() != printedCloudStatus && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {
             printedCloudStatus = Iotda::status();
-            printStartupMessage(printedCloudStatus);
+            port.log(printedCloudStatus);
         }
         if (now - lastHeartbeatAt >= kHeartbeatIntervalMs && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {
             lastHeartbeatAt = now;

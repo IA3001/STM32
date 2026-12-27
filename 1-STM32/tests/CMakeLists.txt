@@ -57,3 +57,23 @@ target_compile_options(test_motor_drive PRIVATE ${core_options})
 add_test(NAME motor_drive COMMAND test_motor_drive)
 
 enable_testing()
+
+# 用已取得的固件 Paho 源跑真实报文及异步串口测试。宿主机配置不会联网。
+set(SMARTMINE_TEST_PAHO_SOURCE_DIR "" CACHE PATH "Local pinned Paho checkout for the firmware MQTT test")
+if(SMARTMINE_TEST_PAHO_SOURCE_DIR)
+    enable_language(C)
+    set(mqtt "${SMARTMINE_TEST_PAHO_SOURCE_DIR}/MQTTPacket/src")
+    add_library(smartmine_test_paho STATIC
+        "${mqtt}/MQTTConnectClient.c"
+        "${mqtt}/MQTTDeserializePublish.c"
+        "${mqtt}/MQTTPacket.c"
+        "${mqtt}/MQTTSerializePublish.c"
+        "${mqtt}/MQTTSubscribeClient.c"
+    )
+    target_include_directories(smartmine_test_paho PUBLIC "${mqtt}")
+    add_executable(test_iotda_link test_iotda_link.cpp ../src/iotda_link.cpp)
+    target_compile_definitions(test_iotda_link PRIVATE MINING_TRUCK_DEPLOYMENT_CONFIG="deployment_config.fixture.h")
+    target_compile_options(test_iotda_link PRIVATE ${core_options})
+    target_link_libraries(test_iotda_link PRIVATE smartmine_test_main smartmine_device_logic smartmine_test_paho)
+    add_test(NAME iotda_link COMMAND test_iotda_link)
+endif()
