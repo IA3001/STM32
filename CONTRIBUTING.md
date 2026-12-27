@@ -169,16 +169,12 @@ python -I tools/check_contract.py
 
 ## 7. CI 的职责
 
-GitHub Actions 位于 `.github/workflows/ci.yml`，会在 Pull Request、推送到 `main` 和手动触发时运行。当前检查包括：
+GitHub Actions 位于 `.github/workflows/ci.yml`，会在 Pull Request、推送到 `main` 和手动触发时运行。默认 CI 保持轻量，只做两项快速检查：
 
 - 跨端契约检查
 - STM32 宿主机 CTest
-- STM32 默认固件和台架 ACK 固件交叉编译
-- Android 单元测试、Debug 构建和 Lint
-- Vue 测试和生产构建
-- 孪生服务 pytest
 
-CI 当前服务于软件回归。它不连接真实设备、不烧录、不访问真实 IoTDA，也不操作 CAN 总线。平板、语音板、实车、串口和云端验收需要在本地或现场单独完成并记录。
+默认 CI 使用 `windows-latest`，通过 runner 预装的 MinGW 做 x64 宿主编译，与项目统一的 Windows 11 x64 开发环境保持一致。Android、Vue、孪生服务和 STM32 ARM 交叉编译由对应模块的 PR、本地脚本或按需单独执行，不作为每个小 PR 的必跑项。CI 不连接真实设备、不烧录、不访问真实 IoTDA，也不操作 CAN 总线。平板、语音板、实车、串口和云端验收需要在本地或现场单独完成并记录。
 
 ## 8. 配置、凭据和设备数据
 
