@@ -4,7 +4,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -374,7 +374,7 @@ def create_app(
     # ---------- WebSocket ----------
 
     @app.websocket("/api/v1/ws")
-    async def websocket_endpoint(websocket):
+    async def websocket_endpoint(websocket: WebSocket):
         await websocket.accept()
         now = clock.now()
         hello_data = await asyncio.to_thread(service.initial_hello)
