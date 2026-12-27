@@ -53,7 +53,7 @@ def create_app(
     clock = clock or RealClock()
     config = config or parse_config({})
     if backend is None:
-        backend = build_backend(config, client=iotda_client)
+        backend = build_backend(config, client=iotda_client, clock=clock)
     tick_interval = config.server.tick_interval if tick_interval is None else tick_interval
     broadcast_interval = (
         config.server.broadcast_interval if broadcast_interval is None else broadcast_interval

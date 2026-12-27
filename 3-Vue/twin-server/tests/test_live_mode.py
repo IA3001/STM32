@@ -43,7 +43,7 @@ def _live_config(**overrides):
     return parse_config(data)
 
 
-def _shadow_response(properties=None, event_time="20261226T120000Z"):
+def _shadow_response(properties=None, event_time="20261226T120000Z", version=3):
     from huaweicloudsdkiotda.v5 import DeviceShadowData, DeviceShadowProperties, ShowDeviceShadowResponse
 
     props = properties if properties is not None else {
@@ -61,7 +61,7 @@ def _shadow_response(properties=None, event_time="20261226T120000Z"):
     reported = DeviceShadowProperties(properties=props, event_time=event_time)
     return ShowDeviceShadowResponse(
         device_id="1a2b3c4d5e_truck-02-board-01",
-        shadow=[DeviceShadowData(service_id="SmartCockpit", reported=reported, version=3)],
+        shadow=[DeviceShadowData(service_id="SmartCockpit", reported=reported, version=version)],
     )
 
 
@@ -713,6 +713,172 @@ def test_live_shadow_without_event_time_reports_null_reported_at(live_factory):
     }
 
 
+def test_live_duplicate_timed_shadow_cannot_undo_confirmed_stop_or_add_history(live_factory):
+    shadow = _shadow_response()
+
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            return _command_response(paras=request.body.paras)
+        return shadow
+
+    client, clock, _ = live_factory(handler)
+    with client:
+        poll = client.app.state.service.poll_shadow
+        fleet_url = "/api/v1/fleet"
+        history_url = "/api/v1/trucks/DEMO-01/telemetry"
+        poll()
+        original = client.get(history_url).json()["samples"]
+        assert original[0]["values"]["MotorArmed"] is True
+        assert client.post("/api/v1/tasks", json={
+            "truck_id": "DEMO-01", "task_type": "HAUL",
+        }).status_code == 200
+        clock.advance(1)
+        assert client.post("/api/v1/control-proxy", json={
+            "truck_id": "DEMO-01", "service_id": "SmartCockpit",
+            "command_name": "CarEnable", "paras": {"armed": False},
+        }).status_code == 200
+
+        for stale_time, version in (("20261226T120000Z", 3), ("20261226T120000Z", 4),
+                                    ("20261226T115959Z", 5)):
+            shadow = _shadow_response(event_time=stale_time, version=version)
+            clock.advance(1)
+            poll()
+            truck = client.get(fleet_url).json()["trucks"][0]
+            assert truck["task"]["status"] == "SAFETY_HOLD"
+            assert truck["telemetry"]["SafetyHold"] is True
+            assert truck["telemetry"]["MotorArmed"] is False
+            assert truck["telemetry"]["SpeedPct"] == 0
+            assert truck["telemetry_source"]["observed_at"] == original[0]["ts"]
+            assert client.get(history_url).json()["samples"] == original
+
+        # 重启后的版本可以降低，但本轮需要一个可排序且更新的设备时间。
+        shadow = _shadow_response(
+            properties={"SafetyHold": False, "MotorArmed": False, "SpeedPct": 0, "ActuatorMode": "IDLE"},
+            event_time="20261226T120005Z", version=0,
+        )
+        clock.advance(1)
+        poll()
+        truck = client.get(fleet_url).json()["trucks"][0]
+        assert truck["telemetry"]["SafetyHold"] is False
+        assert truck["task"]["status"] == "SAFETY_HOLD"  # 影子不会代替任务 release。
+        samples = client.get(history_url).json()["samples"]
+        assert [row["reported_at"] for row in samples] == [original[0]["reported_at"], "2026-12-26T12:00:05.000Z"]
+
+
+def test_live_untimed_shadow_needs_evidence_before_replacing_confirmed_state(live_factory):
+    moving = {"Temp": 23.4, "MotorArmed": True, "SafetyHold": False, "SpeedPct": 40, "ActuatorMode": "LOAD"}
+    stopped = {**moving, "Temp": 24.0, "MotorArmed": False, "SafetyHold": True, "SpeedPct": 0, "ActuatorMode": "ALARM"}
+    shadow = _shadow_response(properties=moving, event_time=None)
+
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            return _command_response(paras=request.body.paras)
+        return shadow
+
+    client, clock, _ = live_factory(handler)
+    with client:
+        poll = client.app.state.service.poll_shadow
+        history_url = "/api/v1/trucks/DEMO-01/telemetry"
+        poll()
+        original = client.get(history_url).json()["samples"]
+        assert len(original) == 1
+        assert client.post("/api/v1/tasks", json={
+            "truck_id": "DEMO-01", "task_type": "HAUL",
+        }).status_code == 200
+        assert client.post("/api/v1/control-proxy", json={
+            "truck_id": "DEMO-01", "service_id": "SmartCockpit",
+            "command_name": "CarEnable", "paras": {"armed": False},
+        }).status_code == 200
+
+        for props, version in ((moving, 3), (moving, 4), (stopped, None),
+                               (stopped, 2), ({**moving, "Temp": 25}, 5), (stopped, 4)):
+            shadow = _shadow_response(properties=props, event_time=None, version=version)
+            clock.advance(1)
+            poll()
+            truck = client.get("/api/v1/fleet").json()["trucks"][0]
+            assert truck["telemetry"]["SafetyHold"] is True
+            assert truck["telemetry"]["MotorArmed"] is False
+            assert truck["telemetry"]["SpeedPct"] == 0
+            assert truck["telemetry_source"]["observed_at"] == original[0]["ts"]
+            assert client.get(history_url).json()["samples"] == original
+
+        shadow = _shadow_response(properties=stopped, event_time=None, version=6)
+        clock.advance(1)
+        poll()
+        truck = client.get("/api/v1/fleet").json()["trucks"][0]
+        assert truck["telemetry"] == stopped
+        samples = client.get(history_url).json()["samples"]
+        assert len(samples) == 2
+        assert samples[-1]["ts"] == "2026-12-26T12:00:07.000Z"
+        assert samples[-1]["reported_at"] is None
+        assert samples[-1]["values"] == stopped
+
+        # 即使已读到相符的无时间报告，后来的报告也不能退回到确认之前。
+        shadow = _shadow_response(properties=moving, event_time=None, version=7)
+        clock.advance(1)
+        poll()
+        assert client.get("/api/v1/fleet").json()["trucks"][0]["telemetry"] == stopped
+        assert client.get(history_url).json()["samples"] == samples
+
+
+def test_live_untimed_motion_speed_still_comes_from_shadow_after_confirmed_rearm(live_factory):
+    shadow = _shadow_response(properties={"MotorArmed": False, "SpeedPct": 0}, event_time=None)
+
+    def handler(operation, request):
+        return _command_response(paras=request.body.paras) if operation == "CreateCommand" else shadow
+
+    client, clock, _ = live_factory(handler)
+    with client:
+        fleet_url = "/api/v1/fleet"
+        assert client.get(fleet_url).json()["trucks"][0]["telemetry"]["SpeedPct"] == 0
+        for command, paras in (
+            ("CarEnable", {"armed": False}),
+            ("CarEnable", {"armed": True}),
+            ("VehicleMotion", {"throttle": 40, "steer": 0, "duration_ms": 300}),
+        ):
+            assert client.post("/api/v1/control-proxy", json={
+                "truck_id": "DEMO-01", "service_id": "SmartCockpit", "command_name": command, "paras": paras,
+            }).status_code == 200
+        assert client.get(fleet_url).json()["trucks"][0]["telemetry"]["SpeedPct"] == 0
+        clock.advance(1)
+        shadow = _shadow_response(properties={"MotorArmed": True, "SpeedPct": 25}, event_time=None, version=4)
+        assert client.get(fleet_url).json()["trucks"][0]["telemetry"]["SpeedPct"] == 25
+
+
+def test_live_observation_during_stop_command_does_not_replace_its_confirmation(live_factory):
+    shadow = _shadow_response(event_time="20261226T115959Z")
+
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            clock.advance(2)
+            return _command_response(paras=request.body.paras)
+        return shadow
+
+    client, clock, _ = live_factory(handler)
+    with client:
+        fleet_url = "/api/v1/fleet"
+        assert client.get(fleet_url).json()["trucks"][0]["telemetry"]["MotorArmed"] is True
+        stopped = client.post("/api/v1/control-proxy", json={
+            "truck_id": "DEMO-01", "service_id": "SmartCockpit",
+            "command_name": "CarEnable", "paras": {"armed": False},
+        })
+        assert stopped.status_code == 200
+        # 晚于发命令时间，但早于设备确认；没有证据表明这已经反映急停。
+        shadow = _shadow_response(event_time="20261226T120001Z", version=4)
+        assert client.get(fleet_url).json()["trucks"][0]["telemetry"]["MotorArmed"] is False
+        assert len(client.get("/api/v1/trucks/DEMO-01/telemetry").json()["samples"]) == 1
+
+
+def test_live_fleet_refresh_does_not_consume_a_new_observation_without_recording_it(live_factory):
+    client, clock, _ = live_factory(lambda op, req: _shadow_response())
+    with client:
+        assert client.get("/api/v1/fleet").status_code == 200
+        clock.advance(1)
+        client.app.state.service.poll_shadow()
+        samples = client.get("/api/v1/trucks/DEMO-01/telemetry").json()["samples"]
+        assert [sample["ts"] for sample in samples] == ["2026-12-26T12:00:00.000Z"]
+
+
 def test_live_history_samples_missing_device_time_but_does_not_replay_failed_fetch(live_factory):
     fail = False
 
@@ -758,6 +924,9 @@ def test_slow_shadow_does_not_block_event_or_fleet_push_and_cannot_overwrite_hol
                      tick_interval=3600, broadcast_interval=0.05)
     with TestClient(app) as client, ThreadPoolExecutor() as workers:
         assert client.get("/api/v1/fleet").status_code == 200
+        history_url = "/api/v1/trucks/DEMO-01/telemetry"
+        original = client.get(history_url).json()["samples"]
+        assert len(original) == 1
         task = client.post("/api/v1/tasks", json={"truck_id": "DEMO-01", "task_type": "HAUL"}).json()
         with client.websocket_connect("/api/v1/ws") as ws:
             assert ws.receive_json()["type"] == "hello"
@@ -788,7 +957,7 @@ def test_slow_shadow_does_not_block_event_or_fleet_push_and_cannot_overwrite_hol
                 unblock.set()
             pending.result(timeout=2)
             assert read_held_fleet()[0]["telemetry"]["SafetyHold"] is True
-            assert client.get("/api/v1/trucks/DEMO-01/telemetry").json()["samples"] == []
+            assert client.get(history_url).json()["samples"] == original
 
 
 def test_live_geofence_ramp_policy_sends_confirmed_edge_policy(live_factory):

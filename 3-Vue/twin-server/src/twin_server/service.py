@@ -652,7 +652,7 @@ class Service:
 
     def fleet_snapshot(self) -> dict[str, Any]:
         if self.mode == "live":
-            self.backend.refresh("DEMO-01", self.clock.now())
+            self.poll_shadow(allow_failure=False)
         with self.lock:
             now = self.clock.now()
             self._check_tablet(now)
@@ -706,10 +706,10 @@ class Service:
         buffer.append(TelemetrySample(ts, snapshot.reported_at, snapshot.source, dict(snapshot.values)))
         del buffer[:-600]
 
-    def poll_shadow(self) -> None:
+    def poll_shadow(self, *, allow_failure: bool = True) -> None:
         if self.mode != "live":
             return
-        snapshot = self.backend.refresh("DEMO-01", self.clock.now(), allow_failure=True)
+        snapshot = self.backend.refresh("DEMO-01", self.clock.now(), allow_failure=allow_failure)
         if snapshot is not None:
             with self.lock:
                 self._record_sample("DEMO-01", snapshot, snapshot.observed_at)
