@@ -31,4 +31,22 @@ Dht11Reading decodeDht11(const uint8_t bytes[5])
     return reading;
 }
 
+uint16_t averageAdc(const uint16_t *samples, size_t count)
+{
+    if (count == 0) {
+        return 0;
+    }
+    uint32_t sum = 0;
+    for (size_t i = 0; i < count; ++i) {
+        sum += samples[i];
+    }
+    return static_cast<uint16_t>(sum / count);
+}
+
+uint8_t lightPercent(uint16_t adcRaw)
+{
+    const uint16_t clamped = adcRaw > 4000 ? 4000 : adcRaw;
+    return static_cast<uint8_t>(100 - clamped / 40);
+}
+
 }  // namespace device

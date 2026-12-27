@@ -48,3 +48,24 @@ TEST(dht11_high_pulse_duration_classifies_bits_and_packs_msb_first)
     dht11BitsToBytes(boundaryUs, boundary);
     CHECK_EQ(boundary[0], 0x80);
 }
+
+TEST(light_sensor_adc_raw_maps_to_percent_with_100_brightest_and_clamps_at_4000)
+{
+    // 课程 lsens.c：若均值 > 4000 按 4000 算，返回 100 - 均值/40。
+    CHECK_EQ(lightPercent(0), 100);       // 原始值 0 最亮
+    CHECK_EQ(lightPercent(40), 99);       // 40/40 = 1
+    CHECK_EQ(lightPercent(2000), 50);     // 中点
+    CHECK_EQ(lightPercent(4000), 0);      // 4000/40 = 100，最暗
+    CHECK_EQ(lightPercent(4095), 0);      // 超出 12 位上限按 4000 截断
+}
+
+TEST(light_sensor_average_rounds_integer_division_like_the_course_driver)
+{
+    // 10 次平均后取整，再换算。
+    const uint16_t samples[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 399};
+    CHECK_EQ(lightPercent(averageAdc(samples, 10)), 100);  // 399/10 = 39, 100 - 0 = 100
+    const uint16_t bright[10] = {200, 200, 200, 200, 200, 200, 200, 200, 200, 200};
+    // 200/40 = 5，100 - 5 = 95（课程驱动同一公式）。
+    CHECK_EQ(lightPercent(averageAdc(bright, 10)), 95);
+    CHECK_EQ(averageAdc(bright, 0), 0);  // 空样本不除零
+}
