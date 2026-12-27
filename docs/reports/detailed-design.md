@@ -149,7 +149,7 @@ Android → 孪生（REST）；Vue 与孪生：同源 REST、WS\
 | `SafetyHold` | boolean | 板端安全锁存。 |
 | `LampMask` | int，0..31 | 五路功能灯位掩码，不含氛围灯。 |
 
-属性上报 JSON 示例（契约示例，不是实物数据）。IoTDA 控制台完整的 `service_capabilities` 定义见契约 §2.9：十项 `method:R`、非必填，命令入参和成功响应参数按下表定义，响应名 `cmdResponses`。
+属性上报 JSON 示例（契约 §2.2，非实物数据）。这是设备经 MQTT 上报的运行时数据，`services[].properties` 保存属性值，不用于配置 IoTDA 产品物模型；产品配置定义见 §5.1.1。
 
 ```json
 {
@@ -176,6 +176,196 @@ Android → 孪生（REST）；Vue 与孪生：同源 REST、WS\
 | `EdgePolicy` | `auto_headlight`, `auto_fan`: boolean；`speed_limit_pct`: int 20..100 | 三字段整体替换。 |
 
 设备订阅 `$oc/devices/{device_id}/sys/commands/#`（QoS 1）；请求主题末段 `request_id={request_id}`，回执用 `sys/commands/response/request_id={request_id}`（QoS 0，ID 不变）；属性走 `sys/properties/report`。下发体例如 `{"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"armed":false}}`。回执 `{"result_code":0,"paras":{"armed":false}}` 才是此示例业务执行确认；1 校验失败、2 状态拒绝，不带 `paras`。保留消息或非法请求主题标识不回执；MQTT PUBACK 不是应用回执。
+
+### 5.1.1 IoTDA 产品物模型定义 JSON
+
+以下 JSON 将契约 §2.9 的完整 `SmartCockpit` 服务定义放入产品的 `service_capabilities` 数组，供核对控制台配置或组装 `UpdateProduct` 请求。它定义十项非必填只读属性、五条命令及各自的 `cmdResponses` 参数，并非 MQTT 属性上报，也不是可直接覆盖已有产品的完整请求；更新现有产品时须保留其他服务。
+
+```json
+{
+  "service_capabilities": [
+    {
+      "service_id": "SmartCockpit", "service_type": "SmartCockpit",
+      "description": "智慧矿卡车端服务：10 个上报属性与 5 条下行命令",
+      "option": "Mandatory",
+      "properties": [
+        {
+          "property_name": "Temp", "data_type": "decimal", "required": false,
+          "min": "-20", "max": "80", "step": 0.1, "unit": "°C", "method": "R",
+          "description": "DHT11 温度"
+        },
+        {
+          "property_name": "Humi", "data_type": "int", "required": false,
+          "min": "0", "max": "100", "step": 1, "unit": "%", "method": "R",
+          "description": "DHT11 相对湿度"
+        },
+        {
+          "property_name": "LightPct", "data_type": "int", "required": false,
+          "min": "0", "max": "100", "step": 1, "unit": "%", "method": "R",
+          "description": "光敏亮度百分比，100 最亮"
+        },
+        {
+          "property_name": "AmbientOn", "data_type": "boolean", "required": false,
+          "method": "R", "description": "氛围灯流水开关"
+        },
+        {
+          "property_name": "MotorArmed", "data_type": "boolean", "required": false,
+          "method": "R", "description": "动力解锁状态"
+        },
+        {
+          "property_name": "SpeedPct", "data_type": "int", "required": false,
+          "min": "-100", "max": "100", "step": 1, "unit": "%", "method": "R",
+          "description": "当前生效的油门输出百分比"
+        },
+        {
+          "property_name": "FanPct", "data_type": "int", "required": false,
+          "min": "0", "max": "100", "step": 1, "unit": "%", "method": "R",
+          "description": "风扇 PWM 占空比"
+        },
+        {
+          "property_name": "ActuatorMode", "data_type": "enum", "required": false,
+          "enum_list": ["IDLE", "LOAD", "DUMP", "ALARM"], "method": "R",
+          "description": "装卸动作模式"
+        },
+        {
+          "property_name": "SafetyHold", "data_type": "boolean", "required": false,
+          "method": "R", "description": "安全联锁锁存"
+        },
+        {
+          "property_name": "LampMask", "data_type": "int", "required": false,
+          "min": "0", "max": "31", "step": 1, "method": "R",
+          "description": "5 路功能灯位掩码"
+        }
+      ],
+      "commands": [
+        {
+          "command_name": "AmbientStrip",
+          "paras": [
+            {
+              "para_name": "on", "data_type": "boolean", "required": true,
+              "description": "true 启用流水灯，false 关闭"
+            }
+          ],
+          "responses": [
+            {
+              "response_name": "cmdResponses",
+              "paras": [
+                {"para_name": "on", "data_type": "boolean", "required": true}
+              ]
+            }
+          ]
+        },
+        {
+          "command_name": "CarEnable",
+          "paras": [
+            {
+              "para_name": "armed", "data_type": "boolean", "required": true,
+              "description": "true 解锁动力，false 锁死"
+            }
+          ],
+          "responses": [
+            {
+              "response_name": "cmdResponses",
+              "paras": [
+                {"para_name": "armed", "data_type": "boolean", "required": true}
+              ]
+            }
+          ]
+        },
+        {
+          "command_name": "VehicleMotion",
+          "paras": [
+            {
+              "para_name": "throttle", "data_type": "int", "required": true,
+              "min": "-100", "max": "100", "step": 1, "unit": "%",
+              "description": "油门百分比，正前进负倒车"
+            },
+            {
+              "para_name": "steer", "data_type": "int", "required": true,
+              "min": "-100", "max": "100", "step": 1,
+              "description": "转向百分比，正右转负左转"
+            },
+            {
+              "para_name": "duration_ms", "data_type": "int", "required": true,
+              "min": "100", "max": "2000", "step": 1, "unit": "ms",
+              "description": "期望持续毫秒数"
+            }
+          ],
+          "responses": [
+            {
+              "response_name": "cmdResponses",
+              "paras": [
+                {"para_name": "throttle", "data_type": "int", "required": true},
+                {"para_name": "steer", "data_type": "int", "required": true},
+                {"para_name": "duration_ms", "data_type": "int", "required": true}
+              ]
+            }
+          ]
+        },
+        {
+          "command_name": "ActuatorAction",
+          "paras": [
+            {
+              "para_name": "mode", "data_type": "enum", "required": true,
+              "enum_list": ["IDLE", "LOAD", "DUMP", "ALARM"],
+              "description": "装卸动作模式"
+            },
+            {
+              "para_name": "alarm", "data_type": "boolean", "required": true,
+              "description": "true 时蜂鸣器脉冲鸣响"
+            }
+          ],
+          "responses": [
+            {
+              "response_name": "cmdResponses",
+              "paras": [
+                {
+                  "para_name": "mode", "data_type": "enum", "required": true,
+                  "enum_list": ["IDLE", "LOAD", "DUMP", "ALARM"]
+                }, {"para_name": "alarm", "data_type": "boolean", "required": true}
+              ]
+            }
+          ]
+        },
+        {
+          "command_name": "EdgePolicy",
+          "paras": [
+            {
+              "para_name": "auto_headlight", "data_type": "boolean",
+              "required": true, "description": "光敏自动前照灯"
+            },
+            {
+              "para_name": "auto_fan", "data_type": "boolean", "required": true,
+              "description": "温度自动风扇"
+            },
+            {
+              "para_name": "speed_limit_pct", "data_type": "int", "required": true,
+              "min": "20", "max": "100", "step": 1, "unit": "%",
+              "description": "油门绝对值上限百分比"
+            }
+          ],
+          "responses": [
+            {
+              "response_name": "cmdResponses",
+              "paras": [
+                {
+                  "para_name": "auto_headlight", "data_type": "boolean",
+                  "required": true
+                },
+                {"para_name": "auto_fan", "data_type": "boolean", "required": true},
+                {
+                  "para_name": "speed_limit_pct", "data_type": "int",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
 
 ## 5.2 华为云和手机 APP 接口
 
@@ -206,7 +396,7 @@ Android → 孪生（REST）；Vue 与孪生：同源 REST、WS\
 | `POST /tasks`；`GET /tasks`；`GET /tasks/{task_id}` | 派车、列表、单条；巡检 `duration_s` 10..3600，默认 60。 |
 | `POST /tasks/{task_id}/reset`；`POST /tasks/{task_id}/release` | 分别复位任务和解除安全联锁，不等同解锁。 |
 | `POST /control-proxy` | Vue 代理 `SmartCockpit` 命令；区分已应用、拒绝、离线、超时。 |
-| `WS /ws` | `hello` 初始；`fleet.update` mock 2 Hz、live 目标不低于 1 Hz；变化时 `task.update`、`alert`、`camera.link`。消息带 `type/seq/ts/data`；广播频率非影子更新率。 |
+| `WS /ws` | `hello` 初始；`fleet.update` mock 2 Hz、live 目标不低于 1 Hz；变化时 `task.update`、`alert`、`camera.link`。外层为 `type/seq/server_time/data`（契约 §10.1），`server_time` 是服务端消息时间，不是心跳请求中的 `ts`；广播频率非影子更新率。 |
 
 事件配对为 ADAS/`ADAS_COLLISION_RISK`、DMS/`DMS_DRIVER_ALERT`、HELMET/`NO_HELMET`。错误包络 `error.code/message/details`：非法请求 400 `VALIDATION_ERROR`，非法状态 409 `CONFLICT`，车辆拒绝 409 `VEHICLE_REJECTED`；上游异常含 401、403、404、503 `VEHICLE_OFFLINE`、504 `IOTDA_TIMEOUT`、502 `IOTDA_ERROR`，内部异常为 500。技术报告结合 #10 证据解释适用边界。
 
