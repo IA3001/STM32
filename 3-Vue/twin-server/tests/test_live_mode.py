@@ -1,0 +1,605 @@
+"""契约 2.10、6.3、6.9、6.14、11：live 模式经官方 SDK 接口查询影子与下发命令，上游错误映射为结构化包络。
+
+测试注入 fake IoTDA 客户端（与官方 huaweicloudsdkiotda.v5.IoTDAClient 同形），不访问真实华为云。
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import FakeClock
+from twin_server.config import parse_config
+
+
+def _make_client(handler):
+    class FakeIotdaClient:
+        def __init__(self):
+            self.calls = []
+
+        def show_device_shadow(self, request):
+            self.calls.append(("ShowDeviceShadow", request))
+            return handler("ShowDeviceShadow", request)
+
+        def create_command(self, request):
+            self.calls.append(("CreateCommand", request))
+            return handler("CreateCommand", request)
+
+    return FakeIotdaClient()
+
+
+def _live_config(**overrides):
+    data = {
+        "mode": "live",
+        "iotda": {
+            "region": "cn-north-4",
+            "project_id": "project-test",
+            "device_id": "1a2b3c4d5e_truck-02-board-01",
+            "ak": "ak-test",
+            "sk": "sk-test",
+            "security_token": "token-test",
+            "instance_id": "inst-test",
+        },
+    }
+    data["iotda"].update(overrides)
+    return parse_config(data)
+
+
+def _shadow_response(properties=None, event_time="20261226T120000Z"):
+    from huaweicloudsdkiotda.v5 import DeviceShadowData, DeviceShadowProperties, ShowDeviceShadowResponse
+
+    props = properties if properties is not None else {
+        "Temp": 23.4,
+        "Humi": 56,
+        "LightPct": 18,
+        "AmbientOn": True,
+        "MotorArmed": True,
+        "SpeedPct": 40,
+        "FanPct": 0,
+        "ActuatorMode": "LOAD",
+        "SafetyHold": False,
+        "LampMask": 21,
+    }
+    reported = DeviceShadowProperties(properties=props, event_time=event_time)
+    return ShowDeviceShadowResponse(
+        device_id="1a2b3c4d5e_truck-02-board-01",
+        shadow=[DeviceShadowData(service_id="SmartCockpit", reported=reported, version=3)],
+    )
+
+
+def _command_response(command_id="cmd-1", result_code=0, paras=None, error_code=None):
+    from huaweicloudsdkiotda.v5 import CreateCommandResponse
+
+    response = {"result_code": result_code}
+    if paras is not None:
+        response["paras"] = paras
+    return CreateCommandResponse(
+        command_id=command_id,
+        response=response if error_code is None else None,
+        error_code=error_code,
+    )
+
+
+def _sdk_error(status_code, error_code="APIGW.0301"):
+    from huaweicloudsdkcore.exceptions.exceptions import SdkError, ServiceResponseException
+
+    return ServiceResponseException(
+        status_code,
+        SdkError(request_id="req-1", error_code=error_code, error_msg="upstream denied"),
+    )
+
+
+@pytest.fixture
+def live_factory():
+    def build(handler, config=None):
+        from twin_server.app import create_app
+
+        clock = FakeClock()
+        client = _make_client(handler)
+        app = create_app(
+            clock=clock,
+            config=config or _live_config(),
+            iotda_client=client,
+            tick_interval=3600.0,
+            broadcast_interval=3600.0,
+        )
+        return TestClient(app), clock, client
+
+    return build
+
+
+def test_live_health_reports_live_and_configured(live_factory):
+    client, _, _ = live_factory(lambda op, req: _shadow_response())
+    with client:
+        body = client.get("/api/v1/health").json()
+    assert body["mode"] == "live"
+    assert body["iotda_configured"] is True
+    assert body["status"] == "ok"
+
+
+def test_live_fleet_reads_shadow_via_sdk_and_reports_iotda_source(live_factory):
+    client, clock, fake = live_factory(lambda op, req: _shadow_response(event_time="20261226T115900Z"))
+    with client:
+        response = client.get("/api/v1/fleet")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["mode"] == "live"
+    demo = body["trucks"][0]
+    assert demo["truck_id"] == "DEMO-01"
+    assert demo["kind"] == "real"
+    assert demo["device_id"] == "1a2b3c4d5e_truck-02-board-01"
+    assert demo["online"] is True
+    assert demo["telemetry"] == {
+        "Temp": 23.4,
+        "Humi": 56,
+        "LightPct": 18,
+        "AmbientOn": True,
+        "MotorArmed": True,
+        "SpeedPct": 40,
+        "FanPct": 0,
+        "ActuatorMode": "LOAD",
+        "SafetyHold": False,
+        "LampMask": 21,
+    }
+    source = demo["telemetry_source"]
+    assert source["kind"] == "iotda_shadow"
+    assert source["observed_at"] == "2026-12-26T12:00:00.000Z"
+    assert source["reported_at"] == "2026-12-26T11:59:00.000Z"
+    assert source["age_ms"] == 60000
+
+    # 确认官方 SDK 请求对象字段
+    op, request = fake.calls[-1]
+    assert op == "ShowDeviceShadow"
+    assert request.device_id == "1a2b3c4d5e_truck-02-board-01"
+    assert request.instance_id == "inst-test"
+
+    # SIM-02 保持本地仿真
+    sim = body["trucks"][1]
+    assert sim["kind"] == "sim"
+    assert sim["telemetry_source"]["kind"] == "sim"
+
+
+def test_live_shadow_tolerates_string_values_from_platform(live_factory):
+    props = {
+        "Temp": "23.4",
+        "Humi": "56",
+        "LightPct": "62",
+        "AmbientOn": "true",
+        "MotorArmed": "false",
+        "SpeedPct": "0",
+        "FanPct": "0",
+        "ActuatorMode": "IDLE",
+        "SafetyHold": "false",
+        "LampMask": "2",
+    }
+    client, _, _ = live_factory(lambda op, req: _shadow_response(properties=props))
+    with client:
+        demo = client.get("/api/v1/fleet").json()["trucks"][0]
+    assert demo["telemetry"]["Temp"] == 23.4
+    assert demo["telemetry"]["Humi"] == 56
+    assert demo["telemetry"]["AmbientOn"] is True
+    assert demo["telemetry"]["MotorArmed"] is False
+    assert demo["telemetry"]["LampMask"] == 2
+
+
+def test_live_control_proxy_sends_command_and_reports_confirmed(live_factory):
+    paras = {"throttle": 40, "steer": 0, "duration_ms": 300}
+
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            return _command_response(paras=request.body.paras)
+        return _shadow_response()
+
+    client, _, fake = live_factory(handler)
+    with client:
+        response = client.post(
+            "/api/v1/control-proxy",
+            json={
+                "truck_id": "DEMO-01",
+                "service_id": "SmartCockpit",
+                "command_name": "VehicleMotion",
+                "paras": paras,
+            },
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["command_id"] == "cmd-1"
+    assert body["service_id"] == "SmartCockpit"
+    assert body["command_name"] == "VehicleMotion"
+    assert body["paras"] == paras
+    assert body["result_code"] == 0
+    assert body["response_paras"] == paras
+    assert body["completed_at"].endswith("Z")
+
+    op, command = fake.calls[-1]
+    assert op == "CreateCommand"
+    assert command.device_id == "1a2b3c4d5e_truck-02-board-01"
+    assert command.instance_id == "inst-test"
+    assert command.body.service_id == "SmartCockpit"
+    assert command.body.command_name == "VehicleMotion"
+    assert command.body.paras == paras
+
+
+@pytest.mark.parametrize(
+    "status,code,http,error_code",
+    [
+        (401, "APIGW.0301", 401, "UNAUTHORIZED"),
+        (403, "APIGW.0302", 403, "FORBIDDEN"),
+        (404, "IOTDA.000002", 404, "NOT_FOUND"),
+        (500, "IOTDA.000001", 502, "IOTDA_ERROR"),
+    ],
+)
+def test_live_upstream_http_errors_map_to_error_envelope(live_factory, status, code, http, error_code):
+    def handler(operation, request):
+        raise _sdk_error(status, code)
+
+    client, _, _ = live_factory(handler)
+    with client:
+        response = client.post(
+            "/api/v1/control-proxy",
+            json={
+                "truck_id": "DEMO-01",
+                "service_id": "SmartCockpit",
+                "command_name": "CarEnable",
+                "paras": {"armed": True},
+            },
+        )
+    assert response.status_code == http
+    body = response.json()
+    assert body["error"]["code"] == error_code
+    assert body["error"]["details"]["http_status"] == status
+    assert body["error"]["details"]["operation"] == "CreateCommand"
+    assert "message" in body["error"]
+
+
+def test_live_shadow_401_and_connection_failure_on_fleet(live_factory):
+    client, _, _ = live_factory(lambda op, req: (_ for _ in ()).throw(_sdk_error(401)))
+    with client:
+        response = client.get("/api/v1/fleet")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHORIZED"
+
+    from huaweicloudsdkcore.exceptions.exceptions import ConnectionException
+
+    client, _, _ = live_factory(
+        lambda op, req: (_ for _ in ()).throw(ConnectionException("Connection refused"))
+    )
+    with client:
+        response = client.get("/api/v1/fleet")
+    assert response.status_code == 502
+    body = response.json()["error"]
+    assert body["code"] == "IOTDA_ERROR"
+    assert body["details"]["operation"] == "ShowDeviceShadow"
+    assert body["details"]["cause"] == "ConnectionException"
+
+
+def test_live_device_offline_and_timeout_codes_map_to_503_and_504(live_factory):
+    def offline(operation, request):
+        return _command_response(error_code="IOTDA.014016")
+
+    client, _, _ = live_factory(offline)
+    with client:
+        response = client.post(
+            "/api/v1/control-proxy",
+            json={
+                "truck_id": "DEMO-01",
+                "service_id": "SmartCockpit",
+                "command_name": "CarEnable",
+                "paras": {"armed": True},
+            },
+        )
+    assert response.status_code == 503
+    body = response.json()["error"]
+    assert body["code"] == "VEHICLE_OFFLINE"
+    assert body["details"] == {
+        "truck_id": "DEMO-01",
+        "device_id": "1a2b3c4d5e_truck-02-board-01",
+        "iotda_error_code": "IOTDA.014016",
+    }
+
+    def no_subscription(operation, request):
+        return _command_response(error_code="IOTDA.014112")
+
+    client, _, _ = live_factory(no_subscription)
+    with client:
+        response = client.post(
+            "/api/v1/control-proxy",
+            json={
+                "truck_id": "DEMO-01",
+                "service_id": "SmartCockpit",
+                "command_name": "CarEnable",
+                "paras": {"armed": True},
+            },
+        )
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "VEHICLE_OFFLINE"
+
+    def timed_out(operation, request):
+        return _command_response(error_code="IOTDA.014111")
+
+    client, _, _ = live_factory(timed_out)
+    with client:
+        response = client.post(
+            "/api/v1/control-proxy",
+            json={
+                "truck_id": "DEMO-01",
+                "service_id": "SmartCockpit",
+                "command_name": "VehicleMotion",
+                "paras": {"throttle": 10, "steer": 0, "duration_ms": 200},
+            },
+        )
+    assert response.status_code == 504
+    body = response.json()["error"]
+    assert body["code"] == "IOTDA_TIMEOUT"
+    assert body["details"] == {
+        "command_name": "VehicleMotion",
+        "iotda_error_code": "IOTDA.014111",
+    }
+
+
+def test_live_vehicle_rejected_maps_to_409_with_result_code(live_factory):
+    def handler(operation, request):
+        return _command_response(result_code=2, paras=None)
+
+    client, _, _ = live_factory(handler)
+    with client:
+        response = client.post(
+            "/api/v1/control-proxy",
+            json={
+                "truck_id": "DEMO-01",
+                "service_id": "SmartCockpit",
+                "command_name": "VehicleMotion",
+                "paras": {"throttle": 40, "steer": 0, "duration_ms": 300},
+            },
+        )
+    assert response.status_code == 409
+    body = response.json()["error"]
+    assert body["code"] == "VEHICLE_REJECTED"
+    assert body["details"] == {
+        "command_name": "VehicleMotion",
+        "result_code": 2,
+        "response": None,
+    }
+
+
+def test_live_event_safety_hold_records_failed_commands_when_vehicle_offline(live_factory):
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            return _command_response(error_code="IOTDA.014016")
+        return _shadow_response()
+
+    client, _, _ = live_factory(handler)
+    event = {
+        "event_id": "9d81c4a2-1f3e-4b7a-8c55-2e9f1d7a6b30",
+        "truck_id": "DEMO-01",
+        "scenario": "ADAS",
+        "event_type": "ADAS_COLLISION_RISK",
+        "severity": "HIGH",
+        "label": "person",
+        "confidence": 0.74,
+        "distance_m": 4.2,
+        "bbox": [0.30, 0.35, 0.52, 0.90],
+        "frame_source": "sample",
+        "frame_id": "road-000201",
+        "occurred_at": "2026-12-26T12:00:00.500Z",
+        "debounce": {"confirm_frames": 5, "cooldown_ms": 5000, "suppressed_count": 0},
+    }
+    with client:
+        client.post("/api/v1/tasks", json={"truck_id": "DEMO-01", "task_type": "HAUL"})
+        response = client.post("/api/v1/trucks/DEMO-01/events", json=event)
+        task = client.get("/api/v1/tasks").json()["tasks"][0]
+    assert response.status_code == 202
+    body = response.json()
+    assert body["task_status"] == "SAFETY_HOLD"
+    assert task["status"] == "SAFETY_HOLD"
+    assert body["commands"] == [
+        {
+            "command_name": "CarEnable",
+            "paras": {"armed": False},
+            "status": "failed",
+            "error_code": "VEHICLE_OFFLINE",
+        },
+        {
+            "command_name": "ActuatorAction",
+            "paras": {"mode": "ALARM", "alarm": True},
+            "status": "failed",
+            "error_code": "VEHICLE_OFFLINE",
+        },
+    ]
+
+
+def test_live_event_safety_hold_records_confirmed_commands(live_factory):
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            return _command_response(result_code=0, paras=request.body.paras)
+        return _shadow_response()
+
+    client, _, fake = live_factory(handler)
+    event = {
+        "event_id": "3f2a9c1e-7b4d-4e8a-9c21-5d6f7a8b9c0d",
+        "truck_id": "DEMO-01",
+        "scenario": "HELMET",
+        "event_type": "NO_HELMET",
+        "severity": "CRITICAL",
+        "label": "head",
+        "confidence": 0.87,
+        "distance_m": None,
+        "bbox": [0.41, 0.22, 0.58, 0.61],
+        "frame_source": "camera",
+        "frame_id": "road-000173",
+        "occurred_at": "2026-12-26T12:00:00.123Z",
+        "debounce": {"confirm_frames": 3, "cooldown_ms": 3000, "suppressed_count": 2},
+    }
+    with client:
+        response = client.post("/api/v1/trucks/DEMO-01/events", json=event)
+    assert response.status_code == 202
+    body = response.json()
+    assert body["task_status"] is None
+    assert body["commands"] == [
+        {
+            "command_name": "CarEnable",
+            "paras": {"armed": False},
+            "status": "confirmed",
+            "result_code": 0,
+        },
+        {
+            "command_name": "ActuatorAction",
+            "paras": {"mode": "ALARM", "alarm": True},
+            "status": "confirmed",
+            "result_code": 0,
+        },
+    ]
+    sent = [request.body.command_name for op, request in fake.calls if op == "CreateCommand"]
+    assert sent == ["CarEnable", "ActuatorAction"]
+
+
+def test_live_without_credentials_returns_401_envelope(live_factory):
+    config = parse_config({"mode": "live", "iotda": {"region": "cn-north-4"}})
+    client, _, _ = live_factory(lambda op, req: _shadow_response(), config=config)
+    with client:
+        health = client.get("/api/v1/health").json()
+        assert health["mode"] == "live"
+        assert health["iotda_configured"] is False
+        response = client.get("/api/v1/fleet")
+        assert response.status_code == 401
+        body = response.json()["error"]
+        assert body["code"] == "UNAUTHORIZED"
+        assert body["details"]["operation"] == "ShowDeviceShadow"
+        assert body["details"]["cause"] == "iotda_credentials_missing"
+
+
+def test_unexpected_backend_failure_returns_500_internal_error_envelope():
+    from twin_server.app import create_app
+
+    class BrokenBackend:
+        mode = "mock"
+        iotda_configured = False
+
+        def device_id_for(self, truck_id):
+            return None
+
+        def poll(self, now):
+            raise RuntimeError("boom")
+
+        def refresh(self, truck_id, now, *, allow_failure=False):
+            raise RuntimeError("boom")
+
+        def read_telemetry(self, truck_id, now):
+            raise RuntimeError("boom")
+
+        def send_command(self, truck_id, command_name, paras, now):
+            raise RuntimeError("boom")
+
+    app = create_app(
+        clock=FakeClock(),
+        backend=BrokenBackend(),
+        tick_interval=3600.0,
+        broadcast_interval=3600.0,
+    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/api/v1/fleet")
+    assert response.status_code == 500
+    body = response.json()["error"]
+    assert body["code"] == "INTERNAL_ERROR"
+    assert body["details"]["request_id"].startswith("req-")
+
+
+def test_live_vehicle_rejected_with_result_code_one_maps_to_409(live_factory):
+    def handler(operation, request):
+        return _command_response(result_code=1, paras=None)
+
+    client, _, _ = live_factory(handler)
+    with client:
+        response = client.post(
+            "/api/v1/control-proxy",
+            json={
+                "truck_id": "DEMO-01",
+                "service_id": "SmartCockpit",
+                "command_name": "AmbientStrip",
+                "paras": {"on": True},
+            },
+        )
+    assert response.status_code == 409
+    body = response.json()["error"]
+    assert body["code"] == "VEHICLE_REJECTED"
+    assert body["details"]["result_code"] == 1
+    assert body["details"]["command_name"] == "AmbientStrip"
+
+
+def test_live_event_records_rejected_commands_when_device_rejects(live_factory):
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            return _command_response(result_code=2, paras=None)
+        return _shadow_response()
+
+    client, _, _ = live_factory(handler)
+    event = {
+        "event_id": "c0a71b5e-2d9f-4c36-a8e4-6b1f3d9e2c77",
+        "truck_id": "DEMO-01",
+        "scenario": "DMS",
+        "event_type": "DMS_DRIVER_ALERT",
+        "severity": "CRITICAL",
+        "label": "Phone",
+        "confidence": 0.91,
+        "distance_m": None,
+        "bbox": [0.52, 0.40, 0.68, 0.66],
+        "frame_source": "camera",
+        "frame_id": "cab-000305",
+        "occurred_at": "2026-12-26T12:07:10.000Z",
+        "debounce": {"confirm_frames": 4, "cooldown_ms": 8000, "suppressed_count": 1},
+    }
+    with client:
+        response = client.post("/api/v1/trucks/DEMO-01/events", json=event)
+    assert response.status_code == 202
+    body = response.json()
+    assert body["commands"] == [
+        {
+            "command_name": "CarEnable",
+            "paras": {"armed": False},
+            "status": "rejected",
+            "result_code": 2,
+        },
+        {
+            "command_name": "ActuatorAction",
+            "paras": {"mode": "ALARM", "alarm": True},
+            "status": "rejected",
+            "result_code": 2,
+        },
+    ]
+
+
+def test_live_shadow_without_event_time_reports_null_reported_at(live_factory):
+    client, _, _ = live_factory(lambda op, req: _shadow_response(event_time=None))
+    with client:
+        demo = client.get("/api/v1/fleet").json()["trucks"][0]
+    assert demo["telemetry_source"] == {
+        "kind": "iotda_shadow",
+        "observed_at": "2026-12-26T12:00:00.000Z",
+        "reported_at": None,
+        "age_ms": 0,
+    }
+
+
+def test_live_geofence_ramp_policy_sends_confirmed_edge_policy(live_factory):
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            return _command_response(result_code=0, paras=request.body.paras)
+        return _shadow_response()
+
+    client, _, fake = live_factory(handler)
+    with client:
+        response = client.post(
+            "/api/v1/trucks/DEMO-01/geofence-events",
+            json={"zone": "RAMP_ZONE", "event": "enter", "at": "2026-12-26T12:00:10.000Z"},
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["commands"] == [
+        {
+            "command_name": "EdgePolicy",
+            "paras": {"auto_headlight": True, "auto_fan": True, "speed_limit_pct": 40},
+            "status": "confirmed",
+            "result_code": 0,
+        }
+    ]
+    sent = [request for op, request in fake.calls if op == "CreateCommand"]
+    assert sent[0].body.command_name == "EdgePolicy"
+    assert sent[0].body.paras["speed_limit_pct"] == 40

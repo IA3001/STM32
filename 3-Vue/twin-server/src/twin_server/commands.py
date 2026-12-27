@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+from typing import Any
+
+from .errors import validation_error
+
+SERVICE_ID = "SmartCockpit"
+
+ACTUATOR_MODES = ("IDLE", "LOAD", "DUMP", "ALARM")
+
+
+def _is_int(value: object) -> bool:
+    return type(value) is int
+
+
+def _is_bool(value: object) -> bool:
+    return type(value) is bool
+
+
+def _require_bool(paras: dict[str, Any], key: str, field: str) -> bool:
+    value = paras.get(key)
+    if not _is_bool(value):
+        raise validation_error(field, "必须是布尔值")
+    return value
+
+
+def _require_int(paras: dict[str, Any], key: str, field: str, low: int, high: int) -> int:
+    value = paras.get(key)
+    if not _is_int(value):
+        raise validation_error(field, "必须是整数")
+    if value < low or value > high:
+        raise validation_error(field, f"必须在 {low}..{high} 之间")
+    return value
+
+
+def _require_exact_keys(paras: dict[str, Any], keys: set[str], field: str) -> None:
+    missing = sorted(keys - set(paras))
+    extra = sorted(set(paras) - keys)
+    if missing:
+        raise validation_error(field + "." + missing[0], "缺少必填参数")
+    if extra:
+        raise validation_error(field + "." + extra[0], "不支持的参数")
+
+
+def validate_command(
+    service_id: object, command_name: object, paras: object, *, field: str = "paras"
+) -> dict[str, Any]:
+    """按契约 2.3–2.8 校验一条 SmartCockpit 命令，返回规范化后的请求。"""
+    if not isinstance(service_id, str) or service_id != SERVICE_ID:
+        raise validation_error("service_id", "必须是 SmartCockpit")
+    if not isinstance(command_name, str):
+        raise validation_error("command_name", "必须是字符串")
+    if not isinstance(paras, dict):
+        raise validation_error(field, "必须是对象")
+    if command_name == "AmbientStrip":
+        _require_exact_keys(paras, {"on"}, field)
+        normalized = {"on": _require_bool(paras, "on", field + ".on")}
+    elif command_name == "CarEnable":
+        _require_exact_keys(paras, {"armed"}, field)
+        normalized = {"armed": _require_bool(paras, "armed", field + ".armed")}
+    elif command_name == "VehicleMotion":
+        _require_exact_keys(paras, {"throttle", "steer", "duration_ms"}, field)
+        normalized = {
+            "throttle": _require_int(paras, "throttle", field + ".throttle", -100, 100),
+            "steer": _require_int(paras, "steer", field + ".steer", -100, 100),
+            "duration_ms": _require_int(paras, "duration_ms", field + ".duration_ms", 100, 2000),
+        }
+    elif command_name == "ActuatorAction":
+        _require_exact_keys(paras, {"mode", "alarm"}, field)
+        mode = paras.get("mode")
+        if not isinstance(mode, str) or mode not in ACTUATOR_MODES:
+            raise validation_error(field + ".mode", "必须是 IDLE、LOAD、DUMP、ALARM 之一")
+        normalized = {"mode": mode, "alarm": _require_bool(paras, "alarm", field + ".alarm")}
+    elif command_name == "EdgePolicy":
+        _require_exact_keys(paras, {"auto_headlight", "auto_fan", "speed_limit_pct"}, field)
+        normalized = {
+            "auto_headlight": _require_bool(paras, "auto_headlight", field + ".auto_headlight"),
+            "auto_fan": _require_bool(paras, "auto_fan", field + ".auto_fan"),
+            "speed_limit_pct": _require_int(paras, "speed_limit_pct", field + ".speed_limit_pct", 20, 100),
+        }
+    else:
+        raise validation_error("command_name", "不是 SmartCockpit 支持的命令")
+    return {"service_id": SERVICE_ID, "command_name": command_name, "paras": normalized}
