@@ -37,6 +37,27 @@ Copy-Item .env.example .env.local
 
 Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `stop.ps1 -Port <旧端口>` 停止，再按新配置启动。静态部署需重新构建才能更新导航链接。`VITE_*` 是浏览器可见的配置，只填写可公开的信息。实验大屏当前提供本地车况，IoTDA 凭据待服务端接入真实车况时配置。 [华为云控制台取值指南](../docs/iotda-console-guide.md) · [Vite 环境变量文档](https://vite.dev/guide/env-and-mode)
 
+## 孪生与调度服务端
+
+`twin-server/` 是基于 `uv` + FastAPI 的本地数字孪生与调度服务端，串联实车影子、AI 安全事件、电子围栏与 3D 调度大屏。接口（REST 与 WebSocket `/api/v1/ws`）以[跨端协议契约](../docs/smartmine-contract.md#6-孪生服务-rest-api)为准，默认端口 `8000`，默认只绑定 `127.0.0.1`。需要 `uv` 与 Python 3.11+。
+
+| 操作 | 命令（在 `3-Vue/twin-server/` 运行） |
+| --- | --- |
+| 启动（默认 `mock`，零凭据） | `uv run twin-server` |
+| 指定模式/地址/端口 | `uv run twin-server --mode live --host 0.0.0.0 --port 8000` |
+| 使用另一份本机配置 | `uv run twin-server --config D:\path\to\config.local.toml` |
+| 自动化测试 | `uv run pytest` |
+| 健康检查 | `http://127.0.0.1:8000/api/v1/health` |
+
+| 模式 | 行为 | 所需配置 |
+| --- | --- | --- |
+| `mock`（默认） | 内存闭环模拟两辆车（`DEMO-01` 由命令驱动、`SIM-02` 自动循环作业），调度、围栏、事件、命令回执全部本地生效。 | 无 |
+| `live` | `DEMO-01` 经华为云官方 IoTDA Python SDK（`huaweicloudsdkiotda`）轮询设备影子（`ShowDeviceShadow`）并代理下发 `SmartCockpit` 命令（`CreateCommand`）；`SIM-02` 仍本地仿真。 | 本机 `config.local.toml` 的 `[iotda]` 项 |
+
+本机配置模板在 [`twin-server/config.example.toml`](twin-server/config.example.toml)，复制为同目录 `config.local.toml` 后填写；模板与 `config.local.toml` 均不动仓库，真实凭据只留本机。服务自身不做鉴权（见契约 13.1），只在可信局域网内开放 `--host`；401、403 只来自 IoTDA 上游。`live` 模式缺少凭据时，依赖影子的接口返回 `401 UNAUTHORIZED` 结构化错误。上游错误（鉴权、权限、离线、超时、设备拒绝）统一按[契约错误包络](../docs/smartmine-contract.md#11-错误码表)返回。
+
+大屏接入时，Vue 开发服务器把 `/api`（与 `/api/v1/ws`）代理到 `http://127.0.0.1:8000`，页面保持同源；代理配置由大屏实现维护。`VITE_*` 只放可公开配置，不写 IoTDA 凭据。**当前已验证范围**：`mock` 模式全链路、`live` 模式下经注入的 fake IoTDA 客户端验证的影子查询、命令下发与各类上游错误映射；未使用真实华为云凭据或实车验证。
+
 ## 步行和驾驶
 
 1. 全局视角支持拖动旋转、滚轮缩放和右键平移。点「接管作业员」切换到跟随视角。
