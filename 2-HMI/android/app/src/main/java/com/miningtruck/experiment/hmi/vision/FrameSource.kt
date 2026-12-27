@@ -122,17 +122,19 @@ internal class CameraFrameSource(
     private var lastFrameAt: Long? = null
     private var sequence = 0L
     private var epoch = 0L
+    private var closed = false
 
     override fun selectScenario(scenario: VisionScenario) = Unit
 
     @Synchronized
     fun isStreaming(streamEpoch: Long? = null): Boolean =
-        (streamEpoch == null || streamEpoch == epoch) &&
+        !closed && (streamEpoch == null || streamEpoch == epoch) &&
             lastFrameAt?.let { elapsedMs() - it < FRAME_TIMEOUT_MS } == true
 
     /** Atomically replace the pending frame. A stream that resumes past the timeout gets a new epoch. */
     @Synchronized
     fun submit(image: RawImage, timestampMs: Long? = null) {
+        if (closed) return
         if (!isStreaming()) epoch++
         lastFrameAt = elapsedMs()
         sequence++
@@ -142,6 +144,12 @@ internal class CameraFrameSource(
 
     @Synchronized
     fun discardPending() {
+        latest = null
+    }
+
+    @Synchronized
+    fun close() {
+        closed = true
         latest = null
     }
 

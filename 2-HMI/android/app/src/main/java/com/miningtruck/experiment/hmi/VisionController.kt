@@ -94,7 +94,8 @@ internal class VisionController(
         if (scenario == next) return
         scenario = next
         sampleIndex = 0
-        cameraSource?.discardPending()
+        stopCameraStream()
+        startCameraStream()
         cloud.selectScenario(next.name)
         restartLoop()
     }
@@ -135,7 +136,7 @@ internal class VisionController(
         if (!running || sourceKind != FRAME_SOURCE_CAMERA || cameraBinder != null) return
         val source = CameraFrameSource()
         cameraSource = source
-        cameraBinder = CameraXFrameBinder(appContext, owner, view, source) { message ->
+        cameraBinder = CameraXFrameBinder(appContext, owner, view, source, scenario) { message ->
             if (cameraSource === source) {
                 stopCameraStream()
                 restartLoop()
@@ -145,6 +146,7 @@ internal class VisionController(
     }
 
     private fun stopCameraStream() {
+        cameraSource?.close()
         cameraSource = null
         cameraBinder?.stop()
         cameraBinder = null
