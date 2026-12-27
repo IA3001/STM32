@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { formatFirmwareReceipt, readBenchStatus, sendCanCommand } from './benchApi'
+import { formatFirmwareReceipt, formatTransmission, readBenchStatus, sendCanCommand } from './benchApi'
 import type { ActuatorMode, AmbientState, BenchStatus, CanCommand, CommandResult, CommandStatus, Mode } from './benchApi'
 
 interface LogEntry {
@@ -9,6 +9,7 @@ interface LogEntry {
   command: string
   frame: CommandResult['frame'] | null
   receipt: string
+  transmission: string
   status: CommandStatus
   error: string | null
 }
@@ -27,8 +28,8 @@ const statusLabels: Record<CommandStatus, string> = {
   simulated: '虚拟执行',
   adapter_accepted: '适配器已受理',
   firmware_confirmed: '固件已确认',
-  confirmation_failed: '未获固件确认',
-  error: '发送失败',
+  confirmation_failed: '未获固件确认（执行未知）',
+  error: '命令未获确认',
 }
 
 const mode = ref<Mode>('virtual')
@@ -129,12 +130,13 @@ async function submit(request: CanCommand, command: string) {
   try {
     const result = await sendCanCommand(commandMode, request)
     addLog(commandMode, { command, frame: result.frame, status: result.status, error: result.error,
-      receipt: formatFirmwareReceipt(result.firmware) })
+      receipt: formatFirmwareReceipt(result.firmware), transmission: formatTransmission(result) })
     error.value = result.error ?? ''
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : '无法运行台架命令。'
     error.value = message
-    addLog(commandMode, { command, frame: null, status: 'error', error: message, receipt: '' })
+    addLog(commandMode, { command, frame: null, status: 'error', error: message, receipt: '',
+      transmission: commandMode === 'hardware' ? '发送状态未知' : '' })
   } finally {
     try {
       benches.value = await readBenchStatus()
@@ -254,6 +256,7 @@ async function submit(request: CanCommand, command: string) {
                 <td><code>{{ entry.frame?.data ?? '—' }}</code></td>
                 <td class="result-cell">
                   <span class="result" :data-status="entry.status">{{ statusLabels[entry.status] }}</span>
+                  <p v-if="entry.transmission" class="entry-receipt">{{ entry.transmission }}</p>
                   <p v-if="entry.receipt" class="entry-receipt"><code>{{ entry.receipt }}</code></p>
                   <p v-if="entry.error" class="entry-error">{{ entry.error }}</p>
                 </td>

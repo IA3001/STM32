@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { formatFirmwareReceipt, sendCanCommand } from '../benchApi'
+import { formatFirmwareReceipt, formatTransmission, sendCanCommand } from '../benchApi'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -18,6 +18,13 @@ it('sends all three controls through their same-origin JSON endpoints', async ()
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     })
   }
+})
+
+it('distinguishes a blocked send, a transmit attempt and adapter acceptance', () => {
+  expect(formatTransmission({ mode: 'hardware', transmit_attempted: false, adapter_accepted: false })).toBe('未调用适配器发送')
+  expect(formatTransmission({ mode: 'hardware', transmit_attempted: true, adapter_accepted: false })).toBe('已尝试发送，未获适配器受理')
+  expect(formatTransmission({ mode: 'hardware', transmit_attempted: true, adapter_accepted: true })).toBe('适配器已受理，不代表总线送达')
+  expect(formatTransmission({ mode: 'virtual', transmit_attempted: false, adapter_accepted: false })).toBe('')
 })
 
 it('keeps extended and legacy receipt fields distinct from adapter acceptance', () => {

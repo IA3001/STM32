@@ -28,6 +28,8 @@ export interface CommandResult {
   status: CommandStatus
   command: string
   frame: { id: string; extended: boolean; bitrate: number; dlc: number; data: string }
+  transmit_attempted?: boolean
+  adapter_accepted: boolean
   firmware: FirmwareReceipt | null
   error: string | null
 }
@@ -45,6 +47,14 @@ export async function sendCanCommand(mode: Mode, { kind, ...fields }: CanCommand
   const result: CommandResult | { error: string } = await response.json()
   if (!('frame' in result)) throw new Error(result.error)
   return result
+}
+
+export function formatTransmission(result: Pick<CommandResult, 'mode' | 'transmit_attempted' | 'adapter_accepted'>): string {
+  if (result.mode !== 'hardware') return ''
+  if (result.adapter_accepted) return '适配器已受理，不代表总线送达'
+  if (result.transmit_attempted === false) return '未调用适配器发送'
+  if (result.transmit_attempted) return '已尝试发送，未获适配器受理'
+  return '发送状态未知'
 }
 
 export function formatFirmwareReceipt(receipt: FirmwareReceipt | null): string {
