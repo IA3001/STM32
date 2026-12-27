@@ -257,7 +257,12 @@ private fun VisionPanel(cloud: VehicleCloudViewModel, vision: VisionController) 
         }
     }
 
-    val bannerText = cloud.visionAlert ?: stringResource(R.string.vision_no_alert)
+    val idleText = stringResource(R.string.vision_no_alert)
+    val bannerText = cloud.visionAlert ?: when {
+        vision.scenario == VisionScenario.HELMET -> "装卸安检 · 请核实佩戴状态"
+        vision.review != null -> "道路风险 · 请留意下方提示"
+        else -> idleText
+    }
     val alertSeverity = vision.severity
     val bannerColor = when (alertSeverity) {
         "CRITICAL" -> Color(0xFF5A1F1F)
@@ -280,6 +285,7 @@ private fun VisionPanel(cloud: VehicleCloudViewModel, vision: VisionController) 
                 style = MaterialTheme.typography.titleMedium,
             )
         }
+        vision.review?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         cloud.visionReportStatus?.let { report ->
             Text(
                 text = report,
@@ -303,6 +309,10 @@ private fun VisionPanel(cloud: VehicleCloudViewModel, vision: VisionController) 
             ModeButton(R.string.scenario_helmet, vision.scenario == VisionScenario.HELMET) {
                 vision.selectScenario(VisionScenario.HELMET)
             }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            androidx.compose.material3.Switch(checked = vision.usesYolo11, onCheckedChange = { vision.toggleModel() })
+            Text(if (vision.usesYolo11) "第二组 · YOLO11" else "基线 · YOLOv8")
         }
         Text(
             text = stringResource(R.string.vision_scenario_hint),
@@ -480,6 +490,79 @@ private fun ModeButton(@StringRes label: Int, active: Boolean, onSelect: () -> U
 }
 
 @Composable
+private fun Cockpit(cloud: VehicleCloudViewModel, reading: VehicleTelemetry, temperature: String, humidity: String) {
+    val stages = listOf("TO_LOAD", "LOADING", "HAULING", "DUMPING", "COMPLETED")
+    val stage = cloud.currentTask?.status
+    val held = reading.safetyHold || stage == "SAFETY_HOLD"
+    val accent = if (held) Color(0xFFFF8779) else MaterialTheme.colorScheme.primary
+    Panel {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (cloud.cloudMode) cloudStatus(cloud) else "离线样例", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(when {
+                held -> "安全联锁 · 等待复位"
+                stage == null -> "暂无调度任务"
+                else -> cloud.currentTask?.taskId.orEmpty()
+            }, color = accent)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf("前往装料", "装料", "运输", "卸料", "完成").forEachIndexed { index, name ->
+                val active = !held && stages.indexOf(stage) == index
+                Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.small,
+                    color = if (active) accent else MaterialTheme.colorScheme.background) {
+                    Text(name, Modifier.padding(vertical = 9.dp), textAlign = TextAlign.Center,
+                        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val dial = @Composable {
+                Box(Modifier.width(172.dp).aspectRatio(1.25f), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val stroke = Stroke(10.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        val d = size.minDimension - stroke.width
+                        val start = Offset((size.width - d) / 2, stroke.width / 2)
+                        drawArc(Color(0xFF344853), 145f, 250f, false, start, Size(d, d), style = stroke)
+                        if (reading.speedPct != 0) drawArc(accent, 145f, 2.5f * kotlin.math.abs(reading.speedPct),
+                            false, start, Size(d, d), style = stroke)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${reading.speedPct}%", style = MaterialTheme.typography.headlineLarge, color = accent)
+                        Text("速度百分比", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            val metrics = @Composable {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricCard("温度", temperature, Modifier.weight(1f))
+                        MetricCard("湿度", humidity, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricCard("光照", "${reading.lightPct}%", Modifier.weight(1f))
+                        MetricCard("风扇", "${reading.fanPct}%", Modifier.weight(1f))
+                    }
+                }
+            }
+            if (maxWidth >= 510.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    dial()
+                    Box(Modifier.weight(1f)) { metrics() }
+                }
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { dial(); metrics() }
+            }
+        }
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (reading.motorArmed) "动力已解锁" else "动力已锁定")
+            Text(if (reading.ambientOn) "氛围灯 · 开" else "氛围灯 · 关", color = accent)
+        }
+        cloud.lampFeedback?.let { InfoLine("灯态回读", it) }
+    }
+}
+
+@Composable
 private fun StatusPanel(cloud: VehicleCloudViewModel) {
     val reading = cloud.telemetry
     if (reading != null) {
@@ -489,38 +572,8 @@ private fun StatusPanel(cloud: VehicleCloudViewModel) {
         val humidity = reading.humiPct?.let {
             stringResource(R.string.humidity_value, it)
         } ?: stringResource(R.string.humidity_waiting)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricCard(stringResource(R.string.temperature), temperature, Modifier.weight(1f))
-            MetricCard(stringResource(R.string.humidity), humidity, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricCard(
-                label = stringResource(R.string.light_pct),
-                value = stringResource(R.string.percent_value, reading.lightPct),
-                modifier = Modifier.weight(1f),
-            )
-            MetricCard(
-                label = stringResource(R.string.speed_pct),
-                value = stringResource(R.string.percent_value, reading.speedPct),
-                modifier = Modifier.weight(1f),
-            )
-        }
+        Cockpit(cloud, reading, temperature, humidity)
         Panel {
-            InfoLine(
-                stringResource(R.string.ambient_light),
-                stringResource(if (reading.ambientOn) R.string.value_on else R.string.value_off),
-            )
-            HorizontalDivider()
-            InfoLine(
-                stringResource(R.string.motor_armed),
-                stringResource(if (reading.motorArmed) R.string.value_armed else R.string.value_locked),
-            )
-            HorizontalDivider()
-            InfoLine(
-                stringResource(R.string.fan_pct),
-                stringResource(R.string.percent_value, reading.fanPct),
-            )
-            HorizontalDivider()
             InfoLine(stringResource(R.string.actuator_mode), reading.actuatorMode.name)
             HorizontalDivider()
             InfoLine(
@@ -620,6 +673,7 @@ private fun ControlsPanel(cloud: VehicleCloudViewModel) {
         }
     }
     Panel {
+        cloud.lampFeedback?.let { InfoLine("灯态回读", it) }
         Text(stringResource(R.string.command_section_ambient), style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(

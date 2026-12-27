@@ -18,19 +18,25 @@
 | 平板 ↔ Vue 仿真 | 演示模式计划使用同一辆虚拟矿卡的驾驶舱和前方道路两路画面；Android 侧已提供 `FrameSource` 抽象与 `VirtualDualFrameSource` 双路占位，跨设备实时取流仍待大屏组接入。实车模式对应平板前摄和后摄。 |
 | 平板 ↔ 数字孪生服务 | `TwinClient` 每 5 秒向 `TWIN_SERVER_URL` 提交心跳并取回当前调度任务，向 `/api/v1/trucks/{truck_id}/events` 上报 `DetectionEvent`；服务运行模式由 `/api/v1/health` 读取。 |
 
+## 小组融合
+
+车况总览显示速度百分比、环境四项和五阶段任务。真实氛围灯设备确认后，在车况总览刷新，核对晚于发送和前一采样的同值影子。回执和影子分别显示。
+
+「驾驶视觉」的模型开关对各场景独立生效。安全帽默认使用第二组模型，矿道和驾驶监测保留原权重作为默认值。[两组来源和回放验收](../docs/team-integration.md)
+
 ## 驾驶视觉（单引擎多模型 ONNX）
 
 「驾驶视觉」页已接入统一推理入口 `YoloOnnxEngine`（320×320 letterbox、灰边 114、`/255`、RGB→CHW，输出 `[1,4+C,2100]` 解码与逐类 NMS），通过 `VisionScenario` 配置表驱动三个场景：
 
 | 场景 | 模型与资产 | 类别与规则 | 事件 |
 | --- | --- | --- | --- |
-| `HELMET` 安全帽 | `assets/helmet3_trained.onnx` | `helmet/head/person`；`head` 未被 `helmet` 覆盖（IoU ≤ 0.4）→ 告警 | `NO_HELMET`，固定 `CRITICAL` |
+| `HELMET` 安全帽 | `assets/helmet11.onnx` 或 `assets/helmet3_trained.onnx` | `helmet/head/person`；完整单人画面连续三帧疑似未戴才告警 | `NO_HELMET`，固定 `CRITICAL` |
 | `ADAS` 矿道 | `assets/adas9.onnx` | 9 类道路目标；框高法单目测距 `d=0.8×图宽×H/框高`（行人 1.65 m / 车 1.5 m / 动物 0.6 m，框高 <0.04×图宽跳过），`<5 m` `CRITICAL`、`<10 m` `HIGH`，10–20 m 仅框底落入下 1/3 时 `HIGH`，近处低风险类别按位置加权 | `ADAS_COLLISION_RISK`，`HIGH`/`CRITICAL` |
 | `DMS` 驾驶 | `assets/dms6_best.onnx` | `Open Eye/Closed Eye/Cigarette/Phone/Seatbelt`；`Phone` `CRITICAL`，`Closed Eye`/`Cigarette` 及“有眼部框但未见 `Seatbelt`” `HIGH` | `DMS_DRIVER_ALERT`，`HIGH`/`CRITICAL` |
 
 - 场景判定后经 `VisionDebouncer` 按契约 [9] 语义做连续帧确认（`HELMET=3`、`ADAS=5`、`DMS=5`）与冷却抑制（`3000/5000/4000 ms`），`occurred_at` 取连续命中第一帧，事件 `event_id` 为 UUID v4；`suppressed_count` 为该次事件前被冷却抑制的次数。满足确认且冷却结束的 `HIGH`/`CRITICAL` 事件由 `VisionController` 触发本地蜂鸣/震动（`ToneGenerator` + `Vibrator`，需 `VIBRATE` 权限），并通过 `VehicleCloudViewModel.submitDetectionEvent` 调用 `TwinClient` 上报孪生服务（触发 `SAFETY_HOLD`）；写入 `visionAlert` 横幅。
 - `FrameSource` 抽象：`SampleFrameSource` 回放内置样本图（`assets/samples/`），`CameraFrameSource` 接收 CameraX `ImageAnalysis` 实时帧（`RGBA_8888`、KEEP_ONLY_LATEST，页面按需请求 `CAMERA` 权限），`VirtualDualFrameSource` 预留大屏双路虚拟帧（`ROAD` 优先 / `CAB`）扩展接口。无相机权限或模拟器时样本回放可完整演示检测框、告警横幅与事件上报。
-- 模型与样本：三份 ONNX 随应用资产以 `ZIP_STORED` 打包，内置样本为项目原创的合成插画，不是现场照片或模型精度评估数据。来源与回放方式见 [Android README](android/README.md#驾驶视觉与视觉模型)，本轮软件证据及真机待测项见 [#10 回归记录](../docs/t9-regression.txt)。
+- 模型与样本：七份 ONNX 随应用资产以 `ZIP_STORED` 打包，内置样本含原有插画及第二组合成回放图，不是现场照片或模型精度评估数据。来源与回放方式见 [Android README](android/README.md#驾驶视觉与视觉模型)，本轮软件证据及真机待测项见 [#10 回归记录](../docs/t9-regression.txt)。
 
 ## 车机组接下来做什么
 

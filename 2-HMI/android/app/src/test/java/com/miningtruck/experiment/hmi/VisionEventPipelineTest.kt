@@ -133,6 +133,72 @@ class VisionEventPipelineTest {
     private fun syntheticSource(playback: SamplePlayback = SamplePlayback()) =
         SampleFrameSource(playback) { RawImage(640, 480, IntArray(640 * 480)) }
 
+    @Test
+    fun `多人和截断的裸头框不能触发单人安检联锁`() {
+        val out = zeroOutput(7)
+        setAnchorFor640x480(out, 0, 0f, 80f, 100f, 170f, 1, 0.9f)
+        var time = 0L
+        val pipe = pipeline(FakeSession(out)) { time += 200L; time }
+        pipe.selectScenario(VisionScenario.HELMET)
+        pipe.selectSource(syntheticSource())
+        repeat(3) { assertNull(pipe.processNext()!!.emittedEvent) }
+        setAnchorFor640x480(out, 0, 40f, 80f, 100f, 170f, 1, 0.9f)
+        setAnchorFor640x480(out, 1, 200f, 80f, 300f, 170f, 1, 0.9f)
+        repeat(3) { assertNull(pipe.processNext()!!.emittedEvent) }
+    }
+
+    @Test
+    fun `双模型识别摩托车与交通锥并在切换模型后清除历史`() {
+        val users = zeroOutput(9)
+        val hazards = zeroOutput(6)
+        setAnchorFor640x480(users, 0, 120f, 120f, 260f, 350f, 2, 0.88f)
+        setAnchorFor640x480(hazards, 0, 310f, 140f, 390f, 280f, 0, 0.7f)
+        var time = 1000L
+        val pipe = VisionPipeline({ asset ->
+            FakeSession(when (asset) {
+                "road_user11.onnx" -> users
+                "road_hazard11.onnx" -> hazards
+                "adas9.onnx" -> zeroOutput(13)
+                else -> error(asset)
+            })
+        }) { time += 200L; time }
+        pipe.selectScenario(VisionScenario.ADAS)
+        pipe.selectSource(syntheticSource())
+        pipe.useYolo11(true)
+        repeat(4) { assertNull(pipe.processNext()!!.emittedEvent) }
+        val frame = pipe.processNext()!!
+        assertEquals("motorcycle", frame.emittedEvent?.label)
+        assertNull(frame.emittedEvent?.distanceM)
+        assertTrue(frame.review!!.contains("交通锥"))
+        pipe.useYolo11(false)
+        assertNull(pipe.processNext()!!.review)
+    }
+
+    @Test
+    fun `同类目标连续命中才确认道路风险并在前车消失后清除TTC`() {
+        val out = zeroOutput(9)
+        var time = 0L
+        val pipe = VisionPipeline({ FakeSession(if (it == "road_user11.onnx") out else zeroOutput(6)) }) {
+            time += 100L
+            time
+        }
+        pipe.selectScenario(VisionScenario.ADAS)
+        pipe.selectSource(syntheticSource())
+        pipe.useYolo11(true)
+        repeat(6) {
+            setAnchorFor640x480(out, 0, 130f, 120f, 260f, 350f, 1 + it % 2, 0.89f)
+            assertNull(pipe.processNext()!!.emittedEvent)
+        }
+        for (height in listOf(80f, 90f, 102f, 120f)) {
+            setAnchorFor640x480(out, 0, 180f, 120f, 320f, 120f + height, 3, 0.9f)
+            val frame = pipe.processNext()!!
+            if (height == 120f) assertTrue(frame.review!!.contains("TTC"))
+            assertNull(frame.emittedEvent)
+        }
+        out[7][0] = 0f
+        assertTrue(pipe.processNext()!!.review?.contains("TTC") != true)
+    }
+
     private fun pipeline(
         session: YoloSession,
         clock: () -> Long,

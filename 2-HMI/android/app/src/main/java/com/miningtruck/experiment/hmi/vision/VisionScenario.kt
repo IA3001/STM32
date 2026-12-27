@@ -194,6 +194,9 @@ internal enum class VisionScenario(
             helmets.any { YoloOnnxEngine.iou(head, it) > IOU_DEDUP }
 
         private fun riskLevelOf(detection: Detection, imageHeight: Int): Int {
+            if (detection.label == "motorcycle" || detection.label == "bicycle") {
+                return if (detection.y2 > imageHeight * 2f / 3f) 3 else 2
+            }
             val idx = ADAS_CLASS_INDEX[detection.label] ?: return 0
             var risk = ADAS_RISK[idx]
             if (detection.y2 > imageHeight * 2f / 3f && risk <= 2) risk++

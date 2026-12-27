@@ -9,40 +9,22 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
 import kotlin.math.roundToInt
 
 /** Android 侧资产加载：读取 ONNX 模型字节与样本图画成 [RawImage]。 */
 internal class AndroidAssetLoader(private val context: Context) {
-    private val modelCache = mutableMapOf<String, ByteArray>()
-    private val bitmapCache = mutableMapOf<String, RawImage?>()
+    private var lastSample: Pair<String, RawImage>? = null
 
-    fun modelBytes(assetName: String): ByteArray = modelCache.getOrPut(assetName) {
-        readAll(context.assets.open(assetName))
-    }
+    fun modelBytes(assetName: String): ByteArray = context.assets.open(assetName).use { it.readBytes() }
 
-    /** 解码样本图并缓存（ARGB_8888 像素）。 */
-    fun sampleImage(assetPath: String): RawImage? = bitmapCache.getOrPut(assetPath) {
-        val bitmap = context.assets.open(assetPath).use { input ->
-            BitmapFactory.decodeStream(input) ?: return@getOrPut null
-        }
+    fun sampleImage(assetPath: String): RawImage? {
+        lastSample?.let { if (it.first == assetPath) return it.second }
+        val bitmap = context.assets.open(assetPath).use { BitmapFactory.decodeStream(it) } ?: return null
         val raw = bitmap.toRawImage()
         bitmap.recycle()
-        raw
+        lastSample = assetPath to raw
+        return raw
     }
-
-    private fun readAll(input: InputStream): ByteArray =
-        input.use { stream ->
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val n = stream.read(buffer)
-                if (n <= 0) break
-                out.write(buffer, 0, n)
-            }
-            out.toByteArray()
-        }
 }
 
 /** Bitmap（任意配置）→ [RawImage]（ARGB_8888 像素数组）。 */
@@ -99,6 +81,32 @@ internal fun rgbaImageProxyToRawImage(
  */
 internal class LocalAlarmAlert(context: Context) {
     private val appContext = context.applicationContext
+    private var voice: android.media.MediaPlayer? = null
+
+    fun speak(key: String?) {
+        if (key == null) return
+        stopVoice()
+        runCatching {
+            val player = android.media.MediaPlayer()
+            voice = player
+            appContext.assets.openFd("voice/$key.wav").use {
+                player.setDataSource(it.fileDescriptor, it.startOffset, it.length)
+            }
+            player.setOnPreparedListener { if (voice === it) it.start() }
+            player.setOnCompletionListener { if (voice === it) stopVoice() }
+            player.setOnErrorListener { failed, _, _ ->
+                if (voice === failed) stopVoice()
+                true
+            }
+            player.prepareAsync()
+        }.onFailure { stopVoice() }
+    }
+
+    fun stopVoice() {
+        voice?.release()
+        voice = null
+    }
+
     private var tone: ToneGenerator? = null
     private var lastPlayedAtMs = 0L
 
@@ -139,6 +147,7 @@ internal class LocalAlarmAlert(context: Context) {
     }
 
     fun close() {
+        stopVoice()
         runCatching { tone?.release() }
         tone = null
     }

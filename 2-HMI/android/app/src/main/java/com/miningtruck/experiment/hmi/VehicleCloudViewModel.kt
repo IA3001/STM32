@@ -145,6 +145,14 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         }
     }
 
+    private var lampCheck by mutableStateOf<LampReadback?>(null)
+    val lampFeedback: String?
+        get() = lampCheck?.let { check ->
+            val state = if (check.on) "开灯" else "关灯"
+            if (cloudTelemetry?.let(check::matches) == true) "$state · 新采样一致"
+            else "$state · 待刷新核对"
+        }
+
     fun refresh() {
         val activeGateway = gateway ?: return
         if (busy) return
@@ -157,6 +165,12 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
                 when (val result = withContext(Dispatchers.IO) { activeGateway.readTelemetry() }) {
                     is GatewayResult.Success -> {
                         if (requestGeneration != generation) return@launch
+                        val previous = shadowTime(cloudTelemetry?.sampledAt)
+                        val incoming = shadowTime(result.value?.sampledAt)
+                        if (previous != null && (incoming == null || incoming <= previous)) {
+                            status = R.string.cloud_stale
+                            return@launch
+                        }
                         cloudTelemetry = result.value
                         status = if (result.value == null) R.string.cloud_no_reading else R.string.cloud_connected
                     }
@@ -193,13 +207,19 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         }
         val activeGateway = gateway ?: return
         busy = true
+        if (command is VehicleCommand.AmbientStrip) lampCheck = null
+        val sent = java.time.Instant.now()
         commandStatus = R.string.command_waiting
         val requestGeneration = generation
         viewModelScope.launch {
             try {
                 when (val result = withContext(Dispatchers.IO) { activeGateway.send(command) }) {
                     is GatewayResult.Success -> {
-                        if (requestGeneration == generation) applyReceipt(command, result.value)
+                        if (requestGeneration != generation) return@launch
+                        applyReceipt(command, result.value)
+                        if (command is VehicleCommand.AmbientStrip && result.value == CommandReceipt.Confirmed) {
+                            lampCheck = LampReadback(command.on, sent, cloudTelemetry?.sampledAt)
+                        }
                     }
                     is GatewayResult.HttpError -> {
                         if (requestGeneration != generation) return@launch
@@ -240,6 +260,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         twin = null
         config = null
         configStore.clear()
+        lampCheck = null
         cloudTelemetry = null
         sampleIndex = 0
         sampleVehicle = SampleVehicleGateway(sampleTelemetry.first())
@@ -339,6 +360,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         generation++
         this.config = config
         gateway = newGateway
+        lampCheck = null
         cloudTelemetry = null
         busy = false
         commandLabelRes = null

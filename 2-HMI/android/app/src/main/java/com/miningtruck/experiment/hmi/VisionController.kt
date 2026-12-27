@@ -51,7 +51,7 @@ internal class VisionController(
     private var sampleIndex = 0
     private val worker = Executors.newSingleThreadExecutor()
     private val workerDispatcher = worker.asCoroutineDispatcher()
-    private val previewCache = mutableMapOf<String, Bitmap?>()
+    private var previewKey: String? = null
 
     // Model sessions and frame selection are confined to the inference worker.
     private val pipeline = VisionPipeline(
@@ -66,6 +66,16 @@ internal class VisionController(
 
     var scenario by mutableStateOf(VisionScenario.ADAS)
         private set
+    private var enhanced by mutableStateOf(setOf(VisionScenario.HELMET))
+    val usesYolo11: Boolean get() = scenario in enhanced
+    var review by mutableStateOf<String?>(null)
+        private set
+
+    fun toggleModel() {
+        enhanced = if (usesYolo11) enhanced - scenario else enhanced + scenario
+        restartLoop()
+    }
+
     var sourceKind by mutableStateOf(FRAME_SOURCE_SAMPLE)
         private set
     var loading by mutableStateOf(false)
@@ -170,6 +180,9 @@ internal class VisionController(
         overlays = emptyList()
         severity = null
         banner = null
+        alarm.stopVoice()
+        review = null
+        previewKey = null
         preview = null
         frameId = null
         frameWidth = 0
@@ -190,6 +203,7 @@ internal class VisionController(
         val camera = cameraSource
         val usingCamera = sourceKind == FRAME_SOURCE_CAMERA
         val source: FrameSource = (if (usingCamera) camera else sampleSource) ?: return
+        val activeModel = usesYolo11
         val activeScenario = scenario
         loading = !usingCamera && activeScenario !in renderedScenarios
         val activeSampleIndex = sampleIndex
@@ -199,6 +213,7 @@ internal class VisionController(
                     pipeline.selectScenario(activeScenario)
                     workerScenario = activeScenario
                 }
+                pipeline.useYolo11(activeModel)
                 pipeline.selectSource(source)
                 pipeline.resetConfirmation()
                 if (!usingCamera) sampleSource.selectIndex(activeSampleIndex)
@@ -263,9 +278,13 @@ internal class VisionController(
         frameHeight = outcome.image.height
         val key = outcome.frameKey
         if (key != null && key.startsWith("samples/")) {
-            previewCache.getOrPut(key) { decodeAssetBitmap(key) }
-            preview = previewCache[key]
+            if (previewKey != key) {
+                preview = decodeAssetBitmap(key)
+                previewKey = key
+            }
         }
+        review = outcome.review
+        if (outcome.emittedEvent == null) alarm.speak(outcome.ttcVoice)
         val finding = outcome.finding
         if (finding != null) {
             severity = finding.severity
@@ -279,6 +298,17 @@ internal class VisionController(
         }
         outcome.emittedEvent?.let { event ->
             alarm.alert(outcome.alarmLevel)
+            alarm.speak(when (event.label) {
+                "head" -> "f_helmet_no"
+                "Closed Eye" -> "f_eye_l1"
+                "Phone" -> "f_phone"
+                "Seatbelt" -> "f_belt"
+                "Cigarette" -> "f_smoke"
+                "pedestrian" -> "f_adas_ped"
+                "animal" -> "f_adas_animal"
+                "pothole" -> "f_adas_pothole"
+                else -> outcome.ttcVoice ?: "f_adas_road"
+            })
             cloud.submitDetectionEvent(event, requestGeneration)
         }
     }
@@ -293,9 +323,6 @@ internal class VisionController(
         worker.execute { pipeline.close() }
         workerDispatcher.close()
         alarm.close()
-        previewCache.values.forEach { it?.recycle() }
-        previewCache.clear()
-        preview = null
     }
 
     companion object {

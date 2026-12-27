@@ -27,7 +27,7 @@ android {
 
     androidResources {
         // ONNX 模型必须按原样打包，不能被 AAPT 压缩（运行时按随机偏移直接映射）。
-        noCompress += listOf("onnx")
+        noCompress += listOf("onnx", "wav")
     }
 }
 

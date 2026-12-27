@@ -70,9 +70,12 @@ internal class SamplePlayback(private val samplesByScenario: Map<VisionScenario,
             VisionScenario.HELMET to listOf(
                 "synthetic_helmet_bare_head.jpg",
                 "synthetic_helmet_worn.jpg",
+                "07-helmet.png", "10-worker.png", "09-empty.png", "08-head.png", "11-worker.png",
             ),
             VisionScenario.ADAS to listOf(
                 "synthetic_adas_pedestrian.jpg",
+                "01-pedestrian.png", "02-bicycle.png", "12-motorcycle-far.png", "03-motorcycle.png",
+                "04-vehicle.png", "05-roadblock.png", "06-pothole.png", "09-empty.png", "13-animal.png",
             ),
             VisionScenario.DMS to listOf(
                 "synthetic_dms_closed_eye.jpg",

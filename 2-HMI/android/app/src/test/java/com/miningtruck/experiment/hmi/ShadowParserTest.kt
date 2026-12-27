@@ -5,8 +5,22 @@ import com.huaweicloud.sdk.iotda.v5.model.ShowDeviceShadowResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 
 class ShadowParserTest {
+    @Test
+    fun `氛围灯回读必须具有晚于发送和基线的采样时间且值一致`() {
+        val reading = sampleTelemetry.first().copy(ambientOn = true)
+        val sent = java.time.Instant.parse("2026-12-27T10:00:00Z")
+        val check = LampReadback(true, sent, "20261227T100001Z")
+        assertFalse(check.matches(reading.copy(sampledAt = null)))
+        assertFalse(check.matches(reading.copy(sampledAt = "20261227T100001Z")))
+        assertFalse(check.matches(reading.copy(sampledAt = "20261227T100002Z", ambientOn = false)))
+        assertTrue(check.matches(reading.copy(sampledAt = "20261227T100002Z")))
+        assertFalse(LampReadback(true, sent, null).matches(reading.copy(sampledAt = sent.toString())))
+    }
+
     private val mapper = ObjectMapper()
 
     private fun parse(json: String, deviceId: String = "1a2b3c4d5e_truck-02-board-01"): VehicleTelemetry? {

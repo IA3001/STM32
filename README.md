@@ -16,6 +16,10 @@
 | [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器发送氛围灯、动力、装卸/告警与限速帧并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |
 | [跨端协议契约](docs/smartmine-contract.md) | IoTDA 物模型、CAN 三条扩展帧、孪生服务 REST 与 WebSocket、引脚分配和错误码的唯一事实来源 | 接 #3–#9 的任务前先读[按任务取用](docs/smartmine-contract.md#13-按任务取用)。改完契约运行 `python -I tools/check_contract.py`。 |
 
+## 小组成果与演练
+
+车机的「驾驶视觉」可以按场景切换第二组 YOLO11 与基线权重。大屏首页选择「北采区演练」可离线测试第三组双车派单、司机放行和封路绕行。主矿区的仿真辅车也使用第三组车模。[成果来源、演示步骤与验证范围](docs/team-integration.md)
+
 ## v0.2 回归与现场验收
 
 [#10 软件回归记录、构建产物清单和手动验收表](docs/t9-regression.txt) 可供报告引用。先走宿主测试、离线样例和本机 Mock；ST-Link、真实 CAN、电机、传感器、IoTDA 和真机相机须另行现场采证。不要把旧记录或 Mock 回执当作本轮实物结果。

@@ -73,6 +73,11 @@ internal class VisionDebouncer(
         return emission
     }
 
+    fun interruptStreak() {
+        streak = 0
+        isConfirmed = false
+    }
+
     fun reset() {
         streak = 0
         streakStartMs = 0L

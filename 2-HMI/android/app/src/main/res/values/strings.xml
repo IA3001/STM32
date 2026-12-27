@@ -120,4 +120,5 @@
     <string name="actuator_idle">解除告警 IDLE</string>
     <string name="policy_default">默认策略（全开 · 限速 100%）</string>
     <string name="policy_slow">坡道限速 40%</string>
+    <string name="cloud_stale">暂无更新，显示上次采样</string>
 </resources>

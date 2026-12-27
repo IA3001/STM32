@@ -25,7 +25,7 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 .\gradlew.bat :app:clean :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
-独立工作树只需 Android Studio 生成的 `local.properties`（`sdk.dir`）或已配置的 Android SDK 路径，无需部署配置。检查 APK 内三份 ONNX 都是 `ZIP_STORED`；见 [#10 软件结果与真机检查栏](../../docs/t9-regression.txt)。
+独立工作树只需 Android Studio 生成的 `local.properties`（`sdk.dir`）或已配置的 Android SDK 路径，无需部署配置。检查 APK 内七份 ONNX 都是 `ZIP_STORED`；见 [#10 软件结果与真机检查栏](../../docs/t9-regression.txt)。
 
 在 Android Studio 选择设备后运行 `app`，或安装 `app/build/outputs/apk/debug/app-debug.apk`。打开「矿卡车机 · 实验」。
 
@@ -136,22 +136,22 @@ Copy-Item deployment.example.properties deployment.local.properties
 
 ## 驾驶视觉与视觉模型
 
-「驾驶视觉」页在单引擎 [`YoloOnnxEngine`](app/src/main/java/com/miningtruck/experiment/hmi/vision/YoloOnnxEngine.kt) 上按 `VisionScenario` 配置表切换三份 ONNX 模型（`320×320` letterbox 灰边 114、`/255`、RGB→CHW，输出 `[1,4+C,2100]` 解码与逐类 NMS；模型无 anchors，坐标按 320 尺度还原原图）：
+「驾驶视觉」页在单引擎 [`YoloOnnxEngine`](app/src/main/java/com/miningtruck/experiment/hmi/vision/YoloOnnxEngine.kt) 上按 `VisionScenario` 配置表切换模型。下表列出基线权重，第二组的四份可切换权重见[融合说明](../../docs/team-integration.md)（`320×320` letterbox 灰边 114、`/255`、RGB→CHW，输出 `[1,4+C,2100]` 解码与逐类 NMS；模型无 anchors，坐标按 320 尺度还原原图）：
 
 | 场景 | 模型资产 | 标签（索引顺序，亦见于模型 `metadata_props.names`） | 阈值 | 判定与事件 |
 | --- | --- | --- | --- | --- |
-| `HELMET` | `assets/helmet3_trained.onnx` | `helmet, head, person` | conf 0.30 / IoU 0.45 | `head` 未被 `helmet` 覆盖（IoU ≤ 0.4）→ `NO_HELMET`，固定 `CRITICAL` |
+| `HELMET` | `assets/helmet11.onnx`（默认）或 `assets/helmet3_trained.onnx` | `helmet, head, person` | conf 0.30 / IoU 0.45 | 单人安检连续三帧疑似未戴→ `NO_HELMET`，固定 `CRITICAL` |
 | `ADAS` | `assets/adas9.onnx` | `pedestrian, pothole, vehicle, animal, speed_breaker, left_hand_curve, right_hand_curve, bridge_ahead, name_board` | conf 0.30 / IoU 0.45 | 框高法 `d=0.8×图宽×H/框高`（H：行人 1.65 / 车 1.5 / 动物 0.6 m；框高 ≤0.04×图宽跳过）；`<5 m` `CRITICAL`、`<10 m` `HIGH`、10–20 m 且框底在下 1/3 时 `HIGH`；无距离类别按风险基数（`[3,2,2,3,1,1,1,1,0]` + 下 1/3 加权）定级 → `ADAS_COLLISION_RISK` `HIGH`/`CRITICAL` |
 | `DMS` | `assets/dms6_best.onnx` | `Open Eye, Closed Eye, Cigarette, Phone, Seatbelt` | conf 0.35 / IoU 0.45 | `Phone` `CRITICAL`；`Closed Eye`/`Cigarette` `HIGH`；有眼部框但未见 `Seatbelt` `HIGH` → `DMS_DRIVER_ALERT` |
 
 - **防抖冷却**。`VisionDebouncer` 按契约第 9 节确认连续命中（HELMET 3 帧、ADAS 5 帧、DMS 5 帧）。`occurred_at` 取第一帧。冷却期（3000、5000、4000 ms）内重复检出计入 `suppressed_count`。事件使用 UUID v4。确认帧立即更新画面、横幅、蜂鸣和震动。孪生事件由独立 FIFO 队列异步上报，等待队列最多 16 条。队列已满、配置已变更、服务未配置或请求失败时，界面显示对应结果。离开视觉页后，当前配置下已经排队的事件继续上报。更改配置时，旧配置下尚未发送的事件失效，已发送请求的迟到回执不更新新配置的状态。
 - **画面来源**。`FrameSource` 支持样本回放、CameraX 实时采集及预留的虚拟双路接口。心跳的 `frame_source` 取实际帧来源，显示中的样本为 `sample`，相机收到有效帧后为 `camera`。离页、后台暂停、相机启动失败或相机超过 1 秒无帧时为 `null`。拒绝权限时界面回到样本模式，首张实际样本解码与处理完成后才发送 `sample`。更换帧源或相机从中断恢复时重新累计连续帧和冷却。
-- **模型资产打包**：三份模型约 36 MB，从本机被忽略目录 `local/__原版_newappcom/app/src/main/assets/` 复制入 `assets/`；`app/build.gradle.kts` 的 `androidResources { noCompress += listOf("onnx") }` 保证 APK 内以 STORED 方式存储。可用 `unzip -lv app-debug.apk | grep onnx` 或 Python `zipfile` 检查 `compress_type == 0`。模型依赖 `com.microsoft.onnxruntime:onnxruntime-android:1.14.0`（与旧工程一致，在本地 Gradle 缓存中）；升级版本时需重新验证真机推理。
-- **内置样本图**。`assets/samples/synthetic_*.jpg` 为此项目使用 Pillow 的基本形状、线条与色块原创绘制的 640×480 合成插画，人物为虚构形象。素材随项目分发，未使用相机照片、数据集或外部素材。三种模式均把图像像素交给 APK 内的 ONNX Runtime 实际推理。默认首图用于演示近距行人、闭眼或裸头。其余图可用于切换检查，插画中的每种目标未必都会被模型检出。
+- **模型资产打包**：原有三份模型约 36 MB，从本机被忽略目录 `local/__原版_newappcom/app/src/main/assets/` 复制入 `assets/`；`app/build.gradle.kts` 的 `androidResources { noCompress += listOf("onnx") }` 保证 APK 内以 STORED 方式存储。可用 `unzip -lv app-debug.apk | grep onnx` 或 Python `zipfile` 检查 `compress_type == 0`。模型依赖 `com.microsoft.onnxruntime:onnxruntime-android:1.14.0`（与旧工程一致，在本地 Gradle 缓存中）；升级版本时需重新验证真机推理。
+- **内置样本图**。`assets/samples/synthetic_*.jpg` 为此项目使用 Pillow 的基本形状、线条与色块原创绘制的 640×480 合成插画，人物为虚构形象。素材随项目分发，另有 13 张第二组合成 PNG 用于车外回放。三种模式均把图像像素交给 APK 内的 ONNX Runtime 实际推理。默认首图用于演示近距行人、闭眼或裸头。其余图可用于切换检查，插画中的每种目标未必都会被模型检出。
 
 **历史 API 31 模拟器回放（#7，不是 #10 真机验证）**。模拟器禁用前后相机，访问回环 `mock` 服务。三种首图均在画面中产生检测框和告警，并收到服务器回执。ADAS 检出 `pedestrian`，约 3.8 m，`CRITICAL`。DMS 检出 `Closed Eye`，`HIGH`。HELMET 检出 `head`，`CRITICAL`。模拟派车后，ADAS 将任务从 `TO_LOAD` 置为 `SAFETY_HOLD`，车机收到更新。选相机时界面提示无可用摄像头，心跳发 `null`，离开视觉页后仍为 `null`。
 
-**已验证范围**。JVM 单测覆盖预处理、解码、NMS、三场景规则、帧源切换与过期恢复、防抖冷却、慢上报、本地假 HTTP 与事件报文。APK 校验三份 ONNX 均以 `ZIP_STORED` 存储。合成样本只用于检查演示链路。真机 CameraX、真机蜂鸣和震动、模型现场精度及实车 `SAFETY_HOLD` 仍需现场验收。`adas9` 和 `dms6_best` 为课程包模型，无公开 mAP 记录。
+**已验证范围**。JVM 单测覆盖预处理、解码、NMS、三场景规则、帧源切换与过期恢复、防抖冷却、慢上报、本地假 HTTP 与事件报文。APK 校验七份 ONNX 均以 `ZIP_STORED` 存储。合成样本只用于检查演示链路。真机 CameraX、真机蜂鸣和震动、模型现场精度及实车 `SAFETY_HOLD` 仍需现场验收。`adas9` 和 `dms6_best` 为课程包模型，无公开 mAP 记录。
 
 ## 孪生服务联动
 

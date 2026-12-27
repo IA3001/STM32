@@ -1090,8 +1090,8 @@ Android 的风险判定器满足防抖条件后上报，一条事件对应一次
 
 | 场景 `scenario` | 事件类型 `event_type` | 触发条件 | 严重级别 |
 | --- | --- | --- | --- |
-| `HELMET` | `NO_HELMET` | 识别到 `head` 且没有被 `helmet` 覆盖 | 固定为 `CRITICAL` |
-| `ADAS` | `ADAS_COLLISION_RISK` | 识别到道路目标，按框高估算的距离进入近距 | `HIGH` 或 `CRITICAL` |
+| `HELMET` | `NO_HELMET` | 单人安检出现完整裸头且未被安全帽覆盖，截断、多人或证据冲突时待复核 | 固定为 `CRITICAL` |
+| `ADAS` | `ADAS_COLLISION_RISK` | 道路目标按距离或位置触发风险，双模型模式的车辆、坑洞、交通锥及 TTC 仅本地提示 | `HIGH` 或 `CRITICAL` |
 | `DMS` | `DMS_DRIVER_ALERT` | 检出闭眼、玩手机、抽烟或未系安全带 | `HIGH` 或 `CRITICAL` |
 
 场景与事件类型必须按上表配对，服务端对不配对的请求返回 400。
@@ -1102,6 +1102,8 @@ Android 的风险判定器满足防抖条件后上报，一条事件对应一次
 | `debounce.cooldown_ms` | 两条事件之间的最小间隔 |
 | `debounce.suppressed_count` | 冷却期内被抑制的重复检出次数 |
 | `occurred_at` | 这一段连续命中的第一帧时刻，而不是冷却结束的时刻 |
+
+车机按同一类别累计连续帧。安全帽的已佩戴和无法判断均不产生解除指令。车辆接近时间仅作辅助提示，不能填入 `distance_m`。Android 氛围灯回读另核对 `AmbientOn`，仅当采样时间晚于命令发出时间和上一条有效采样，且值与命令匹配时显示新采样一致。回执判定仍按设备返回值执行。
 
 三场景的样例。装卸区未戴安全帽，固定为 `CRITICAL`：
 

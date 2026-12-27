@@ -25,8 +25,9 @@ class FrameSourceTest {
         assertEquals("samples/synthetic_helmet_worn.jpg", third!!.first.assetPath)
         assertEquals("sample-helmet-2-2", third.second)
 
-        // 第二张后 next 循环回第一张
         playback.advance()
+        assertEquals("samples/07-helmet.png", playback.current()!!.assetPath)
+        repeat(5) { playback.advance() }
         assertEquals("samples/synthetic_helmet_bare_head.jpg", playback.current()!!.assetPath)
 
         playback.selectScenario(VisionScenario.DMS)
