@@ -10,10 +10,19 @@
 
 | 入口 | 负责什么 | 第一次运行 |
 | --- | --- | --- |
-| [1-STM32](1-STM32/README.md) | 战舰板、灯效、CAN 收帧和 IoTDA 设备侧接入 | 先[安装本机工具链](1-STM32/README.md#安装工具链)，再运行 `build.bat`、`flash.bat`。复位后查看 USART1 启动日志和心跳。 |
-| [2-HMI](2-HMI/README.md) | Android 车机、车况、车辆控制和后续的平板相机识别 | 在 Android Studio 打开 `2-HMI/android/`，用 JDK 17 构建运行。先在「车况」切换两条样例。 |
-| [3-Vue](3-Vue/README.md) | 开放矿区仿真，以及后续的实车数字孪生与调度界面 | 在目录里运行 `start.ps1` 或 `start.bat`。按终端地址打开首页，接管作业员并试驾。 |
-| [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器复现氛围灯命令并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |
+| [1-STM32](1-STM32/README.md) | 战舰板固件、外设自治、CAN 三帧与设备侧 IoTDA | 先装工具链，跑宿主测试并构建默认及台架 ACK 固件；软件回归不烧录。 |
+| [2-HMI](2-HMI/README.md) | Android 车况、车辆控制、三场景 ONNX 和孪生上报 | 在 Android Studio 打开 `2-HMI/android/`，用 JDK 17 和 Android SDK 36 构建；先用离线样例。 |
+| [3-Vue](3-Vue/README.md) | 矿区仿真、两车遥测、电子围栏与调度 | 先在 `3-Vue/twin-server/` 运行 `uv run --locked twin-server --mode mock`，再从 `3-Vue/` 启动大屏；单独启动大屏可离线仿真。 |
+| [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器发送氛围灯、动力、装卸/告警与限速帧并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |
+| [跨端协议契约](docs/smartmine-contract.md) | IoTDA 物模型、CAN 三条扩展帧、孪生服务 REST 与 WebSocket、引脚分配和错误码的唯一事实来源 | 接 #3–#9 的任务前先读[按任务取用](docs/smartmine-contract.md#13-按任务取用)。改完契约运行 `python -I tools/check_contract.py`。 |
+
+## 小组成果与演练
+
+车机的「驾驶视觉」可以按场景切换第二组 YOLO11 与基线权重。大屏首页选择「北采区演练」可离线测试第三组双车派单、司机放行和封路绕行。主矿区的仿真辅车也使用第三组车模。[成果来源、演示步骤与验证范围](docs/team-integration.md)
+
+## v0.2 回归与现场验收
+
+[#10 软件回归记录、构建产物清单和手动验收表](docs/t9-regression.txt) 可供报告引用。先走宿主测试、离线样例和本机 Mock；ST-Link、真实 CAN、电机、传感器、IoTDA 和真机相机须另行现场采证。不要把旧记录或 Mock 回执当作本轮实物结果。
 
 ## 课程资料与联调记录
 
@@ -33,21 +42,24 @@ flowchart LR
     Bench["CAN 台架网页"] <-->|"本机 HTTP / JSON"| Python["Python 台架服务"]
     Python -->|"ControlCAN.dll / USB"| Adapter["USB-CAN 转接器"]
     Adapter -->|"CANH / CANL · CAN 帧"| STM
-    World["Vue 矿区页"] -->|"浏览器内的场景状态"| Sim["作业员、虚拟矿卡、两路镜头"]
+    World["Vue 调度大屏"] <-->|"同源 REST / WebSocket"| Twin["本机孪生服务"]
+    HMI -->|"HTTP · 心跳、视觉事件"| Twin
+    Twin -.->|"仅 live · 查询影子、代理命令"| IoTDA
+    World -->|"本机驾驶、巡航、围栏"| Sim["矿区三维场景"]
 ```
 
 | 链路 | 现在能跑到哪一步 | 证据 |
 | --- | --- | --- |
 | Android → IoTDA → STM32 氛围灯 | 车机通过 SDK 下发 `SmartCockpit.AmbientStrip`，固件执行后按原请求编号回执。 | 平板的「车辆已确认」、串口处理日志和灯脚回读。[氛围灯接口与实板记录](docs/ambient-strip.md) |
-| Android → IoTDA 设备影子 | 已实现读取 `SmartCockpit` 的温湿度及上报时间。实验固件的传感器采样和属性上报待接入。 | 以本组设备影子里的最新上报为准。车机和 Vue 的两条样例都用于离线验证显示。 |
-| CAN 台架 → STM32 氛围灯 | 网页和 CLI 共用台架命令。虚拟模式更新软件中的灯状态，实板模式才经适配器发送 CAN 帧。 | `firmware_confirmed` 表示串口读到了匹配回执，`adapter_accepted` 表示适配器受理。灯效可再目视验证。[台架验收](1-STM32/can-simulator/README.md#验收记录) |
-| Vue 开放矿区 | 支持接管作业员、步行、上下车、手动驾驶、四种视角。两路车载镜头随同一辆虚拟矿卡移动。 | 浏览器可复现。Android 虚拟画面联调与真实车况接入待做。[大屏玩法和验收](3-Vue/README.md) |
+| Android → IoTDA 设备影子 | 读取 `SmartCockpit` 的 10 个车况属性及上报时间；v0.2 固件首次有效采样前省略温湿度。 | 现场以本组最新设备影子为准。车机和 Vue 的离线读数不是设备影子。 |
+| CAN 台架 → STM32 | CLI 和网页共用三条扩展帧；虚拟模式不向适配器发送，实板模式才接总线。 | `firmware_confirmed` 是匹配的串口执行回执；`adapter_accepted` 仅是适配器受理。[台架验收](1-STM32/can-simulator/README.md#验收记录) |
+| Vue → 孪生服务，Android → 孪生服务 | 大屏展示两车遥测、任务、围栏和告警；车机上报心跳及事件。默认 `mock` 不访问云端，`live` 由现场单独启用。 | [大屏启动与验收](3-Vue/README.md)；大屏内的驾驶和巡航不直接驱动实车。 |
 
 ### CAN 在哪一段
 
 网页送给 Python 的是 JSON，例如 `{"mode":"hardware","state":"on"}`。Python 填好帧 ID、帧类型和载荷，经驱动和 USB 交给转接器。**转接器到 STM32 的 CANH/CANL 才是这次实验的 CAN 总线。** `1ABCDE01#01` 是工具里对扩展帧 ID 和载荷的简写，线上有帧控制、CRC 和 ACK 等内容。这里使用的是编码与解码，CRC 检查传输错误，ACK 表示总线上有节点正确接收，业务执行由固件回执或实物确认。
 
-实验板接收 CAN 或 MQTT 两路氛围灯请求后，都调用同一段灯效逻辑，最终经 GPIO 驱动灯。`main` 的实板验收到氛围灯，浏览器里的驾驶作用于虚拟矿卡。课程版的小车动力链路见[联调笔记中的 CAN 对照](notes/智慧矿卡_联调经验.md#4-can-在哪里)。
+实验板接收 CAN 或 MQTT 两路氛围灯请求后，都调用同一段灯效逻辑，最终经 GPIO 驱动灯。`main` 的实板验收到氛围灯，浏览器里的驾驶作用于虚拟矿卡。课程版的小车动力链路见[联调笔记中的 CAN 对照](notes/智慧矿卡_联调经验.md#4-can-在哪里)。v0.2 新增的动力、风扇、传感器和孪生调度的接口字段，以[跨端协议契约](docs/smartmine-contract.md)为准。
 
 ## 各组独立配置
 
@@ -55,7 +67,8 @@ flowchart LR
 | --- | --- | --- |
 | STM32 | [`deployment_config.example.h`](1-STM32/include/deployment_config.example.h) | 同目录复制为 `deployment_config.local.h`，填写 Wi-Fi 及设备侧 MQTT 参数。重新编译、烧录。 |
 | Android | [`deployment.example.properties`](2-HMI/android/deployment.example.properties) | 同目录复制为 `deployment.local.properties`，填写应用侧地址、区域、项目、实例、设备 ID 和临时凭据。在平板设置导入。 |
-| Vue | [`.env.example`](3-Vue/.env.example) | 同目录复制为 `.env.local`，按需设置开发端口和 CAN 台架地址。纯仿真使用默认值即可。 |
+| Vue | [`.env.example`](3-Vue/.env.example) | 可复制为 `.env.local` 设置开发端口和 CAN 台架入口，纯仿真可不配置。 |
+| 孪生服务 | [`config.example.toml`](3-Vue/twin-server/config.example.toml) | `mock` 不需要配置。现场 `live` 模式才复制为 `config.local.toml` 并填写本组 IoTDA 信息。 |
 | CAN 台架 | [台架运行说明](1-STM32/can-simulator/README.md) | 虚拟模式直接运行。实板模式提供本机 USB-CAN DLL 路径和可选的串口号。 |
 
 仓库共享空模板，本机配置由 Git 忽略。固件二进制和 Flash 备份可能含设备凭据，留在本机。各组使用各自的云资源和硬件。**在同一组内，STM32、Android 和后续的大屏服务都用同一个完整设备 ID 关联这辆实车。**
@@ -67,15 +80,15 @@ flowchart LR
 ### 查文档和使用 MCP
 
 - 将 IoTDA 和 IAM 的离线手册放在本机 `docs/dev/`。按[联调笔记](notes/智慧矿卡_联调经验.md#2-先把官方文档和-sdk-找齐)查控制台步骤、API 和现有 SDK。
-- 三端部署按[华为云控制台指南](docs/iotda-console-guide.md)操作即可。开发时需要用 MCP 查接口或管理物模型，再按[本机 MCP 和 ROMA 订阅说明](notes/智慧矿卡_联调经验.md#3-华为云-mcp-怎么配能做什么)选择接入方式。
+- 三端部署按[华为云控制台指南](docs/iotda-console-guide.md)操作即可。开发时需要用 MCP 查接口或管理物模型，再按[本机 MCP 和 ROMA 订阅说明](notes/智慧矿卡_联调经验.md#3-华为云-mcp-怎么配能做什么)选择接入方式。仓库可复用的串口与 IoTDA MCP 分享包见 [docs/mcp/](docs/mcp/README.md)。
 
 ## 后续开发怎么协作
 
-查看[开发协作约定](AGENTS.md)和[实验版待办](TODO.md)。[早期三组对齐草图](mode.excalidraw)保留最初的设计讨论，当前实现以本页的[通信架构](#通信架构)为准。
+查看[开发协作约定](AGENTS.md)、[多小组并行增量开发规范](docs/development-workflow.md)和[实验版待办](TODO.md)。[早期三组对齐草图](mode.excalidraw)保留最初的设计讨论，当前实现以本页的[通信架构](#通信架构)为准。
 
 1. **固件组**负责从台架到板端的真实执行，以及传感器采样、单位、上报时间和设备回执。先交串口证据和对应的物模型示例，再接客户端。 [固件开发入口](1-STM32/README.md)
 2. **车机组**负责平板交互、车况、控制回读和相机识别。后续车内有线通信先验证平板 USB Host、适配器和同时供电，再约定板端标识与心跳。平板的 GPS 和检测事件可作为独立来源，后续上传到数字孪生服务。 [车机开发入口](2-HMI/README.md)
 3. **大屏组**负责开放矿区、运营界面与调度。仿真先验证交互和双路镜头。实车数字孪生用实际车况与任务数据更新车辆模型，保留来源和时间，供监测和调度。 [大屏开发入口](3-Vue/README.md)
 4. **跨组接口**在 Issue 写明发起端、接收端、字段名、类型、单位、样例、失败与回读规则。改动时一起核对固件、车机、大屏的受影响代码和验收步骤。先拿一个能跑的最小闭环验证约定，再增加功能。
 
-日常用 `gh issue list --state open` 和 `gh pr list --state open` 查看进展。接任务先用 `gh issue view <编号> --comments` 读需求、讨论和关联 PR。PR 关联 Issue，写清用的分支、设备、测试输入、接收端看到了什么、业务或实物有没有执行，以及日志位置。新源码、配置和文档统一 UTF-8，课件里的 GBK 固件按原编码处理。串口工具和 Codex MCP 可辅助采集日志，验收以实际读到的端口、波特率和输出为准。
+日常用 `gh issue list --state open` 和 `gh pr list --state open` 查看进展。接任务先用 `gh issue view <编号> --comments` 读需求、讨论和关联 PR。PR 关联 Issue，写清用的分支、设备、测试输入、接收端看到了什么、业务或实物有没有执行，以及日志位置。新源码、配置和文档统一 UTF-8，课件里的 GBK 固件按原编码处理。串口工具和 Codex MCP 可辅助采集日志，验收以实际读到的端口、波特率和输出为准。\n

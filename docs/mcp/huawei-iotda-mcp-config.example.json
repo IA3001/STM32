@@ -1,0 +1,7 @@
+{
+  "endpoint": "https://<application-endpoint>.myhuaweicloud.com",
+  "project_id": "<project-id>",
+  "instance_id": "<instance-id>",
+  "product_id": "<product-id>",
+  "token_file": "C:/Users/<user>/.config/smartmine/iotda-token.txt"
+}

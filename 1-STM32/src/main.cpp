@@ -1,7 +1,15 @@
 #include "ambient_light.hpp"
+#include "beeper.hpp"
 #include "can_bus.hpp"
+#include "core/truck_core.hpp"
+#include "dht11_sensor.hpp"
+#include "fan_pwm.hpp"
+#include "function_lamps.hpp"
 #include "iotda_link.hpp"
+#include "light_sensor.hpp"
+#include "motor_drive.hpp"
 #include "stm32f1xx_hal.h"
+#include "voice_uart.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -12,11 +20,101 @@ constexpr uint32_t kSerialBaud = 115200;
 constexpr uint32_t kSerialTimeoutMs = 100;
 constexpr uint32_t kHeartbeatIntervalMs = 1000;
 constexpr unsigned kFramesPerPoll = 4;
-constexpr uint32_t kAmbientTestId = 0x1ABCDE01;
 constexpr bool kBenchCanAck = MINING_TRUCK_BENCH_CAN_ACK != 0;
 
 UART_HandleTypeDef console{};
-char heartbeat[96];
+MotorDrive motor;
+
+class BoardPort final : public smartmine::HardwarePort {
+public:
+    bool init(uint32_t now)
+    {
+        motorReady_ = motor.init();
+        fanReady_ = fan_.init();
+        lampsReady_ = lamps_.init();
+        beeperReady_ = beeper_.init();
+        dhtReady_ = dht_.init();
+        lightReady_ = light_.init();
+        voiceReady_ = voice_.init();
+        ambient_.init(now);
+        return motorReady_ && fanReady_ && lampsReady_ && beeperReady_ &&
+               dhtReady_ && lightReady_ && voiceReady_;
+    }
+
+    void initStatus(char *out, size_t capacity)
+    {
+        std::snprintf(out, capacity, "periph: motor=%s fan=%s lamps=%s beeper=%s dht11=%s light=%s voice=%s\r\n",
+                      motorReady_ ? "ok" : "fail", fanReady_ ? "ok" : "fail", lampsReady_ ? "ok" : "fail",
+                      beeperReady_ ? "ok" : "fail", dhtReady_ ? "ok" : "fail",
+                      lightReady_ ? "ok" : "fail", voiceReady_ ? "ok" : "fail");
+    }
+
+    void tick(uint32_t now)
+    {
+        motor.tick();
+        ambient_.tick(now);
+        dht_.tick(now);
+        light_.tick(now);
+        voice_.tick(now);
+    }
+
+    bool takeClimate(smartmine::ClimateSample &sample)
+    {
+        device::Dht11Reading reading;
+        if (!dht_.consume(reading)) {
+            return false;
+        }
+        sample.valid = reading.valid;
+        sample.tempDeciC = reading.tempDeciC;
+        sample.humidityPct = reading.humidityPct;
+        return true;
+    }
+
+    bool takeLight(uint8_t &lightPct) { return light_.consume(lightPct); }
+
+    bool motorReady() const override { return motorReady_; }
+
+    void applyOutputs(const smartmine::ActuatorOutputs &outputs) override
+    {
+        motor.setOutputs(outputs.leftWheel, outputs.rightWheel, outputs.wheelDeadlineMs);
+        ambient_.setMode(outputs.ambient, HAL_GetTick());
+        fan_.setOutput(outputs.fan);
+        lamps_.setMask(outputs.lampMask);
+        beeper_.setOn(outputs.beeperOn);
+    }
+
+    void publishCommandResult(std::string_view requestId, std::string_view json) override
+    {
+        Iotda::publishCommandResult(requestId, json);
+    }
+
+    void publishProperties(std::string_view json) override { Iotda::publishProperties(json); }
+
+    void log(std::string_view lines) override
+    {
+        if (lines.size() <= sizeof(consoleTx_) && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {
+            std::memcpy(consoleTx_, lines.data(), lines.size());
+            HAL_UART_Transmit_IT(&console, consoleTx_, lines.size());
+        }
+    }
+
+private:
+    AmbientLight ambient_;
+    FanPwm fan_;
+    FunctionLamps lamps_;
+    Beeper beeper_;
+    Dht11Sensor dht_;
+    LightSensor light_;
+    VoiceUart voice_;
+    bool motorReady_ = false;
+    bool fanReady_ = false;
+    bool lampsReady_ = false;
+    bool beeperReady_ = false;
+    bool dhtReady_ = false;
+    bool lightReady_ = false;
+    bool voiceReady_ = false;
+    uint8_t consoleTx_[240];
+};
 
 [[noreturn]] void halt()
 {
@@ -55,11 +153,20 @@ void printStartupMessage(const char *message)
 extern "C" void SysTick_Handler()
 {
     HAL_IncTick();
+    motor.watchdogTick(HAL_GetTick());
 }
 
 extern "C" void USART1_IRQHandler()
 {
     HAL_UART_IRQHandler(&console);
+}
+
+extern "C" void EXTI15_10_IRQHandler()
+{
+    if (__HAL_GPIO_EXTI_GET_IT(GPIO_PIN_11) != RESET) {
+        __HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_11);
+        Dht11Sensor::onPinEdge();
+    }
 }
 
 extern "C" void HAL_UART_MspInit(UART_HandleTypeDef *uart)
@@ -83,6 +190,9 @@ extern "C" void HAL_UART_MspInit(UART_HandleTypeDef *uart)
 
 int main()
 {
+    // 上电最先钉住车轮方向与 PWM 脚为低电平（PB6/PB7 挂 24C02 上拉，防止空转）。
+    MotorDrive::safeState();
+
     if (HAL_Init() != HAL_OK) {
         halt();
     }
@@ -116,50 +226,48 @@ int main()
         printStartupMessage("can disabled: HSE clock unavailable\r\n");
     }
 
-    AmbientLight ambientLight;
+    BoardPort port;
+    smartmine::TruckCore core(port);
     uint32_t lastHeartbeatAt = HAL_GetTick();
-    uint32_t receivedFrames = 0;
-    uint32_t ambientCommands = 0;
-    int lastAmbientPayload = -1;
-    ambientLight.init(lastHeartbeatAt);
-    Iotda::start();
+    port.init(lastHeartbeatAt);
+    char periphStatus[128];
+    port.initStatus(periphStatus, sizeof(periphStatus));
+    printStartupMessage(periphStatus);
+    core.init(lastHeartbeatAt);
+    Iotda::start(HAL_GetTick());
     const char *printedCloudStatus = nullptr;
 
     while (true) {
         if (canListening) {
             CanBus::Frame frame;
             for (unsigned i = 0; i < kFramesPerPoll && CanBus::receive(frame); ++i) {
-                ++receivedFrames;
-                if (frame.extended && !frame.remote && frame.id == kAmbientTestId &&
-                    frame.size == 1 && frame.data[0] <= 1) {
-                    ambientLight.setEnabled(frame.data[0] == 1, HAL_GetTick());
-                    ++ambientCommands;
-                    lastAmbientPayload = frame.data[0];
-                }
+                core.onCanFrame(frame, HAL_GetTick());
             }
         }
 
-        const uint32_t now = HAL_GetTick();
-        ambientLight.tick(now);
-        Iotda::poll(ambientLight);
+        uint32_t now = HAL_GetTick();
+        core.tick(now);
+        port.tick(now);
+
+        smartmine::ClimateSample climate;
+        if (port.takeClimate(climate)) {
+            core.onClimateSample(climate, now);
+        }
+        uint8_t lightPct = 0;
+        if (port.takeLight(lightPct)) {
+            core.onLightSample(lightPct, now);
+        }
+
+        Iotda::poll(core, HAL_GetTick());
+        now = HAL_GetTick();
+        core.tick(now);
         if (Iotda::status() != printedCloudStatus && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {
             printedCloudStatus = Iotda::status();
-            printStartupMessage(printedCloudStatus);
+            port.log(printedCloudStatus);
         }
         if (now - lastHeartbeatAt >= kHeartbeatIntervalMs && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {
             lastHeartbeatAt = now;
-            char lastAmbientFrame[12] = "none";
-            if (lastAmbientPayload >= 0) {
-                std::snprintf(lastAmbientFrame, sizeof(lastAmbientFrame), "%08lX#%02X",
-                              static_cast<unsigned long>(kAmbientTestId), static_cast<unsigned>(lastAmbientPayload));
-            }
-            const int length = std::snprintf(heartbeat, sizeof(heartbeat),
-                                             "heartbeat can_rx=%lu ambient_cmds=%lu last_ambient=%s\r\n",
-                                             static_cast<unsigned long>(receivedFrames),
-                                             static_cast<unsigned long>(ambientCommands), lastAmbientFrame);
-            if (length > 0 && length < static_cast<int>(sizeof(heartbeat))) {
-                HAL_UART_Transmit_IT(&console, reinterpret_cast<const uint8_t *>(heartbeat), length);
-            }
+            core.reportCanHeartbeat();
         }
     }
 }

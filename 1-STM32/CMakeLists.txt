@@ -30,16 +30,11 @@ FetchContent_Declare(paho_packet
     URL https://codeload.github.com/eclipse-paho/paho.mqtt.embedded-c/zip/1e7c3371142985a282bc1089ce4385297eb53640
     TLS_VERIFY TRUE
 )
-FetchContent_Declare(core_json
-    URL https://codeload.github.com/FreeRTOS/coreJSON/zip/e3b7663f6392d8c10e8db57506ec37e4801b145a
-    TLS_VERIFY TRUE SOURCE_SUBDIR source
-)
 # 仅编译当前固件需要的 Paho 客户端报文源码。
 FetchContent_GetProperties(paho_packet)
 if(NOT paho_packet_POPULATED)
     FetchContent_Populate(paho_packet)
 endif()
-FetchContent_MakeAvailable(core_json)
 
 set(device_templates "${stm32f1_device_SOURCE_DIR}/Source/Templates")
 set(hal "${stm32f1_hal_SOURCE_DIR}")
@@ -47,26 +42,41 @@ set(mqtt "${paho_packet_SOURCE_DIR}/MQTTPacket/src")
 set(linker_script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stm32f103zet6.ld")
 
 add_executable(mining_truck
+    core/can_protocol.cpp
+    core/commands.cpp
+    core/json.cpp
+    core/truck_core.cpp
     src/ambient_light.cpp
+    src/beeper.cpp
     src/can_bus.cpp
-    src/iotda_ambient_command.cpp
+    src/device_logic.cpp
+    src/dht11_sensor.cpp
+    src/fan_pwm.cpp
+    src/function_lamps.cpp
     src/iotda_link.cpp
+    src/iotda_serial.cpp
+    src/light_sensor.cpp
     src/main.cpp
+    src/motor_drive.cpp
+    src/voice_uart.cpp
     src/runtime.c
     "${mqtt}/MQTTConnectClient.c"
     "${mqtt}/MQTTDeserializePublish.c"
     "${mqtt}/MQTTPacket.c"
     "${mqtt}/MQTTSerializePublish.c"
     "${mqtt}/MQTTSubscribeClient.c"
-    "${core_json_SOURCE_DIR}/source/core_json.c"
     "${device_templates}/gcc/startup_stm32f103xe.s"
     "${device_templates}/system_stm32f1xx.c"
     "${hal}/Src/stm32f1xx_hal.c"
+    "${hal}/Src/stm32f1xx_hal_adc.c"
+    "${hal}/Src/stm32f1xx_hal_adc_ex.c"
     "${hal}/Src/stm32f1xx_hal_can.c"
     "${hal}/Src/stm32f1xx_hal_cortex.c"
     "${hal}/Src/stm32f1xx_hal_dma.c"
     "${hal}/Src/stm32f1xx_hal_gpio.c"
     "${hal}/Src/stm32f1xx_hal_rcc.c"
+    "${hal}/Src/stm32f1xx_hal_rcc_ex.c"
+    "${hal}/Src/stm32f1xx_hal_tim.c"
     "${hal}/Src/stm32f1xx_hal_uart.c"
 )
 set_target_properties(mining_truck PROPERTIES
@@ -81,7 +91,7 @@ set_target_properties(mining_truck PROPERTIES
 target_include_directories(mining_truck PRIVATE
     include
     "${mqtt}"
-    "${core_json_SOURCE_DIR}/source/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
     "${stm32cube_f1_SOURCE_DIR}/Drivers/CMSIS/Include"
     "${stm32f1_device_SOURCE_DIR}/Include"
     "${hal}/Inc"
@@ -89,11 +99,11 @@ target_include_directories(mining_truck PRIVATE
 target_compile_definitions(mining_truck PRIVATE STM32F103xE USE_HAL_DRIVER USER_VECT_TAB_ADDRESS)
 target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_BENCH_CAN_ACK=$<BOOL:${MINING_TRUCK_BENCH_CAN_ACK}>)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/deployment_config.local.h")
-    target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_LOCAL_CONFIG)
+    target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_DEPLOYMENT_CONFIG="deployment_config.local.h")
 endif()
 target_compile_options(mining_truck PRIVATE
     -mcpu=cortex-m3 -mthumb -ffunction-sections -fdata-sections
-    $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti>
 )
 target_link_options(mining_truck PRIVATE
     -mcpu=cortex-m3 -mthumb

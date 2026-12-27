@@ -1,0 +1,136 @@
+package com.miningtruck.experiment.hmi
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.huaweicloud.sdk.iotda.v5.model.CreateCommandResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class VehicleCommandTest {
+    @Test
+    fun `五条命令序列化为契约规定的 SmartCockpit 报文`() {
+        assertEquals(
+            mapOf(
+                "service_id" to "SmartCockpit",
+                "command_name" to "AmbientStrip",
+                "paras" to mapOf("on" to true),
+            ),
+            VehicleCommand.AmbientStrip(true).payload(),
+        )
+        assertEquals(
+            mapOf(
+                "service_id" to "SmartCockpit",
+                "command_name" to "CarEnable",
+                "paras" to mapOf("armed" to false),
+            ),
+            VehicleCommand.CarEnable(false).payload(),
+        )
+        assertEquals(
+            mapOf(
+                "service_id" to "SmartCockpit",
+                "command_name" to "VehicleMotion",
+                "paras" to mapOf("throttle" to 40, "steer" to -20, "duration_ms" to 300),
+            ),
+            VehicleCommand.VehicleMotion(40, -20, 300).payload(),
+        )
+        assertEquals(
+            mapOf(
+                "service_id" to "SmartCockpit",
+                "command_name" to "ActuatorAction",
+                "paras" to mapOf("mode" to "LOAD", "alarm" to false),
+            ),
+            VehicleCommand.ActuatorAction(ActuatorMode.LOAD, false).payload(),
+        )
+        assertEquals(
+            mapOf(
+                "service_id" to "SmartCockpit",
+                "command_name" to "EdgePolicy",
+                "paras" to mapOf(
+                    "auto_headlight" to true,
+                    "auto_fan" to true,
+                    "speed_limit_pct" to 40,
+                ),
+            ),
+            VehicleCommand.EdgePolicy(true, true, 40).payload(),
+        )
+    }
+
+    @Test
+    fun `命令参数超出契约范围时拒绝构造`() {
+        assertThrows(IllegalArgumentException::class.java) { VehicleCommand.VehicleMotion(150, 0, 300) }
+        assertThrows(IllegalArgumentException::class.java) { VehicleCommand.VehicleMotion(0, -101, 300) }
+        assertThrows(IllegalArgumentException::class.java) { VehicleCommand.VehicleMotion(0, 0, 99) }
+        assertThrows(IllegalArgumentException::class.java) { VehicleCommand.VehicleMotion(0, 0, 2001) }
+        assertThrows(IllegalArgumentException::class.java) { VehicleCommand.EdgePolicy(true, true, 10) }
+        assertThrows(IllegalArgumentException::class.java) { VehicleCommand.EdgePolicy(true, true, 101) }
+    }
+
+    @Test
+    fun `小数结果码不能确认车辆执行`() {
+        val response = ObjectMapper().readValue(
+            """{"response":{"result_code":0.5,"paras":{"on":true}}}""",
+            CreateCommandResponse::class.java,
+        )
+        assertEquals(CommandReceipt.Unconfirmed, CommandReceipts.judge(VehicleCommand.AmbientStrip(true), response))
+    }
+
+    @Test
+    fun `回执 result_code 为 0 且 paras 回显入参才算车辆已确认`() {
+        val mapper = ObjectMapper()
+        val command = VehicleCommand.VehicleMotion(40, -20, 300)
+
+        fun receipt(json: String) = CommandReceipts.judge(
+            command,
+            mapper.readValue(json, CreateCommandResponse::class.java),
+        )
+
+        assertEquals(
+            CommandReceipt.Confirmed,
+            receipt(
+                """
+                {"command_id":"b1224afb-e9f0-4916-8220-b6bab568e888",
+                 "response":{"result_code":0,"paras":{"throttle":40,"steer":-20,"duration_ms":300}},
+                 "error_code":null,"error_msg":null}
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(
+            CommandReceipt.Rejected(resultCode = 2),
+            receipt("""{"command_id":"c1","response":{"result_code":2},"error_code":null,"error_msg":null}"""),
+        )
+        assertEquals(
+            CommandReceipt.Rejected(resultCode = 1),
+            receipt("""{"command_id":"c1","response":{"result_code":1},"error_code":null,"error_msg":null}"""),
+        )
+        assertEquals(
+            CommandReceipt.Timeout,
+            receipt(
+                """
+                {"command_id":"c1","response":null,"error_code":"IOTDA.014111",
+                 "error_msg":"Command request timed out."}
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(
+            CommandReceipt.Offline,
+            receipt("""{"command_id":"c1","response":null,"error_code":"IOTDA.014016","error_msg":"offline"}"""),
+        )
+        assertEquals(
+            CommandReceipt.Offline,
+            receipt("""{"command_id":"c1","response":null,"error_code":"IOTDA.014112","error_msg":"no sub"}"""),
+        )
+        assertEquals(
+            CommandReceipt.Unconfirmed,
+            receipt(
+                """
+                {"command_id":"c1","response":{"result_code":0,"paras":{"throttle":41,"steer":-20,"duration_ms":300}},
+                 "error_code":null,"error_msg":null}
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(
+            CommandReceipt.Unconfirmed,
+            receipt("""{"command_id":"c1","response":null,"error_code":"IOTDA.999999","error_msg":"x"}"""),
+        )
+    }
+}

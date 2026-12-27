@@ -41,3 +41,9 @@ __screenshots__/
 # Vite 临时文件和运行日志
 *.timestamp-*-*.mjs
 /.runtime/
+
+# 孪生服务端本机配置与缓存
+/twin-server/config.local.toml
+/twin-server/.venv/
+/twin-server/.pytest_cache/
+/twin-server/**/__pycache__/

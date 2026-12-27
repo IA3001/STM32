@@ -1,5 +1,25 @@
 package com.miningtruck.experiment.hmi
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import com.miningtruck.experiment.hmi.vision.VisionScenario
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -29,8 +49,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +77,7 @@ internal val DashboardColors = darkColorScheme(
 )
 
 private enum class DashboardPage(@get:StringRes val label: Int, @get:StringRes val title: Int) {
+    Vision(R.string.menu_vision, R.string.vision_title),
     Status(R.string.menu_status, R.string.status_title),
     Controls(R.string.menu_controls, R.string.controls_title),
     Settings(R.string.menu_settings, R.string.settings_title),
@@ -65,14 +86,32 @@ private enum class DashboardPage(@get:StringRes val label: Int, @get:StringRes v
 @Composable
 internal fun VehicleDashboard(cloud: VehicleCloudViewModel) {
     var page by rememberSaveable { mutableStateOf(DashboardPage.Status) }
-    var sampleIndex by rememberSaveable { mutableIntStateOf(0) }
-    val reading = sampleReadings[sampleIndex]
-    val nextSample = { sampleIndex = (sampleIndex + 1) % sampleReadings.size }
     val resolver = LocalContext.current.contentResolver
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) cloud.importConfiguration(resolver, uri)
     }
     val importConfiguration = { picker.launch("*/*") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val vision = remember { VisionController(context, cloud, scope) }
+    DisposableEffect(Unit) {
+        onDispose { vision.release() }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(page, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            if (page == DashboardPage.Vision && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                vision.start()
+            } else {
+                vision.stopLoop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (page == DashboardPage.Vision) vision.stopLoop()
+        }
+    }
 
     Scaffold { insets ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(insets)) {
@@ -96,11 +135,11 @@ internal fun VehicleDashboard(cloud: VehicleCloudViewModel) {
                             }
                         }
                     }
-                    DashboardContent(page, reading, nextSample, cloud, importConfiguration, Modifier.weight(1f))
+                    DashboardContent(page, cloud, vision, importConfiguration, Modifier.weight(1f))
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    DashboardContent(page, reading, nextSample, cloud, importConfiguration, Modifier.weight(1f))
+                    DashboardContent(page, cloud, vision, importConfiguration, Modifier.weight(1f))
                     Surface(color = MaterialTheme.colorScheme.surface) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(8.dp).selectableGroup(),
@@ -146,9 +185,8 @@ private fun MenuItem(
 @Composable
 private fun DashboardContent(
     page: DashboardPage,
-    reading: VehicleReading,
-    onNextSample: () -> Unit,
     cloud: VehicleCloudViewModel,
+    vision: VisionController,
     onImport: () -> Unit,
     modifier: Modifier,
 ) {
@@ -167,8 +205,33 @@ private fun DashboardContent(
                     modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.headlineMedium,
                 )
+                cloud.currentTask?.let { task ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.task_title),
+                                modifier = Modifier.weight(1f),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = "${task.taskId} · ${task.status}",
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    }
+                }
                 when (page) {
-                    DashboardPage.Status -> StatusPanel(reading, onNextSample, cloud)
+                    DashboardPage.Vision -> VisionPanel(cloud, vision)
+                    DashboardPage.Status -> StatusPanel(cloud)
                     DashboardPage.Controls -> ControlsPanel(cloud)
                     DashboardPage.Settings -> SettingsPanel(cloud, onImport)
                 }
@@ -178,11 +241,357 @@ private fun DashboardContent(
 }
 
 @Composable
-private fun StatusPanel(sample: VehicleReading, onNextSample: () -> Unit, cloud: VehicleCloudViewModel) {
-    val reading = if (cloud.cloudMode) cloud.reading else sample
-    if (reading != null) {
-        ReadingCards(reading)
+private fun VisionPanel(cloud: VehicleCloudViewModel, vision: VisionController) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var cameraPermissionDenied by rememberSaveable { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            cameraPermissionDenied = false
+            vision.selectFrameSource(VisionController.FRAME_SOURCE_CAMERA)
+        } else {
+            cameraPermissionDenied = true
+            vision.selectFrameSource(VisionController.FRAME_SOURCE_SAMPLE)
+        }
     }
+
+    val idleText = stringResource(R.string.vision_no_alert)
+    val bannerText = cloud.visionAlert ?: when {
+        vision.scenario == VisionScenario.HELMET -> "装卸安检 · 请核实佩戴状态"
+        vision.review != null -> "道路风险 · 请留意下方提示"
+        else -> idleText
+    }
+    val alertSeverity = vision.severity
+    val bannerColor = when (alertSeverity) {
+        "CRITICAL" -> Color(0xFF5A1F1F)
+        "HIGH" -> Color(0xFF5A421F)
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
+    Panel {
+        Text(
+            text = stringResource(R.string.vision_banner),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = bannerColor,
+        ) {
+            Text(
+                text = bannerText,
+                modifier = Modifier.padding(16.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        vision.review?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        cloud.visionReportStatus?.let { report ->
+            Text(
+                text = report,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+    Panel {
+        Text(
+            text = stringResource(R.string.vision_scenario),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModeButton(R.string.scenario_adas, vision.scenario == VisionScenario.ADAS) {
+                vision.selectScenario(VisionScenario.ADAS)
+            }
+            ModeButton(R.string.scenario_dms, vision.scenario == VisionScenario.DMS) {
+                vision.selectScenario(VisionScenario.DMS)
+            }
+            ModeButton(R.string.scenario_helmet, vision.scenario == VisionScenario.HELMET) {
+                vision.selectScenario(VisionScenario.HELMET)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            androidx.compose.material3.Switch(checked = vision.usesYolo11, onCheckedChange = { vision.toggleModel() })
+            Text(if (vision.usesYolo11) "第二组 · YOLO11" else "基线 · YOLOv8")
+        }
+        Text(
+            text = stringResource(R.string.vision_scenario_hint),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Panel {
+        Text(
+            text = stringResource(R.string.vision_frame_source),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModeButton(R.string.frame_camera, vision.sourceKind == VisionController.FRAME_SOURCE_CAMERA) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    vision.selectFrameSource(VisionController.FRAME_SOURCE_CAMERA)
+                } else {
+                    permissionLauncher.launch(Manifest.permission.CAMERA)
+                }
+            }
+            ModeButton(R.string.frame_sample, vision.sourceKind == VisionController.FRAME_SOURCE_SAMPLE) {
+                vision.selectFrameSource(VisionController.FRAME_SOURCE_SAMPLE)
+            }
+        }
+        if (vision.sourceKind == VisionController.FRAME_SOURCE_SAMPLE) {
+            OutlinedButton(onClick = { vision.nextSample() }) {
+                Text(stringResource(R.string.vision_next_sample))
+            }
+        }
+        if (vision.sourceKind == VisionController.FRAME_SOURCE_CAMERA) {
+            CameraPreview(vision, lifecycleOwner)
+        }
+        val hint = when {
+            cameraPermissionDenied -> stringResource(R.string.vision_camera_denied)
+            vision.sourceKind == VisionController.FRAME_SOURCE_CAMERA ->
+                stringResource(R.string.vision_camera_hint)
+            else -> stringResource(R.string.vision_permission_hint)
+        }
+        Text(
+            text = hint,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Panel {
+        Text(
+            text = stringResource(R.string.vision_overlay_hint),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        VisionCanvas(vision)
+        if (vision.loading) {
+            Text(
+                text = stringResource(R.string.vision_loading),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        vision.statusText?.let { status ->
+            Text(
+                text = status,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (vision.frameId != null) {
+            Text(
+                text = "frame: ${vision.frameId} · ${vision.frameWidth}×${vision.frameHeight} · ${"%.1f".format(vision.fps)} fps",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CameraPreview(vision: VisionController, lifecycleOwner: LifecycleOwner) {
+    val ratio = if (vision.frameWidth > 0 && vision.frameHeight > 0) {
+        vision.frameWidth.toFloat() / vision.frameHeight.toFloat()
+    } else {
+        4f / 3f
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(ratio),
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                PreviewView(ctx).also { previewView ->
+                    previewView.scaleType = PreviewView.ScaleType.FIT_CENTER
+                    vision.attachCamera(lifecycleOwner, previewView)
+                }
+            },
+            onRelease = vision::detachCamera,
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (vision.frameWidth > 0 && vision.frameHeight > 0) {
+            Canvas(Modifier.fillMaxSize()) {
+                val sx = size.width / vision.frameWidth
+                val sy = size.height / vision.frameHeight
+                vision.overlays.forEach { box ->
+                    val left = box.x1 * sx
+                    val top = box.y1 * sy
+                    val color = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(left, top),
+                        size = Size(
+                            maxOf(1f, (box.x2 - box.x1) * sx),
+                            maxOf(1f, (box.y2 - box.y1) * sy),
+                        ),
+                        style = Stroke(width = if (box.highlighted) 3f else 2f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisionCanvas(vision: VisionController) {
+    val preview = vision.preview
+    val width = vision.frameWidth
+    val height = vision.frameHeight
+    if (preview == null) {
+        if (vision.sourceKind == VisionController.FRAME_SOURCE_SAMPLE) {
+            Text(
+                text = stringResource(R.string.vision_no_frame),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    if (width <= 0 || height <= 0) return
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(width.toFloat() / height.toFloat()),
+    ) {
+        Image(
+            bitmap = preview.asImageBitmap(),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit,
+        )
+        Canvas(Modifier.fillMaxSize()) {
+            val sx = size.width / width
+            val sy = size.height / height
+            vision.overlays.forEach { box ->
+                val left = box.x1 * sx
+                val top = box.y1 * sy
+                val right = box.x2 * sx
+                val bottom = box.y2 * sy
+                val color = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
+                drawRect(
+                    color = color,
+                    topLeft = Offset(left, top),
+                    size = Size(maxOf(1f, right - left), maxOf(1f, bottom - top)),
+                    style = Stroke(width = if (box.highlighted) 3f else 2f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeButton(@StringRes label: Int, active: Boolean, onSelect: () -> Unit) {
+    if (active) {
+        Button(onClick = onSelect) { Text(stringResource(label)) }
+    } else {
+        OutlinedButton(onClick = onSelect) { Text(stringResource(label)) }
+    }
+}
+
+@Composable
+private fun Cockpit(cloud: VehicleCloudViewModel, reading: VehicleTelemetry, temperature: String, humidity: String) {
+    val stages = listOf("TO_LOAD", "LOADING", "HAULING", "DUMPING", "COMPLETED")
+    val stage = cloud.currentTask?.status
+    val held = reading.safetyHold || stage == "SAFETY_HOLD"
+    val accent = if (held) Color(0xFFFF8779) else MaterialTheme.colorScheme.primary
+    Panel {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (cloud.cloudMode) cloudStatus(cloud) else "离线样例", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(when {
+                held -> "安全联锁 · 等待复位"
+                stage == null -> "暂无调度任务"
+                else -> cloud.currentTask?.taskId.orEmpty()
+            }, color = accent)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf("前往装料", "装料", "运输", "卸料", "完成").forEachIndexed { index, name ->
+                val active = !held && stages.indexOf(stage) == index
+                Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.small,
+                    color = if (active) accent else MaterialTheme.colorScheme.background) {
+                    Text(name, Modifier.padding(vertical = 9.dp), textAlign = TextAlign.Center,
+                        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val dial = @Composable {
+                Box(Modifier.width(172.dp).aspectRatio(1.25f), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val stroke = Stroke(10.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        val d = size.minDimension - stroke.width
+                        val start = Offset((size.width - d) / 2, stroke.width / 2)
+                        drawArc(Color(0xFF344853), 145f, 250f, false, start, Size(d, d), style = stroke)
+                        if (reading.speedPct != 0) drawArc(accent, 145f, 2.5f * kotlin.math.abs(reading.speedPct),
+                            false, start, Size(d, d), style = stroke)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${reading.speedPct}%", style = MaterialTheme.typography.headlineLarge, color = accent)
+                        Text("速度百分比", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            val metrics = @Composable {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricCard("温度", temperature, Modifier.weight(1f))
+                        MetricCard("湿度", humidity, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricCard("光照", "${reading.lightPct}%", Modifier.weight(1f))
+                        MetricCard("风扇", "${reading.fanPct}%", Modifier.weight(1f))
+                    }
+                }
+            }
+            if (maxWidth >= 510.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    dial()
+                    Box(Modifier.weight(1f)) { metrics() }
+                }
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { dial(); metrics() }
+            }
+        }
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (reading.motorArmed) "动力已解锁" else "动力已锁定")
+            Text(if (reading.ambientOn) "氛围灯 · 开" else "氛围灯 · 关", color = accent)
+        }
+        cloud.lampFeedback?.let { InfoLine("灯态回读", it) }
+    }
+}
+
+@Composable
+private fun StatusPanel(cloud: VehicleCloudViewModel) {
+    val reading = cloud.telemetry
+    if (reading != null) {
+        val temperature = reading.tempC?.let {
+            stringResource(R.string.temperature_value, it)
+        } ?: stringResource(R.string.temperature_waiting)
+        val humidity = reading.humiPct?.let {
+            stringResource(R.string.humidity_value, it)
+        } ?: stringResource(R.string.humidity_waiting)
+        Cockpit(cloud, reading, temperature, humidity)
+        Panel {
+            InfoLine(stringResource(R.string.actuator_mode), reading.actuatorMode.name)
+            HorizontalDivider()
+            InfoLine(
+                stringResource(R.string.safety_hold),
+                stringResource(if (reading.safetyHold) R.string.value_yes else R.string.value_no),
+            )
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.lamp_mask), reading.lampMask.toString())
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.device_id), reading.deviceId)
+            HorizontalDivider()
+            InfoLine(
+                stringResource(R.string.sampled_at),
+                reading.sampledAt ?: "—",
+            )
+        }
+    }
+    TaskPanel(cloud)
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -195,11 +604,11 @@ private fun StatusPanel(sample: VehicleReading, onNextSample: () -> Unit, cloud:
             style = MaterialTheme.typography.bodyMedium,
         )
         if (cloud.cloudMode) {
-            Button(onClick = cloud::refresh, enabled = cloud.canRequest) {
+            Button(onClick = cloud::refresh, enabled = !cloud.busy) {
                 Text(stringResource(R.string.cloud_refresh))
             }
         } else {
-            Button(onClick = onNextSample) {
+            Button(onClick = cloud::nextSample) {
                 Text(stringResource(R.string.next_sample))
             }
         }
@@ -207,23 +616,31 @@ private fun StatusPanel(sample: VehicleReading, onNextSample: () -> Unit, cloud:
 }
 
 @Composable
-private fun ReadingCards(reading: VehicleReading) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        MetricCard(
-            label = stringResource(R.string.temperature),
-            value = stringResource(R.string.temperature_value, reading.temperatureC),
-            modifier = Modifier.weight(1f),
-        )
-        MetricCard(
-            label = stringResource(R.string.humidity),
-            value = stringResource(R.string.humidity_value, reading.relativeHumidityPct),
-            modifier = Modifier.weight(1f),
-        )
-    }
+private fun TaskPanel(cloud: VehicleCloudViewModel) {
+    val task = cloud.currentTask
     Panel {
-        InfoLine(stringResource(R.string.device_id), reading.deviceId)
-        HorizontalDivider()
-        InfoLine(stringResource(R.string.sampled_at), reading.sampledAt)
+        Text(
+            text = stringResource(R.string.task_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (task == null) {
+            Text(
+                text = stringResource(R.string.task_none),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            InfoLine(stringResource(R.string.task_id_label), task.taskId)
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.task_type_label), task.taskType)
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.task_status_label), task.status)
+            task.history.lastOrNull()?.let { entry ->
+                HorizontalDivider()
+                InfoLine(stringResource(R.string.task_event_label), "${entry.event} · ${entry.at}")
+            }
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.task_updated_label), task.updatedAt)
+        }
     }
 }
 
@@ -246,36 +663,217 @@ private fun MetricCard(label: String, value: String, modifier: Modifier) {
 
 @Composable
 private fun ControlsPanel(cloud: VehicleCloudViewModel) {
+    val enabled = cloud.canCommand
     Panel {
-        val status = if (cloud.cloudMode) cloud.ambientStatus else R.string.vehicle_disconnected
-        val message = stringResource(status)
-        val httpStatus = cloud.ambientHttpStatus
-        val detail = if (httpStatus == null) message else stringResource(R.string.cloud_http_status, message, httpStatus)
-        InfoLine(stringResource(R.string.ambient_light), detail)
+        val statusLine = commandStatus(cloud)
+        InfoLine(stringResource(R.string.command_status_label), statusLine)
+        cloud.commandLabelRes?.let { label ->
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.last_command_label), stringResource(label))
+        }
+    }
+    Panel {
+        cloud.lampFeedback?.let { InfoLine("灯态回读", it) }
+        Text(stringResource(R.string.command_section_ambient), style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { cloud.setAmbientStrip(true) }, enabled = cloud.canRequest) {
-                Text(stringResource(R.string.light_on))
-            }
-            OutlinedButton(onClick = { cloud.setAmbientStrip(false) }, enabled = cloud.canRequest) {
-                Text(stringResource(R.string.light_off))
-            }
+            OutlinedButton(
+                onClick = { cloud.sendCommand(VehicleCommand.AmbientStrip(true), R.string.light_on) },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.light_on)) }
+            OutlinedButton(
+                onClick = { cloud.sendCommand(VehicleCommand.AmbientStrip(false), R.string.light_off) },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.light_off)) }
+        }
+    }
+    Panel {
+        Text(stringResource(R.string.command_section_power), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { cloud.sendCommand(VehicleCommand.CarEnable(true), R.string.power_arm) },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.power_arm)) }
+            OutlinedButton(
+                onClick = { cloud.sendCommand(VehicleCommand.CarEnable(false), R.string.power_estop) },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.power_estop)) }
+        }
+    }
+    Panel {
+        Text(stringResource(R.string.command_section_motion), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(VehicleCommand.VehicleMotion(40, 0, 300), R.string.motion_forward)
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.motion_forward)) }
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(VehicleCommand.VehicleMotion(-40, 0, 300), R.string.motion_reverse)
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.motion_reverse)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(VehicleCommand.VehicleMotion(0, -60, 300), R.string.motion_left)
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.motion_left)) }
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(VehicleCommand.VehicleMotion(0, 60, 300), R.string.motion_right)
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.motion_right)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(VehicleCommand.VehicleMotion(0, 0, 100), R.string.motion_stop)
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.motion_stop)) }
+        }
+    }
+    Panel {
+        Text(stringResource(R.string.command_section_actuator), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.ActuatorAction(ActuatorMode.LOAD, false),
+                        R.string.actuator_load,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.actuator_load)) }
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.ActuatorAction(ActuatorMode.DUMP, false),
+                        R.string.actuator_dump,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.actuator_dump)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.ActuatorAction(ActuatorMode.ALARM, true),
+                        R.string.actuator_alarm,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.actuator_alarm)) }
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.ActuatorAction(ActuatorMode.IDLE, false),
+                        R.string.actuator_idle,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.actuator_idle)) }
+        }
+    }
+    Panel {
+        Text(stringResource(R.string.command_section_policy), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.EdgePolicy(
+                            autoHeadlight = true,
+                            autoFan = true,
+                            speedLimitPct = 100,
+                        ),
+                        R.string.policy_default,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.policy_default)) }
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.EdgePolicy(
+                            autoHeadlight = true,
+                            autoFan = true,
+                            speedLimitPct = 40,
+                        ),
+                        R.string.policy_slow,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.policy_slow)) }
         }
     }
 }
 
 @Composable
+private fun commandStatus(cloud: VehicleCloudViewModel): String {
+    val statusRes = cloud.commandStatus
+    if (statusRes == R.string.command_rejected) {
+        return stringResource(statusRes, cloud.commandResultCode ?: 0)
+    }
+    val message = stringResource(statusRes)
+    val http = cloud.commandHttpStatus
+        ?: return message
+    return if (statusRes == R.string.cloud_auth_error) message
+    else stringResource(R.string.command_http_status, message, http)
+}
+
+@Composable
 private fun SettingsPanel(cloud: VehicleCloudViewModel, onImport: () -> Unit) {
     Panel {
-        val source = if (cloud.cloudMode) R.string.cloud_source else R.string.local_samples
-        InfoLine(stringResource(R.string.data_source), stringResource(source))
+        InfoLine(
+            stringResource(R.string.data_source),
+            stringResource(if (cloud.cloudMode) R.string.cloud_source else R.string.local_samples),
+        )
         HorizontalDivider()
         InfoLine(stringResource(R.string.cloud_connection), cloudStatus(cloud))
+        HorizontalDivider()
+        InfoLine(stringResource(R.string.truck_id), cloud.truckId)
+        HorizontalDivider()
+        InfoLine(
+            stringResource(R.string.twin_url),
+            cloud.twinServerUrl.ifEmpty { stringResource(R.string.not_configured) },
+        )
+        HorizontalDivider()
+        InfoLine(
+            stringResource(R.string.twin_status),
+            twinStatus(cloud),
+        )
+        cloud.twinMode?.let { mode ->
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.twin_mode), mode)
+        }
+        cloud.config?.let { config ->
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.device_id), config.deviceId)
+        }
+        Text(
+            text = stringResource(R.string.config_persisted),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Panel {
         Button(onClick = onImport, enabled = !cloud.busy) {
             Text(stringResource(R.string.cloud_import))
         }
         if (cloud.cloudMode) {
             OutlinedButton(onClick = cloud::useSamples, enabled = !cloud.busy) {
                 Text(stringResource(R.string.cloud_use_samples))
+            }
+        }
+        if (cloud.config?.twinServerUrl?.isNotEmpty() == true) {
+            OutlinedButton(onClick = cloud::refreshTwin, enabled = !cloud.busy) {
+                Text(stringResource(R.string.twin_refresh))
             }
         }
     }
@@ -285,7 +883,15 @@ private fun SettingsPanel(cloud: VehicleCloudViewModel, onImport: () -> Unit) {
 private fun cloudStatus(cloud: VehicleCloudViewModel): String {
     val message = stringResource(cloud.status)
     val status = cloud.httpStatus ?: return message
-    return stringResource(R.string.cloud_http_status, message, status)
+    return if (cloud.status == R.string.cloud_auth_error) message
+    else stringResource(R.string.cloud_http_status, message, status)
+}
+
+@Composable
+private fun twinStatus(cloud: VehicleCloudViewModel): String {
+    val message = stringResource(cloud.twinStatus)
+    val status = cloud.twinHttpStatus ?: return message
+    return stringResource(R.string.twin_http_status, message, status)
 }
 
 @Composable

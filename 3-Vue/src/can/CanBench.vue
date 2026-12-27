@@ -1,29 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-
-type Mode = 'virtual' | 'hardware'
-type AmbientState = 'on' | 'off'
-type CommandStatus = 'simulated' | 'adapter_accepted' | 'firmware_confirmed' | 'confirmation_failed' | 'error'
-
-interface BenchStatus {
-  mode: Mode
-  ambient_light: AmbientState | null
-}
-
-interface CommandResult extends BenchStatus {
-  ok: boolean
-  status: CommandStatus
-  command: string
-  frame: { id: string; extended: boolean; bitrate: number; dlc: number; data: string }
-  firmware: { can_rx: number; ambient_cmds: number; last_ambient: string } | null
-  error: string | null
-}
+import { formatFirmwareReceipt, formatTransmission, readBenchStatus, sendCanCommand } from './benchApi'
+import type { ActuatorMode, AmbientState, BenchStatus, CanCommand, CommandResult, CommandStatus, Mode } from './benchApi'
 
 interface LogEntry {
   id: number
   recordedAt: Date
   command: string
   frame: CommandResult['frame'] | null
+  receipt: string
+  transmission: string
   status: CommandStatus
   error: string | null
 }
@@ -42,8 +28,8 @@ const statusLabels: Record<CommandStatus, string> = {
   simulated: '虚拟执行',
   adapter_accepted: '适配器已受理',
   firmware_confirmed: '固件已确认',
-  confirmation_failed: '等待固件确认超时',
-  error: '发送失败',
+  confirmation_failed: '未获固件确认（执行未知）',
+  error: '命令未获确认',
 }
 
 const mode = ref<Mode>('virtual')
@@ -59,6 +45,16 @@ let nextLogId = 0
 
 const selected = computed(() => benches.value[mode.value])
 const ambient = computed(() => selected.value?.ambient_light)
+const throttle = ref<number | ''>(0)
+const steer = ref<number | ''>(0)
+const ttl = ref<number | ''>(5)
+const actuatorMode = ref<ActuatorMode>('IDLE')
+const alarm = ref(false)
+const speedLimit = ref<number | ''>(100)
+const inRange = (value: number | '', min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+const motionValid = computed(() => inRange(throttle.value, -100, 100)
+  && inRange(steer.value, -100, 100) && inRange(ttl.value, 1, 20))
 const modeHistory = computed(() => history.value[mode.value])
 const filteredHistory = computed(() => {
   const query = search.value.trim().toLowerCase()
@@ -97,9 +93,7 @@ function addLog(target: Mode, entry: Omit<LogEntry, 'id' | 'recordedAt'>) {
 
 onMounted(async () => {
   try {
-    const response = await fetch('/api/can/status')
-    if (!response.ok) throw new Error('无法读取台架状态。')
-    benches.value = await response.json()
+    benches.value = await readBenchStatus()
   } catch {
     error.value = '无法连接台架服务。请用 CLI 的 serve 命令启动本机页面。'
   }
@@ -110,27 +104,46 @@ function selectMode(next: Mode) {
   error.value = ''
 }
 
-async function setAmbient(state: AmbientState) {
+function setAmbient(state: AmbientState) {
+  void submit({ kind: 'ambient', state }, state === 'on' ? '开灯' : '关灯')
+}
+
+function lockMotor() {
+  void submit({ kind: 'motion', armed: false, throttle: 0, steer: 0, ttl_100ms: 1 }, '急停 / 锁定')
+}
+
+function testMotion() {
+  if (!inRange(throttle.value, -100, 100) || !inRange(steer.value, -100, 100) || !inRange(ttl.value, 1, 20)) return
+  void submit({ kind: 'motion', armed: true, throttle: throttle.value, steer: steer.value, ttl_100ms: ttl.value }, '解锁 / 运动')
+}
+
+function setActuator() {
+  if (!inRange(speedLimit.value, 20, 100)) return
+  void submit({ kind: 'actuator', actuator_mode: actuatorMode.value, alarm: alarm.value, speed_limit_pct: speedLimit.value }, `执行器 ${actuatorMode.value}`)
+}
+
+async function submit(request: CanCommand, command: string) {
+  if (busy.value || !selected.value) return
   const commandMode = mode.value
-  const command = state === 'on' ? '开灯' : '关灯'
   busy.value = true
   error.value = ''
   try {
-    const response = await fetch('/api/can/ambient', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode: commandMode, state }),
-    })
-    const result: CommandResult | { error: string } = await response.json()
-    if (!('frame' in result)) throw new Error(result.error)
-    addLog(commandMode, { command, frame: result.frame, status: result.status, error: result.error })
-    benches.value[commandMode] = { mode: result.mode, ambient_light: result.ambient_light }
+    const result = await sendCanCommand(commandMode, request)
+    addLog(commandMode, { command, frame: result.frame, status: result.status, error: result.error,
+      receipt: formatFirmwareReceipt(result.firmware), transmission: formatTransmission(result) })
     error.value = result.error ?? ''
   } catch (cause) {
-    const message = cause instanceof Error ? cause.message : '无法运行氛围灯命令。'
+    const message = cause instanceof Error ? cause.message : '无法运行台架命令。'
     error.value = message
-    addLog(commandMode, { command, frame: null, status: 'error', error: message })
+    addLog(commandMode, { command, frame: null, status: 'error', error: message, receipt: '',
+      transmission: commandMode === 'hardware' ? '发送状态未知' : '' })
   } finally {
+    try {
+      benches.value = await readBenchStatus()
+    } catch {
+      benches.value[commandMode] = null
+      error.value ||= '无法刷新台架状态；请重新加载页面。'
+    }
     busy.value = false
   }
 }
@@ -159,6 +172,45 @@ async function setAmbient(state: AmbientState) {
             <button type="button" class="primary" :disabled="busy || !selected" @click="setAmbient('on')">开灯</button>
           </div>
         </section>
+        <section aria-labelledby="motion-title">
+          <h2 id="motion-title">动力 · 1ABCDE02</h2>
+          <p v-if="mode === 'virtual' && selected" class="state" aria-live="polite">
+            {{ selected.armed ? '已解锁' : '已锁定' }} · 油门 {{ selected.throttle }}% · 转向 {{ selected.steer }}%
+          </p>
+          <p class="state">仅单发。实车最长 500 ms；虚拟状态不模拟看门狗。台架急停不替代物理断电。</p>
+          <form @submit.prevent="testMotion">
+            <div class="control-fields">
+              <label>油门 %<input v-model.number="throttle" type="number" min="-100" max="100" step="1" required /></label>
+              <label>转向 %<input v-model.number="steer" type="number" min="-100" max="100" step="1" required /></label>
+              <label>TTL × 100 ms<input v-model.number="ttl" type="number" min="1" max="20" step="1" required /></label>
+            </div>
+            <div class="button-row">
+              <button type="button" :disabled="busy || !selected" @click="lockMotor">急停 / 锁定</button>
+              <button type="submit" class="primary" :disabled="busy || !selected || !motionValid">解锁 / 运动</button>
+            </div>
+          </form>
+        </section>
+        <section aria-labelledby="actuator-title">
+          <h2 id="actuator-title">执行器 · 1ABCDE03</h2>
+          <p v-if="mode === 'virtual' && selected" class="state" aria-live="polite">
+            {{ selected.actuator_mode }} · 鸣响{{ selected.alarm ? '开启' : '关闭' }} · 限速 {{ selected.speed_limit_pct }}%
+          </p>
+          <p class="state">ALARM 锁定动力；切出 ALARM 后须重新解锁。</p>
+          <form @submit.prevent="setActuator">
+            <div class="control-fields">
+              <label>动作<select v-model="actuatorMode">
+                <option value="IDLE">IDLE 待机</option>
+                <option value="LOAD">LOAD 装料</option>
+                <option value="DUMP">DUMP 卸料</option>
+                <option value="ALARM">ALARM 告警</option>
+              </select></label>
+              <label>限速 %<input v-model.number="speedLimit" type="number" min="20" max="100" step="1" required /></label>
+              <label class="alarm-toggle"><input v-model="alarm" type="checkbox" /> 蜂鸣器鸣响</label>
+            </div>
+            <button type="submit" class="primary actuator-submit" :disabled="busy || !selected || !inRange(speedLimit, 20, 100)">下发动作与限速</button>
+          </form>
+        </section>
+        <p v-if="mode === 'hardware'" class="state">面板不显示实时车况。适配器受理不等于执行；串口确认只表示固件接受了帧。</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
       </aside>
 
@@ -204,6 +256,8 @@ async function setAmbient(state: AmbientState) {
                 <td><code>{{ entry.frame?.data ?? '—' }}</code></td>
                 <td class="result-cell">
                   <span class="result" :data-status="entry.status">{{ statusLabels[entry.status] }}</span>
+                  <p v-if="entry.transmission" class="entry-receipt">{{ entry.transmission }}</p>
+                  <p v-if="entry.receipt" class="entry-receipt"><code>{{ entry.receipt }}</code></p>
                   <p v-if="entry.error" class="entry-error">{{ entry.error }}</p>
                 </td>
               </tr>
@@ -255,7 +309,7 @@ h2 { font-size: 1.05rem; }
 
 .workspace {
   display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-columns: 19rem minmax(0, 1fr);
   gap: 1rem;
   flex: 1;
   min-height: 0;
@@ -268,9 +322,17 @@ h2 { font-size: 1.05rem; }
 }
 
 .control-panel {
-  align-self: start;
+  min-height: 0;
+  overflow-y: auto;
   padding: 1.1rem;
 }
+
+.control-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; margin-top: 0.65rem; }
+.control-fields label { display: grid; gap: 0.2rem; font-size: 0.82rem; }
+.control-fields input[type='number'], .control-fields select { width: 100%; padding: 0.25rem; }
+.control-fields .alarm-toggle { display: flex; grid-column: 1 / -1; align-items: center; }
+.alarm-toggle input { min-height: auto; }
+.actuator-submit { width: 100%; margin-top: 0.5rem; }
 
 .control-panel section + section { border-top: 1px solid #d3e1df; margin-top: 1rem; padding-top: 1rem; }
 .state { margin-top: 0.4rem; color: #48616b; font-size: 0.9rem; }
@@ -343,7 +405,8 @@ code, time { font-family: "IBM Plex Mono", Consolas, monospace; }
 .result[data-status="adapter_accepted"] { background: #e2eff8; color: #245677; }
 .result[data-status="confirmation_failed"] { background: #fdeac0; color: #753c04; }
 .result[data-status="error"] { background: #fbe9e6; color: #8f302a; }
-.entry-error { max-width: 28rem; margin-top: 0.3rem; white-space: normal; }
+.entry-receipt, .entry-error { max-width: 28rem; margin-top: 0.3rem; white-space: normal; }
+.entry-receipt { color: #48616b; font-size: 0.8rem; }
 td.empty { padding: 2rem 1rem; border-bottom: 0; color: #48616b; text-align: center; }
 .log-footer { border-top: 1px solid #d3e1df; padding: 0.6rem 1rem; }
 .pagination { display: flex; align-items: center; gap: 0.65rem; }

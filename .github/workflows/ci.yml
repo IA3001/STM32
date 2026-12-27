@@ -1,0 +1,124 @@
+name: Initial CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    name: Contract check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate cross-end contract
+        run: python tools/check_contract.py
+
+  firmware-host:
+    name: STM32 host tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build
+
+      - name: Configure host tests
+        run: cmake -S 1-STM32/tests -B 1-STM32/build-host-ci -G Ninja -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Build host tests
+        run: cmake --build 1-STM32/build-host-ci --parallel
+
+      - name: Run host tests
+        run: ctest --test-dir 1-STM32/build-host-ci --output-on-failure
+
+  android:
+    name: Android unit tests and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Android checks
+        working-directory: 2-HMI/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+
+  vue:
+    name: Vue tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: 3-Vue/package-lock.json
+
+      - name: Install dependencies
+        working-directory: 3-Vue
+        run: npm ci
+
+      - name: Run Vue tests
+        working-directory: 3-Vue
+        run: npm run test
+
+      - name: Build Vue application
+        working-directory: 3-Vue
+        run: npm run build
+
+  twin-server:
+    name: Twin server tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        run: python -m pip install --upgrade uv
+
+      - name: Run twin server tests
+        working-directory: 3-Vue/twin-server
+        run: uv run --locked --group dev pytest

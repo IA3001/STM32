@@ -1,0 +1,84 @@
+SmartMine Co-Pilot v0.2 · #10（T9）软件回归与现场验收
+==================================================
+
+本档案可供 #11 引用。软件通过项与现场待测项分列；Mock、假 SDK、假串口和历史记录都不是实物证据。
+
+软件回归 · 2026-12-27 · Windows x64
+----------------------------------
+
+全套命令在同一干净候选快照 78ee38fcf4283e894fd12b618b04a740fa459893 运行。Git 树 aab7293b4db14121faf4383a4204a6b86ca3739c；下列产物大小和摘要对应该轮构建，不是对后续文档提交 SHA 的声明。
+  1-STM32  6742781a842bc55a417bbeaef71414dff5e4d206
+  2-HMI    3fcb1a5d0d3893b1f4edd49b4f441fd53cc24486
+  3-Vue    d827d4fbf90b8769d5c4dddc69f440fd80741393
+
+* 固件宿主：CMake 3.20.5、MinGW GCC 14.2.0，10/10 CTest 通过。含 Paho/假 USART 上的 iotda_link，以及安全锁、边缘策略、MQTT、属性、CAN、外设同步、电机、光敏、DHT11。首次上手见 1-STM32/README.md。
+* Arm：Arm GNU 14.3.1；STM32_TOOLCHAIN_BIN=D:\Code\STM32\1-STM32\toolchains\bin。两个 MinSizeRel 目录都用 --clean-first。编译命令分别为 MINING_TRUCK_BENCH_CAN_ACK=0/1，ELF 字符串分别为 can listen: 500 kbit/s silent / bench ACK，只验证构建配置，不验证真实 ACK。两版链接器均报 Flash 29,180 B / 512 KiB（5.57%），RAM 13,496 B / 64 KiB（20.59%），未见编译器警告。首次手动配置仅设 STM32_TOOLCHAIN_BIN，CMake 找不到编译器；按 README 把同一 bin 加到 PATH 后成功。
+* CAN 台架：uv run --locked pytest，34 通过；虚拟 CLI/HTTP 及假适配器、假串口。不发送真实帧。
+* 孪生服务：uv run --locked pytest，88 通过（其中 live 测试文件 23）；Mock 调度/围栏/事件/WebSocket，缺凭据和 fake SDK 的 401/403/404、离线、超时、回执拒绝和错误包络。有 1 条 Starlette TestClient 使用 httpx 的弃用告警；未更换锁定依赖。两套 pytest 均为 Python 3.11.15 / pytest 9.2.0 / uv 0.11.29。
+* Android：JDK 17.0.16 / Gradle 8.14 / SDK Platform 36。./gradlew :app:clean :app:testDebugUnitTest :app:assembleDebug :app:lintDebug；54 个 Gradle 任务执行，JVM 12 套共 73 通过，0 失败、错误或跳过。Gradle 显示的 SKIPPED/NO-SOURCE 是插件任务，不是跳过 JVM 用例。Lint 0 错误、15 警告、7 提示；包含依赖版本、ONNX Runtime arm64-v8a 16 KiB 对齐、华为 SDK JAR 的信任管理器检查，以及清单备份规则和应用图标。构建还有 overridePathCheck 实验选项、4 个原生库无法 strip（原样打包）的提示。Lint SDK JAR 警告不是本轮验证过的联网行为。
+* Vue：Node 24.22.3 / npm 11.19.1；npm ci、npm run test、npm run build（含 vue-tsc）成功；10 个文件、69 项通过。Three.js 分块 508.69 kB（gzip 125.92 kB），触发 Vite 超过 500 kB 告警。
+* 仓库根目录：python -I tools/check_contract.py 计 683 通过、0 失败；git diff --check（含基线三点对比）通过。无删除或跳过既有断言。
+
+复现宿主与 Arm（Git Bash，在 1-STM32/；依赖不写回主检出）：
+  deps=D:/Code/STM32/1-STM32/build/_deps
+  export STM32_TOOLCHAIN_BIN='D:\Code\STM32\1-STM32\toolchains\bin'
+  export PATH="/d/Code/STM32/1-STM32/toolchains/bin:$PATH"
+  cmake -S tests -B build-host-t9 -G 'MinGW Makefiles' -DSMARTMINE_TEST_PAHO_SOURCE_DIR="$deps/paho_packet-src"
+  cmake --build build-host-t9 --clean-first --parallel 4
+  ctest --test-dir build-host-t9 --output-on-failure
+  # 分别 dir=build-t9 ack=OFF 或 dir=build-bench-t9 ack=ON，再运行：
+  cmake -S . -B "$dir" -G 'MinGW Makefiles' -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake \
+    -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DMINING_TRUCK_BENCH_CAN_ACK="$ack" \
+    -DFETCHCONTENT_SOURCE_DIR_STM32CUBE_F1="$deps/stm32cube_f1-src" \
+    -DFETCHCONTENT_SOURCE_DIR_STM32F1_DEVICE="$deps/stm32f1_device-src" \
+    -DFETCHCONTENT_SOURCE_DIR_STM32F1_HAL="$deps/stm32f1_hal-src" \
+    -DFETCHCONTENT_SOURCE_DIR_PAHO_PACKET="$deps/paho_packet-src"
+  cmake --build "$dir" --clean-first --parallel 4
+  arm-none-eabi-size "$dir/mining_truck.elf"
+  arm-none-eabi-strings "$dir/mining_truck.elf" | grep 'can listen: 500 kbit/s'
+
+产物（路径相对仓库根目录；本地生成、不入库；B / SHA-256）
+  1-STM32/build-t9/mining_truck.elf 65048 969b99d6d4c7dc4cdb1e93274914aff695c65c179731706602377edebd2bc176
+  1-STM32/build-t9/mining_truck.hex 82149 b65ea8eb9c60559aff64c78702cdcadcd60b27386593d22c6197cc1d74a4bec0
+  1-STM32/build-t9/mining_truck.map 183947 155ef7d5665513c877912a74e91fe4dea403503df0efad9e519dc6040b120238
+  1-STM32/build-bench-t9/mining_truck.elf 65048 44978ee59426dbf4a6bf56abf91221f8cdfcb30ac686d8d18411d159a752b315
+  1-STM32/build-bench-t9/mining_truck.hex 82149 67b2cd765d1a2f28650ffdb967852ce87e67a10a1e97a568fd9d65c5800a713a
+  1-STM32/build-bench-t9/mining_truck.map 183907 9b244285bd5f4e46ab01a43368c6df5e00f468d081fad7d371d2816e303e9457
+  2-HMI/android/app/build/outputs/apk/debug/app-debug.apk 135589198 9742a43ecb320f98e7bf20c0d7e19fd6ef7a730271d4fced2e5fec1c2e2e2be5
+    APK 内 assets/adas9.onnx 12145604 B、assets/dms6_best.onnx 12142382 B、assets/helmet3_trained.onnx 12648963 B。zipfile 核验 3/3（ZIP_STORED=0、字节与源码资产一致）。
+    JVM XML：2-HMI/android/app/build/test-results/testDebugUnitTest/；Lint：2-HMI/android/app/build/reports/lint-results-debug.html。
+  3-Vue/dist/index.html 667 bd4872da2d1d979a28b68ebdc003c5c51522e9dc0694e502cc927644fa9d2ab4
+  3-Vue/dist/telemetry.html 603 2d8a723bde070435d5155e6171cc64241dddf719480a9289256eaa1dbacbdc68
+  3-Vue/dist/can.html 506 e2bd94e15951e429fc32dd962ec36fca6294501763ce776d151255402593e52f
+
+契约核对（详细定义见 docs/smartmine-contract.md）
+* 固件上报、Android 影子解析、孪生遥测及 Vue 数据消费对照了 SmartCockpit 的 Temp（°C）、Humi（相对湿度 %）、LightPct（亮度 %）、AmbientOn、MotorArmed、SpeedPct（有符号油门输出 %）、FanPct（PWM %）、ActuatorMode（IDLE/LOAD/DUMP/ALARM）、SafetyHold 和 LampMask（0..31）。首个有效采样前省略温湿度；板端未提供 event_time，应用侧区别上报时间和观测时间。核对上电锁定、默认策略 true/true/100、30/40% 回差、30/45 °C 风扇阈值和 500 ms 运动期限；Vue 场景 km/h 不等于 SpeedPct。
+* 设备命令：AmbientStrip(on)、CarEnable(armed)、VehicleMotion(throttle, steer, duration_ms)、ActuatorAction(mode, alarm)、EdgePolicy(auto_headlight, auto_fan, speed_limit_pct)。从固件请求编号回显到调用方错误分类，区分 MQTT PUBACK、回执 0 + 严格回显、校验失败 1、状态拒绝 2 及上游鉴权、离线、超时。TDD：Android 小数结果码最初 1 项失败；孪生布尔码及数字替代布尔回显最初 2 项失败；运动回执把影子 SpeedPct=40 改成请求 60 最初 1 项失败。修复后 Android 定向 4/4、孪生定向 4/4，完整套件结果见上。
+* 固件 CAN 解码、台架编码与网页消费核对了 500 kbit/s 的 29 位扩展数据帧：1ABCDE01/DLC 1（on）、1ABCDE02/DLC 4（解锁位、两个有符号补码、1..20 个 100 ms 单位）、1ABCDE03/DLC 3（动作枚举 0..3、鸣响位、20..100%）。回读核对 can_rx、对应命令计数、其余计数不变、last_frame 匹配和 v0.1 last_ambient 兼容；明确适配器受理、总线 ACK、固件执行三层。虚拟 CAN 台架不模拟看门狗。
+* Android TwinClient、孪生 REST/WS、Vue 调度消费核对了 DEMO-01/SIM-02、心跳场景和帧来源、事件 UUID/配对/严重级别/米/归一化框/UTC 时间、防抖与告警，以及任务/围栏/回执和 error.code。ADAS/ADAS_COLLISION_RISK、DMS/DMS_DRIVER_ALERT、HELMET/NO_HELMET 分别默认 5/5000 ms、5/4000 ms、3/3000 ms（帧数/冷却）；HELMET 固定 CRITICAL。模拟事件触发锁死再 ALARM；解除任务联锁不自动重新上电解锁。
+
+官方 Browser Use 本机短链路（本轮基线 323c8c81f690d61c8e06b210a7a4b9181d9ee730，单独于自动化候选）：
+  在孪生目录启动 uv run --locked twin-server --mode mock --host 127.0.0.1 --port 8000，在 Vue 目录启动 npm run preview -- --host 127.0.0.1 --port 5410 --strictPort。页面显示“在线 · 本机 Mock”及 DEMO-01 / SIM-02 两车仿真来源和时间；派发 DEMO-01 巡检（t-20261227-0006）看到 HAULING；点击模拟未戴安全帽（CRITICAL），大屏显示 SAFETY_HOLD、ALARM、告警时间轴及 CarEnable / ActuatorAction 为 applied；确认安全解除后任务恢复 HAULING，车辆显示无联锁 / IDLE、动力锁定 / 0%。两个专用本地进程均已停止。未以浏览器测试覆盖真机、原生 ONNX 推理、真实云或 CAN；也未对 GPU 帧率或渲染准确性作判定。
+
+现场手动验收（本轮全部待测）
+--------------------------
+
+先登记操作者、日期、组别、车号、授权设备、固件/APK SHA-256、板卡/适配器/平板型号、软件版本及证据目录。不要在报告中记录或上传真实凭据。先隔离现场、固定底盘，保留独立物理断电手段。软件急停不能代替物理急停。任何失败先安全停机，不自动重发命令。
+
+[ ] ST-Link/SWD：核对目标 STM32F103ZET6、探针和固件配置后，由现场人员依 1-STM32/README.md 操作，记录烧录校验、复位、USART1 115200 8N1 启动、静默内回环和首个心跳。默认静默与 ACK 台架版分别记录，不混用 HEX。
+    时间 / 探针 / 固件摘要 / 结果 / 串口或截图：____________
+
+[ ] 独立 CAN 台架：核对 P9、500 kbit/s、参考地和两端终端；默认固件用另一正常模式节点提供总线 ACK，只有适配器与板时使用 ACK 台架版。按 CAN README 核对 1ABCDE01/02/03、非法帧和 USART1 前后计数及 last_frame。分别记录适配器受理、总线 ACK、固件执行回执、实物表现；没有匹配回执记执行未知，按暂停恢复流程操作。
+    时间 / 总线配置 / 帧与计数 / 结果 / 串口或截图：____________
+
+[ ] 双轮与联锁：先用示波器核对上电锁定、TIM4 PWM/方向、换向撤 PWM、超时不超过 500 ms、锁死和 ALARM。再由授权人员用固定底盘验收正反与转向、40% 裁剪，清除 ALARM 后仍锁定、需要重新解锁。核对 SpeedPct 是生效油门百分比，不是实测车速。
+    时间 / 波形通道 / 时点 / 结果 / 证据：____________
+
+[ ] 传感器与输出：记录 DHT11 首次有效读数前省略 Temp/Humi、校验失败保持最近值、°C/相对湿度 %；遮挡/恢复光敏核对 30%/40% 前照灯回差；核对 30–45 °C 风扇曲线与占空比、五路 LampMask、氛围灯和蜂鸣 200/300 ms。比对物理输出、串口和上报属性，不用软件模拟量代替传感器读数。
+    时间 / 输入与仪表读数 / GPIO 或 PWM / 结果 / 证据：____________
+
+[ ] 真实 IoTDA：使用本组实例、完整设备 ID 和临时凭据，不公开配置文件。核对订阅、影子 10 属性和上报时间，五条命令的真实执行、匹配 request_id、result_code/paras、拒绝、超时、离线与权限提示。追加核对孪生 live 与大屏来源；先在安全/无动力条件下验证联锁，不把 API 200 当执行。
+    时间 / 脱敏的请求标识与回执 / 影子来源时间 / 结果 / 证据：____________
+
+[ ] 平板真机：记录 Android/API、镜头、权限和机型；逐场景观察 CameraX 前后摄、真实帧、模型加载、延迟、检测框以及蜂鸣和震动；对照孪生事件配对、连续帧 / 冷却、SAFETY_HOLD 和解除后的动力锁定。另测拒绝权限、无帧、前后台与配置重启。样本、模拟器和未对齐的 16 KiB 原生库警告不作为现场通过结论。
+    时间 / 机型/API / 场景与截图 / 延迟及联锁结果 / 证据：____________
