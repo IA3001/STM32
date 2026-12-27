@@ -158,6 +158,8 @@ class Service:
         self.lock = threading.RLock()
         self._task_seq = 0
         self._tasks: list[Task] = []
+        self._telemetry_cache: dict[str, Any] = {}
+        self._last_sample_at: dict[str, datetime | None] = {truck_id: None for truck_id in KNOWN_TRUCKS}
         self._history: dict[str, list[TelemetrySample]] = {truck_id: [] for truck_id in KNOWN_TRUCKS}
         self._events: dict[str, list[dict[str, Any]]] = {truck_id: [] for truck_id in KNOWN_TRUCKS}
         self._event_results: dict[str, tuple[int, dict[str, Any]]] = {}
@@ -260,9 +262,116 @@ class Service:
     def _run_command(self, truck: TruckState, command_name: str, paras: dict[str, Any], now: datetime):
         return self.backend.send_command(truck.truck_id, command_name, paras, now)
 
+    def control_proxy(self, truck_id: str, command_name: str, paras: dict[str, Any]):
+        with self.lock:
+            now = self.clock.now()
+            truck = self.trucks[truck_id]
+            outcome = self._run_command(truck, command_name, paras, now)
+            if outcome.status in ("applied", "confirmed"):
+                if command_name == "EdgePolicy":
+                    truck.policy = dict(paras)
+                if command_name == "CarEnable" and paras.get("armed") is False:
+                    self._apply_emergency_stop(truck, now, "CarEnable armed=false")
+            return outcome, outcome.completed_at or now
+
+    def _apply_emergency_stop(self, truck: TruckState, now: datetime, event: str) -> None:
+        task = truck.task
+        if task is not None and task.status in RUNNING_STATES:
+            held_from = task.status
+            self._append_status(task, "SAFETY_HOLD", event, now, held_from=held_from)
+            self.emit_task_update(task)
+
+    # ---------- 车轮/车队 ----------
+
+    def _check_tablet(self, now: datetime) -> None:
+        for truck in self.trucks.values():
+            if truck.tablet.online and truck.tablet.last_heartbeat_at is not None:
+                if (now - truck.tablet.last_heartbeat_at).total_seconds() > TABLET_TIMEOUT_S:
+                    truck.tablet.online = False
+
+    def truck_snapshot(self, truck_id: str, now: datetime, equilibrium: Any) -> dict[str, Any]:
+        truck = self.trucks[truck_id]
+        age_ms = 0
+        if equilibrium.reported_at is not None:
+            age_ms = max(0, int((equilibrium.observed_at - equilibrium.reported_at).total_seconds() * 1000))
+        tablet = truck.tablet
+        return {
+            "truck_id": truck.truck_id,
+            "kind": truck.kind,
+            "device_id": self.backend.device_id_for(truck_id),
+            "online": equilibrium.online,
+            "telemetry": equilibrium.values,
+            "telemetry_source": {
+                "kind": equilibrium.source,
+                "observed_at": format_iso(equilibrium.observed_at),
+                "reported_at": (
+                    format_iso(equilibrium.reported_at) if equilibrium.reported_at is not None else None
+                ),
+                "age_ms": age_ms,
+            },
+            "policy": dict(truck.policy),
+            "zones": list(truck.zones),
+            "tablet": {
+                "online": tablet.online,
+                "last_heartbeat_at": (
+                    format_iso(tablet.last_heartbeat_at) if tablet.last_heartbeat_at is not None else None
+                ),
+                "scenario": tablet.scenario,
+                "frame_source": tablet.frame_source,
+            },
+            "task": truck.task.to_dict() if truck.task is not None else None,
+            "last_alert": truck.last_alert,
+        }
+
+    def fleet_snapshot(self) -> dict[str, Any]:
+        with self.lock:
+            now = self.clock.now()
+            self._check_tablet(now)
+            trucks = []
+            for truck_id in KNOWN_TRUCKS:
+                snapshot = self.backend.read_telemetry(truck_id, now, refresh=True)
+                self._telemetry_cache[truck_id] = snapshot
+                trucks.append(self.truck_snapshot(truck_id, now, snapshot))
+            return {"server_time": format_iso(now), "mode": self.mode, "trucks": trucks}
+
+    def telemetry_history(self, truck_id: str, limit: int = 60, before: datetime | None = None) -> dict[str, Any]:
+        with self.lock:
+            samples = self._history[truck_id]
+            if before is not None:
+                samples = [sample for sample in samples if sample.ts < before]
+            samples = samples[-limit:] if limit > 0 else []
+            return {
+                "truck_id": truck_id,
+                "interval_ms": 1000,
+                "samples": [sample.to_dict() for sample in samples],
+            }
+
     def tick(self) -> None:
         with self.lock:
-            for truck in self.trucks.values():
-                if truck.tablet.online and truck.tablet.last_heartbeat_at is not None:
-                    if (self.clock.now() - truck.tablet.last_heartbeat_at).total_seconds() > TABLET_TIMEOUT_S:
-                        truck.tablet.online = False
+            now = self.clock.now()
+            self._check_tablet(now)
+            for truck_id in KNOWN_TRUCKS:
+                last = self._last_sample_at[truck_id]
+                if last is not None and (now - last).total_seconds() < 1.0:
+                    continue
+                try:
+                    snapshot = self.backend.read_telemetry(truck_id, now, refresh=True)
+                except Exception:  # noqa: BLE001 - 周期采样失败不终止后台循环
+                    continue
+                self._telemetry_cache[truck_id] = snapshot
+                self._last_sample_at[truck_id] = now
+                buffer = self._history[truck_id]
+                buffer.append(
+                    TelemetrySample(
+                        ts=now,
+                        reported_at=snapshot.reported_at,
+                        source=snapshot.source,
+                        values=dict(snapshot.values),
+                    )
+                )
+                if len(buffer) > 600:
+                    del buffer[: len(buffer) - 600]
+                try:
+                    self.backend.poll(now)
+                except Exception:  # noqa: BLE001
+                    pass
