@@ -1,5 +1,25 @@
 package com.miningtruck.experiment.hmi
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import com.miningtruck.experiment.hmi.vision.VisionScenario
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -71,6 +91,27 @@ internal fun VehicleDashboard(cloud: VehicleCloudViewModel) {
         if (uri != null) cloud.importConfiguration(resolver, uri)
     }
     val importConfiguration = { picker.launch("*/*") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val vision = remember { VisionController(context, cloud, scope) }
+    DisposableEffect(Unit) {
+        onDispose { vision.release() }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(page, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            if (page == DashboardPage.Vision && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                vision.start()
+            } else {
+                vision.stopLoop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (page == DashboardPage.Vision) vision.stopLoop()
+        }
+    }
 
     Scaffold { insets ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(insets)) {
@@ -94,11 +135,11 @@ internal fun VehicleDashboard(cloud: VehicleCloudViewModel) {
                             }
                         }
                     }
-                    DashboardContent(page, cloud, importConfiguration, Modifier.weight(1f))
+                    DashboardContent(page, cloud, vision, importConfiguration, Modifier.weight(1f))
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    DashboardContent(page, cloud, importConfiguration, Modifier.weight(1f))
+                    DashboardContent(page, cloud, vision, importConfiguration, Modifier.weight(1f))
                     Surface(color = MaterialTheme.colorScheme.surface) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(8.dp).selectableGroup(),
@@ -145,6 +186,7 @@ private fun MenuItem(
 private fun DashboardContent(
     page: DashboardPage,
     cloud: VehicleCloudViewModel,
+    vision: VisionController,
     onImport: () -> Unit,
     modifier: Modifier,
 ) {
@@ -188,7 +230,7 @@ private fun DashboardContent(
                     }
                 }
                 when (page) {
-                    DashboardPage.Vision -> VisionPanel(cloud)
+                    DashboardPage.Vision -> VisionPanel(cloud, vision)
                     DashboardPage.Status -> StatusPanel(cloud)
                     DashboardPage.Controls -> ControlsPanel(cloud)
                     DashboardPage.Settings -> SettingsPanel(cloud, onImport)
@@ -199,7 +241,29 @@ private fun DashboardContent(
 }
 
 @Composable
-private fun VisionPanel(cloud: VehicleCloudViewModel) {
+private fun VisionPanel(cloud: VehicleCloudViewModel, vision: VisionController) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var cameraPermissionDenied by rememberSaveable { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            cameraPermissionDenied = false
+            vision.selectFrameSource(VisionController.FRAME_SOURCE_CAMERA)
+        } else {
+            cameraPermissionDenied = true
+            vision.selectFrameSource(VisionController.FRAME_SOURCE_SAMPLE)
+        }
+    }
+
+    val bannerText = cloud.visionAlert ?: stringResource(R.string.vision_no_alert)
+    val alertSeverity = vision.severity
+    val bannerColor = when (alertSeverity) {
+        "CRITICAL" -> Color(0xFF5A1F1F)
+        "HIGH" -> Color(0xFF5A421F)
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
     Panel {
         Text(
             text = stringResource(R.string.vision_banner),
@@ -208,12 +272,19 @@ private fun VisionPanel(cloud: VehicleCloudViewModel) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.primaryContainer,
+            color = bannerColor,
         ) {
             Text(
-                text = cloud.visionAlert ?: stringResource(R.string.vision_no_alert),
+                text = bannerText,
                 modifier = Modifier.padding(16.dp),
                 style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        cloud.visionReportStatus?.let { report ->
+            Text(
+                text = report,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
             )
         }
     }
@@ -223,18 +294,18 @@ private fun VisionPanel(cloud: VehicleCloudViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModeButton(R.string.scenario_adas, cloud.visionScenario == "ADAS") {
-                cloud.selectScenario("ADAS")
+            ModeButton(R.string.scenario_adas, vision.scenario == VisionScenario.ADAS) {
+                vision.selectScenario(VisionScenario.ADAS)
             }
-            ModeButton(R.string.scenario_dms, cloud.visionScenario == "DMS") {
-                cloud.selectScenario("DMS")
+            ModeButton(R.string.scenario_dms, vision.scenario == VisionScenario.DMS) {
+                vision.selectScenario(VisionScenario.DMS)
             }
-            ModeButton(R.string.scenario_helmet, cloud.visionScenario == "HELMET") {
-                cloud.selectScenario("HELMET")
+            ModeButton(R.string.scenario_helmet, vision.scenario == VisionScenario.HELMET) {
+                vision.selectScenario(VisionScenario.HELMET)
             }
         }
         Text(
-            text = stringResource(R.string.vision_scenario_pending),
+            text = stringResource(R.string.vision_scenario_hint),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
@@ -245,11 +316,155 @@ private fun VisionPanel(cloud: VehicleCloudViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModeButton(R.string.frame_camera, cloud.frameSource == "camera") {
-                cloud.selectFrameSource("camera")
+            ModeButton(R.string.frame_camera, vision.sourceKind == VisionController.FRAME_SOURCE_CAMERA) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    vision.selectFrameSource(VisionController.FRAME_SOURCE_CAMERA)
+                } else {
+                    permissionLauncher.launch(Manifest.permission.CAMERA)
+                }
             }
-            ModeButton(R.string.frame_sample, cloud.frameSource == "sample") {
-                cloud.selectFrameSource("sample")
+            ModeButton(R.string.frame_sample, vision.sourceKind == VisionController.FRAME_SOURCE_SAMPLE) {
+                vision.selectFrameSource(VisionController.FRAME_SOURCE_SAMPLE)
+            }
+        }
+        if (vision.sourceKind == VisionController.FRAME_SOURCE_SAMPLE) {
+            OutlinedButton(onClick = { vision.nextSample() }) {
+                Text(stringResource(R.string.vision_next_sample))
+            }
+        }
+        if (vision.sourceKind == VisionController.FRAME_SOURCE_CAMERA) {
+            CameraPreview(vision, lifecycleOwner)
+        }
+        val hint = when {
+            cameraPermissionDenied -> stringResource(R.string.vision_camera_denied)
+            vision.sourceKind == VisionController.FRAME_SOURCE_CAMERA ->
+                stringResource(R.string.vision_camera_hint)
+            else -> stringResource(R.string.vision_permission_hint)
+        }
+        Text(
+            text = hint,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Panel {
+        Text(
+            text = stringResource(R.string.vision_overlay_hint),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        VisionCanvas(vision)
+        if (vision.loading) {
+            Text(
+                text = stringResource(R.string.vision_loading),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        vision.statusText?.let { status ->
+            Text(
+                text = status,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (vision.frameId != null) {
+            Text(
+                text = "frame: ${vision.frameId} · ${vision.frameWidth}×${vision.frameHeight} · ${"%.1f".format(vision.fps)} fps",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CameraPreview(vision: VisionController, lifecycleOwner: LifecycleOwner) {
+    val ratio = if (vision.frameWidth > 0 && vision.frameHeight > 0) {
+        vision.frameWidth.toFloat() / vision.frameHeight.toFloat()
+    } else {
+        4f / 3f
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(ratio),
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                PreviewView(ctx).also { previewView ->
+                    previewView.scaleType = PreviewView.ScaleType.FIT_CENTER
+                    vision.attachCamera(lifecycleOwner, previewView)
+                }
+            },
+            onRelease = vision::detachCamera,
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (vision.frameWidth > 0 && vision.frameHeight > 0) {
+            Canvas(Modifier.fillMaxSize()) {
+                val sx = size.width / vision.frameWidth
+                val sy = size.height / vision.frameHeight
+                vision.overlays.forEach { box ->
+                    val left = box.x1 * sx
+                    val top = box.y1 * sy
+                    val color = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(left, top),
+                        size = Size(
+                            maxOf(1f, (box.x2 - box.x1) * sx),
+                            maxOf(1f, (box.y2 - box.y1) * sy),
+                        ),
+                        style = Stroke(width = if (box.highlighted) 3f else 2f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisionCanvas(vision: VisionController) {
+    val preview = vision.preview
+    val width = vision.frameWidth
+    val height = vision.frameHeight
+    if (preview == null) {
+        if (vision.sourceKind == VisionController.FRAME_SOURCE_SAMPLE) {
+            Text(
+                text = stringResource(R.string.vision_no_frame),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    if (width <= 0 || height <= 0) return
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(width.toFloat() / height.toFloat()),
+    ) {
+        Image(
+            bitmap = preview.asImageBitmap(),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit,
+        )
+        Canvas(Modifier.fillMaxSize()) {
+            val sx = size.width / width
+            val sy = size.height / height
+            vision.overlays.forEach { box ->
+                val left = box.x1 * sx
+                val top = box.y1 * sy
+                val right = box.x2 * sx
+                val bottom = box.y2 * sy
+                val color = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
+                drawRect(
+                    color = color,
+                    topLeft = Offset(left, top),
+                    size = Size(maxOf(1f, right - left), maxOf(1f, bottom - top)),
+                    style = Stroke(width = if (box.highlighted) 3f else 2f),
+                )
             }
         }
     }

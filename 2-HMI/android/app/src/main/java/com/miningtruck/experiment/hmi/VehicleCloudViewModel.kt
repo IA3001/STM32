@@ -10,11 +10,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.miningtruck.experiment.hmi.vision.VisionEventDelivery
 import java.io.IOException
 import java.util.Properties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -29,8 +30,13 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     private var gateway: VehicleGateway? = null
     private var sampleVehicle = SampleVehicleGateway(sampleTelemetry.first())
     private var twin: TwinClient? = null
-    private var twinJob: Job? = null
     private var generation = 0
+    val configurationGeneration: Int get() = generation
+    private var frameSourceFresh: (() -> Boolean)? = null
+    private val eventDelivery = VisionEventDelivery(viewModelScope)
+    private val heartbeatRequests = Channel<Unit>(Channel.CONFLATED)
+    private val healthRequests = Channel<Unit>(Channel.CONFLATED)
+    private var visibleEventId: String? = null
 
     var config by mutableStateOf<VehicleConfig?>(null)
         private set
@@ -84,9 +90,21 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     var visionAlert by mutableStateOf<String?>(null)
         private set
 
+    /** 最近一次视觉事件上报结果（供驾驶视觉页显示「已上报/未上报」）。 */
+    var visionReportStatus by mutableStateOf<String?>(null)
+        private set
+
     val canCommand: Boolean get() = !busy
 
     init {
+        viewModelScope.launch { for (request in heartbeatRequests) sendHeartbeat() }
+        viewModelScope.launch { for (request in healthRequests) twin?.let { checkHealth(it) } }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(HEARTBEAT_INTERVAL_MS)
+                requestHeartbeat()
+            }
+        }
         configStore.load()?.let { applyConfiguration(it, persist = false) }
     }
 
@@ -219,8 +237,6 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     fun useSamples() {
         generation++
         gateway = null
-        twinJob?.cancel()
-        twinJob = null
         twin = null
         config = null
         configStore.clear()
@@ -240,15 +256,20 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         twinMode = null
         twinHttpStatus = null
         lastEventAck = null
+        clearVisionReportStatus()
     }
 
     fun selectScenario(scenario: String) {
+        if (visionScenario == scenario) return
         visionScenario = scenario
-        if (twin != null) viewModelScope.launch { sendHeartbeat() }
+        requestHeartbeat()
     }
 
-    fun selectFrameSource(source: String?) {
+    fun selectFrameSource(source: String?, isFresh: (() -> Boolean)? = null) {
+        frameSourceFresh = isFresh
+        if (frameSource == source) return
         frameSource = source
+        requestHeartbeat()
     }
 
     /** 视觉流水线写入当前预警横幅，传 null 表示清除。 */
@@ -256,27 +277,52 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         visionAlert = text
     }
 
-    fun reportDetectionEvent(event: DetectionEvent) {
-        viewModelScope.launch { submitDetectionEvent(event) }
+    /** Leave confirmed events in delivery, but keep their replies off a different screen/mode. */
+    fun clearVisionReportStatus() {
+        visibleEventId = null
+        visionReportStatus = null
     }
 
-    suspend fun submitDetectionEvent(event: DetectionEvent): TwinResult<EventAck> {
+    fun submitDetectionEvent(event: DetectionEvent, requestGeneration: Int) {
+        if (requestGeneration != generation || event.truckId != truckId) {
+            clearVisionReportStatus()
+            visionReportStatus = "车辆配置已变更，事件未上报"
+            return
+        }
+        visibleEventId = event.eventId
         val activeTwin = twin
         if (activeTwin == null) {
-            return TwinResult.Failure(null, "NOT_CONFIGURED", "未配置孪生服务")
+            visionReportStatus = "未配置孪生服务，事件未上报"
+            return
         }
-        val result = activeTwin.reportEvent(event)
-        if (result is TwinResult.Success) {
-            lastEventAck = result.value
-            sendHeartbeat()
-        }
-        return result
+        visionReportStatus = "检测事件等待上报"
+        val queued = eventDelivery.enqueue(
+            stillConfigured = { requestGeneration == generation },
+            post = { activeTwin.reportEvent(event) },
+            complete = { result ->
+                if (result is TwinResult.Success) {
+                    lastEventAck = result.value
+                    requestHeartbeat()
+                }
+                if (visibleEventId == event.eventId) {
+                    visionReportStatus = when (result) {
+                        is TwinResult.Success -> "已上报孪生服务（${result.value.taskStatus ?: "已受理"}）"
+                        is TwinResult.Failure -> "孪生上报失败：${result.message}"
+                    }
+                }
+            },
+        )
+        if (!queued) visionReportStatus = "上报队列已满，事件未上报"
     }
 
     fun refreshTwin() {
-        val activeTwin = twin ?: return
-        viewModelScope.launch { checkHealth(activeTwin) }
-        viewModelScope.launch { sendHeartbeat() }
+        if (twin == null) return
+        healthRequests.trySend(Unit)
+        requestHeartbeat()
+    }
+
+    private fun requestHeartbeat() {
+        if (twin != null) heartbeatRequests.trySend(Unit)
     }
 
     private fun applyConfiguration(
@@ -305,12 +351,12 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     }
 
     private fun attachTwin(config: VehicleConfig) {
-        twinJob?.cancel()
-        twinJob = null
         twin = null
         currentTask = null
         twinMode = null
         twinHttpStatus = null
+        lastEventAck = null
+        clearVisionReportStatus()
         val client = config.twinServerUrl.takeIf { it.isNotEmpty() }
             ?.let { TwinClient(it, config.truckId) }
         twin = client
@@ -319,16 +365,11 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             return
         }
         twinStatus = R.string.twin_connecting
-        viewModelScope.launch { checkHealth(client) }
-        twinJob = viewModelScope.launch {
-            while (isActive) {
-                sendHeartbeat()
-                delay(HEARTBEAT_INTERVAL_MS)
-            }
-        }
+        refreshTwin()
     }
 
     private suspend fun checkHealth(client: TwinClient) {
+        if (client !== twin) return
         val requestGeneration = generation
         when (val result = client.health()) {
             is TwinResult.Success -> {
@@ -338,8 +379,10 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             }
             is TwinResult.Failure -> {
                 if (requestGeneration != generation) return
-                twinHttpStatus = result.httpStatus
-                twinStatus = R.string.twin_unreachable
+                if (twinStatus == R.string.twin_connecting) {
+                    twinHttpStatus = result.httpStatus
+                    twinStatus = R.string.twin_unreachable
+                }
             }
         }
     }
@@ -349,7 +392,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         val requestGeneration = generation
         val payload = HeartbeatPayload(
             scenario = visionScenario,
-            frameSource = frameSource,
+            frameSource = frameSource.takeIf { frameSourceFresh?.invoke() != false },
             batteryPct = currentBatteryPct(),
         )
         when (val result = activeTwin.sendHeartbeat(payload)) {
