@@ -1,0 +1,9 @@
+{
+  "port": "COMx",
+  "baudrate": 115200,
+  "bytesize": 8,
+  "parity": "N",
+  "stopbits": 1,
+  "flow_control": "none",
+  "encoding": "utf-8"
+}

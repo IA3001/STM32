@@ -85,7 +85,7 @@ cmake -S tests -B build-host -G "MinGW Makefiles" -DSMARTMINE_TEST_PAHO_SOURCE_D
 
 ## 烧录
 
-将 ST-Link 接到战舰板的 SWD 接口。验证氛围灯时给主板供电，断开电机动力供电，并确认这次要烧录的板子和探针。这一步针对 v0.1 的氛围灯固件，它不驱动电机；v0.2 起的动力控制见[跨端协议契约](../docs/smartmine-contract.md)。在 `1-STM32/` 执行：
+将 ST-Link 接到战舰板的 SWD 接口。给主板供电，确认本次烧录的板子和探针。v0.2 起的动力控制见[跨端协议契约](../docs/smartmine-contract.md)。在 `1-STM32/` 执行：
 
 ```powershell
 .\flash.ps1 -WhatIf
@@ -129,7 +129,7 @@ USART3 中断发送队列中的固定长度缓存，TX 超时为 110 ms，主循
 
 ### 台架测试帧
 
-使用 v0.1 氛围灯固件验收时断开电机动力供电，该固件不驱动电机；v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-contract.md)。将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。默认构建使用静默监听，由总线上另一个正常模式节点给发送端提供 ACK。台架只有适配器和 STM32 时，配置一个独立构建目录并加上 `-DMINING_TRUCK_BENCH_CAN_ACK=ON`，烧录后由 STM32 提供 ACK。复位时串口会显示 `can listen: 500 kbit/s bench ACK`。
+v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-contract.md)。将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。默认构建使用静默监听，由总线上另一个正常模式节点给发送端提供 ACK。台架只有适配器和 STM32 时，配置一个独立构建目录并加上 `-DMINING_TRUCK_BENCH_CAN_ACK=ON`，烧录后由 STM32 提供 ACK。复位时串口会显示 `can listen: 500 kbit/s bench ACK`。
 
 发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。未知 ID、标准帧、远程帧、错误长度和非法载荷只计入 `can_rx`。有效 `1ABCDE02`、`1ABCDE03` 通过已接入 HAL 的 `TruckCore` 执行动力、动作和限速，与 MQTT 共用状态机和安全联锁。 [CAN 台架 CLI 和网页](can-simulator/README.md)
 

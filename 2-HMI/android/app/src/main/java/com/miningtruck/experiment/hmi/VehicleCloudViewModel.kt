@@ -94,6 +94,8 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     var visionReportStatus by mutableStateOf<String?>(null)
         private set
 
+    private var lampCheck by mutableStateOf<LampReadback?>(null)
+
     val canCommand: Boolean get() = !busy
 
     init {
@@ -145,7 +147,6 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         }
     }
 
-    private var lampCheck by mutableStateOf<LampReadback?>(null)
     val lampFeedback: String?
         get() = lampCheck?.let { check ->
             val state = if (check.on) "开灯" else "关灯"

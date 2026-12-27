@@ -35,6 +35,7 @@ def build_sdk_client(config: IotdaConfig) -> IotdaClient:
     credentials = (
         BasicCredentials(ak=config.ak, sk=config.sk, project_id=config.project_id)
         .with_security_token(config.security_token)
+        .with_derived_predicate(BasicCredentials.get_default_derived_predicate())
     )
     http_config = HttpConfig(timeout=(5, 25), retry_times=0)
     builder = IoTDAClient.new_builder().with_credentials(credentials).with_http_config(http_config)

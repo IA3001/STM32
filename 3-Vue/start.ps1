@@ -50,8 +50,10 @@ $deadline = (Get-Date).AddSeconds(15)
 while ((Get-Date) -lt $deadline -and !$server.HasExited) {
     try {
         $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 1
-        if ($response.StatusCode -eq 200 -and (Get-ViteListener -Port $Port).OwningProcess -eq $server.Id) {
-            Write-Host "Vue is running at $url (PID $($server.Id))"
+        $listener = Get-ViteListener -Port $Port
+        $service = if ($listener) { Get-ViteServiceProcess -Listener $listener } else { $null }
+        if ($response.StatusCode -eq 200 -and $service) {
+            Write-Host "Vue is running at $url (PID $($service.Id))"
             return
         }
     } catch {
