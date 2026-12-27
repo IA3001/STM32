@@ -672,6 +672,84 @@ def test_live_shadow_without_event_time_reports_null_reported_at(live_factory):
     }
 
 
+def test_live_history_samples_missing_device_time_but_does_not_replay_failed_fetch(live_factory):
+    fail = False
+
+    def handler(operation, request):
+        if fail:
+            raise TimeoutError()
+        return _shadow_response(event_time=None)
+
+    client, clock, _ = live_factory(handler)
+    with client:
+        client.app.state.service.poll_shadow()
+        history_url = "/api/v1/trucks/DEMO-01/telemetry"
+        samples = client.get(history_url).json()["samples"]
+        assert len(samples) == 1
+        assert samples[0]["ts"] == "2026-12-26T12:00:00.000Z"
+        assert samples[0]["reported_at"] is None
+        assert samples[0]["source"] == "iotda_shadow"
+        fail = True
+        clock.advance(1)
+        client.app.state.service.poll_shadow()
+        assert client.get(history_url).json()["samples"] == samples
+
+
+def test_slow_shadow_does_not_block_event_or_fleet_push_and_cannot_overwrite_hold():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from twin_server.app import create_app
+
+    entered, unblock = Event(), Event()
+    block = False
+
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            return _command_response(paras=request.body.paras)
+        if block:
+            entered.set()
+            assert unblock.wait(5)
+        return _shadow_response()
+
+    clock = FakeClock()
+    app = create_app(clock=clock, config=_live_config(), iotda_client=_make_client(handler),
+                     tick_interval=3600, broadcast_interval=0.05)
+    with TestClient(app) as client, ThreadPoolExecutor() as workers:
+        assert client.get("/api/v1/fleet").status_code == 200
+        task = client.post("/api/v1/tasks", json={"truck_id": "DEMO-01", "task_type": "HAUL"}).json()
+        with client.websocket_connect("/api/v1/ws") as ws:
+            assert ws.receive_json()["type"] == "hello"
+            block = True
+            clock.advance(1)
+            pending = workers.submit(app.state.service.poll_shadow)
+            try:
+                assert entered.wait(2)
+                event = {"event_id": "c0a71b5e-2d9f-4c36-a8e4-6b1f3d9e2c77", "truck_id": "DEMO-01",
+                         "scenario": "DMS", "event_type": "DMS_DRIVER_ALERT", "severity": "CRITICAL",
+                         "label": "Phone", "confidence": 0.91, "distance_m": None,
+                         "bbox": [0.52, 0.40, 0.68, 0.66], "frame_source": "camera", "frame_id": "cab-000305",
+                         "occurred_at": task["created_at"],
+                         "debounce": {"confirm_frames": 4, "cooldown_ms": 8000, "suppressed_count": 1}}
+                reported = workers.submit(client.post, "/api/v1/trucks/DEMO-01/events", json=event)
+                assert reported.result(timeout=2).json()["task_status"] == "SAFETY_HOLD"
+                def read_held_fleet():
+                    for _ in range(30):
+                        message = ws.receive_json()
+                        if message["type"] == "fleet.update" and message["data"]["trucks"][0]["task"]["status"] == "SAFETY_HOLD":
+                            return message["data"]["trucks"]
+                    raise AssertionError("no held fleet published")
+
+                trucks = read_held_fleet()
+                assert trucks[0]["telemetry"]["SafetyHold"] is True
+                assert trucks[1]["truck_id"] == "SIM-02"
+            finally:
+                unblock.set()
+            pending.result(timeout=2)
+            assert read_held_fleet()[0]["telemetry"]["SafetyHold"] is True
+            assert client.get("/api/v1/trucks/DEMO-01/telemetry").json()["samples"] == []
+
+
 def test_live_geofence_ramp_policy_sends_confirmed_edge_policy(live_factory):
     def handler(operation, request):
         if operation == "CreateCommand":

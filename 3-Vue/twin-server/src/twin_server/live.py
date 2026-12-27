@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from threading import Lock
 from typing import Any, Protocol
 
 from .backend import CommandOutcome, MockBackend, SimVehicle, TelemetrySnapshot
@@ -106,6 +107,12 @@ class LiveBackend:
         self._client = client if client is not None else (
             build_sdk_client(config) if config.complete else None
         )
+        self._shadow_client = client if client is not None else (
+            build_sdk_client(config) if config.complete else None
+        )
+        self._shadow_request = Lock()
+        self._cache_lock = Lock()
+        self._command_generation = 0
         self._sim = MockBackend()
         self._sim_vehicle: SimVehicle = self._sim.vehicles["SIM-02"]
         self._reported: dict[str, Any] | None = None
@@ -135,10 +142,10 @@ class LiveBackend:
 
     # ---------- 影子 ----------
 
-    def _fetch_shadow(self, now: datetime) -> TelemetrySnapshot:
+    def _fetch_shadow(self) -> tuple[dict[str, Any], datetime | None]:
         from huaweicloudsdkiotda.v5 import ShowDeviceShadowRequest
 
-        client = self._require_client("ShowDeviceShadow")
+        client = self._shadow_client if self.iotda_configured else self._require_client("ShowDeviceShadow")
         request = ShowDeviceShadowRequest(device_id=self._config.device_id, instance_id=self._config.instance_id)
         try:
             response = client.show_device_shadow(request)
@@ -146,23 +153,37 @@ class LiveBackend:
             raise
         except Exception as exc:  # noqa: BLE001 - 统一映射上游异常
             raise map_upstream_exception(exc, "ShowDeviceShadow") from exc
-        values, reported_at = _parse_shadow(response)
-        self._reported = values
-        self._reported_at = reported_at
-        self._observed_at = now
-        self._online = True
-        return self._snapshot(now)
+        return _parse_shadow(response)
 
-    def refresh(self, truck_id: str, now: datetime, *, allow_failure: bool = False) -> None:
+    def refresh(self, truck_id: str, now: datetime, *, allow_failure: bool = False) -> TelemetrySnapshot | None:
         if truck_id != "DEMO-01":
             self._sim_vehicle.refresh(now)
-            return
-        try:
-            self._fetch_shadow(now)
-        except ApiError:
-            self._online = False
-            if not allow_failure:
-                raise
+            return None
+        with self._shadow_request:
+            with self._cache_lock:
+                generation = self._command_generation
+            try:
+                values, reported_at = self._fetch_shadow()
+            except ApiError:
+                with self._cache_lock:
+                    if generation == self._command_generation:
+                        self._online = False
+                if not allow_failure:
+                    raise
+                return None
+            with self._cache_lock:
+                if generation != self._command_generation:
+                    return None  # 命令回执比本次查询更新，不能被迟到的影子覆盖。
+                if self._observed_at is not None and now < self._observed_at:
+                    return None
+                if (reported_at is not None and self._reported_at is not None
+                        and reported_at < self._reported_at):
+                    return None
+                self._reported = values
+                self._reported_at = reported_at
+                self._observed_at = now
+                self._online = True
+                return self._snapshot(now)
 
     def _snapshot(self, now: datetime) -> TelemetrySnapshot:
         if self._reported is None:
@@ -188,12 +209,11 @@ class LiveBackend:
     def read_telemetry(self, truck_id: str, now: datetime) -> TelemetrySnapshot:
         if truck_id == "SIM-02":
             return self._sim.read_telemetry(truck_id, now)
-        return self._snapshot(now)
+        with self._cache_lock:
+            return self._snapshot(now)
 
     def poll(self, now: datetime) -> None:
         self._sim_vehicle.refresh(now)
-        if self._reported is None:
-            self.refresh("DEMO-01", now, allow_failure=True)
 
     # ---------- 命令 ----------
 
@@ -294,7 +314,9 @@ class LiveBackend:
                 operation="CreateCommand",
                 cause="paras_mismatch",
             )
-        self._apply_confirmed(command_name, paras)
+        with self._cache_lock:
+            self._command_generation += 1
+            self._apply_confirmed(command_name, paras)
         return CommandOutcome(
             status="confirmed",
             result_code=0,

@@ -76,7 +76,7 @@ def create_app(
 
         async def broadcaster() -> None:
             while not stop.is_set():
-                await asyncio.sleep(broadcast_interval)
+                await asyncio.sleep(min(broadcast_interval, 1.0) if service.mode == "live" else broadcast_interval)
                 if not hub.has_subscribers():
                     continue
 
@@ -85,7 +85,17 @@ def create_app(
                 except Exception:  # noqa: BLE001
                     continue
 
+        async def shadow_poller() -> None:
+            while not stop.is_set():
+                await asyncio.sleep(1.0)
+                try:
+                    await asyncio.to_thread(service.poll_shadow)
+                except Exception:  # noqa: BLE001
+                    pass
+
         tasks = [asyncio.create_task(background()), asyncio.create_task(broadcaster())]
+        if service.mode == "live":
+            tasks.append(asyncio.create_task(shadow_poller()))
         try:
             yield
         finally:

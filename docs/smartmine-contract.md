@@ -866,7 +866,7 @@ v0.2 只在 Vue 与 Android 之间关联"同一辆车的驾驶舱与前方道路
 
 ### 6.8 遥测历史 `GET /api/v1/trucks/{truck_id}/telemetry`
 
-每辆车保留最近 600 个采样（1 Hz 下约 10 分钟）。`limit` 默认 60、最大 600，`before` 取早于该时间的记录。`samples` 按时间升序，最新的在最后。`values` 的键就是 [2.2](#22-上报属性) 的 10 个属性名，原样透传。`source` 取 `iotda_shadow` 或 `sim`。
+每辆车保留最近 600 个采样（1 Hz 下约 10 分钟）。`limit` 默认 60、最大 600，`before` 取早于该时间的记录。`samples` 按时间升序，最新的在最后。`values` 的键就是 [2.2](#22-上报属性) 的 10 个属性名，原样透传。`source` 取 `iotda_shadow` 或 `sim`。成功的影子查询即使缺设备时间也以服务端观测时间记录 `ts`，此时 `reported_at` 为 `null`；失败或已过期的查询不会把缓存记成新样本。
 
 ```json
 {"truck_id":"DEMO-01","interval_ms":1000,"samples":[{"ts":"2026-12-26T11:59:59.000Z","reported_at":"2026-12-26T11:59:58.000Z","source":"iotda_shadow","values":{"Temp":23.4,"Humi":56,"LightPct":62,"AmbientOn":true,"MotorArmed":false,"SpeedPct":0,"FanPct":0,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":2}},{"ts":"2026-12-26T12:00:00.000Z","reported_at":"2026-12-26T11:59:59.000Z","source":"iotda_shadow","values":{"Temp":23.4,"Humi":56,"LightPct":18,"AmbientOn":true,"MotorArmed":true,"SpeedPct":40,"FanPct":0,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":21}}]}
@@ -1156,7 +1156,7 @@ Android 的风险判定器满足防抖条件后上报，一条事件对应一次
 | `type` | 时机 | `data` |
 | --- | --- | --- |
 | `hello` | 连接建立后立即发送 | 与 `GET /api/v1/fleet` 相同的 `mode` 和 `trucks` |
-| `fleet.update` | 周期广播，mock 2 Hz，live 不低于 1 Hz | 只有 `trucks` |
+| `fleet.update` | 周期广播，mock 2 Hz，live 不低于 1 Hz（读取缓存，不等待影子查询） | 只有 `trucks` |
 | `task.update` | 任务状态变化时 | 变化后的 `task` |
 | `alert` | 收到检测事件时 | `truck_id`、事件 `event`、`received_at`、`task_status`、下发的 `commands` |
 | `camera.link` | 收到镜头关联时 | 与 [6.7](#67-双路虚拟镜头关联占位-post-apiv1truckstruck_idcamera-links) 响应相同的字段 |
