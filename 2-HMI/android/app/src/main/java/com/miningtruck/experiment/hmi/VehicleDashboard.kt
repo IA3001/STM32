@@ -29,8 +29,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +57,7 @@ internal val DashboardColors = darkColorScheme(
 )
 
 private enum class DashboardPage(@get:StringRes val label: Int, @get:StringRes val title: Int) {
+    Vision(R.string.menu_vision, R.string.vision_title),
     Status(R.string.menu_status, R.string.status_title),
     Controls(R.string.menu_controls, R.string.controls_title),
     Settings(R.string.menu_settings, R.string.settings_title),
@@ -65,9 +66,6 @@ private enum class DashboardPage(@get:StringRes val label: Int, @get:StringRes v
 @Composable
 internal fun VehicleDashboard(cloud: VehicleCloudViewModel) {
     var page by rememberSaveable { mutableStateOf(DashboardPage.Status) }
-    var sampleIndex by rememberSaveable { mutableIntStateOf(0) }
-    val reading = sampleReadings[sampleIndex]
-    val nextSample = { sampleIndex = (sampleIndex + 1) % sampleReadings.size }
     val resolver = LocalContext.current.contentResolver
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) cloud.importConfiguration(resolver, uri)
@@ -96,11 +94,11 @@ internal fun VehicleDashboard(cloud: VehicleCloudViewModel) {
                             }
                         }
                     }
-                    DashboardContent(page, reading, nextSample, cloud, importConfiguration, Modifier.weight(1f))
+                    DashboardContent(page, cloud, importConfiguration, Modifier.weight(1f))
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    DashboardContent(page, reading, nextSample, cloud, importConfiguration, Modifier.weight(1f))
+                    DashboardContent(page, cloud, importConfiguration, Modifier.weight(1f))
                     Surface(color = MaterialTheme.colorScheme.surface) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(8.dp).selectableGroup(),
@@ -146,8 +144,6 @@ private fun MenuItem(
 @Composable
 private fun DashboardContent(
     page: DashboardPage,
-    reading: VehicleReading,
-    onNextSample: () -> Unit,
     cloud: VehicleCloudViewModel,
     onImport: () -> Unit,
     modifier: Modifier,
@@ -167,8 +163,33 @@ private fun DashboardContent(
                     modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.headlineMedium,
                 )
+                cloud.currentTask?.let { task ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.task_title),
+                                modifier = Modifier.weight(1f),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = "${task.taskId} · ${task.status}",
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    }
+                }
                 when (page) {
-                    DashboardPage.Status -> StatusPanel(reading, onNextSample, cloud)
+                    DashboardPage.Vision -> VisionPanel(cloud)
+                    DashboardPage.Status -> StatusPanel(cloud)
                     DashboardPage.Controls -> ControlsPanel(cloud)
                     DashboardPage.Settings -> SettingsPanel(cloud, onImport)
                 }
@@ -178,11 +199,131 @@ private fun DashboardContent(
 }
 
 @Composable
-private fun StatusPanel(sample: VehicleReading, onNextSample: () -> Unit, cloud: VehicleCloudViewModel) {
-    val reading = if (cloud.cloudMode) cloud.reading else sample
-    if (reading != null) {
-        ReadingCards(reading)
+private fun VisionPanel(cloud: VehicleCloudViewModel) {
+    Panel {
+        Text(
+            text = stringResource(R.string.vision_banner),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+            Text(
+                text = cloud.visionAlert ?: stringResource(R.string.vision_no_alert),
+                modifier = Modifier.padding(16.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
     }
+    Panel {
+        Text(
+            text = stringResource(R.string.vision_scenario),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModeButton(R.string.scenario_adas, cloud.visionScenario == "ADAS") {
+                cloud.selectScenario("ADAS")
+            }
+            ModeButton(R.string.scenario_dms, cloud.visionScenario == "DMS") {
+                cloud.selectScenario("DMS")
+            }
+            ModeButton(R.string.scenario_helmet, cloud.visionScenario == "HELMET") {
+                cloud.selectScenario("HELMET")
+            }
+        }
+        Text(
+            text = stringResource(R.string.vision_scenario_pending),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Panel {
+        Text(
+            text = stringResource(R.string.vision_frame_source),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModeButton(R.string.frame_camera, cloud.frameSource == "camera") {
+                cloud.selectFrameSource("camera")
+            }
+            ModeButton(R.string.frame_sample, cloud.frameSource == "sample") {
+                cloud.selectFrameSource("sample")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeButton(@StringRes label: Int, active: Boolean, onSelect: () -> Unit) {
+    if (active) {
+        Button(onClick = onSelect) { Text(stringResource(label)) }
+    } else {
+        OutlinedButton(onClick = onSelect) { Text(stringResource(label)) }
+    }
+}
+
+@Composable
+private fun StatusPanel(cloud: VehicleCloudViewModel) {
+    val reading = cloud.telemetry
+    if (reading != null) {
+        val temperature = reading.tempC?.let {
+            stringResource(R.string.temperature_value, it)
+        } ?: stringResource(R.string.temperature_waiting)
+        val humidity = reading.humiPct?.let {
+            stringResource(R.string.humidity_value, it)
+        } ?: stringResource(R.string.humidity_waiting)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MetricCard(stringResource(R.string.temperature), temperature, Modifier.weight(1f))
+            MetricCard(stringResource(R.string.humidity), humidity, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MetricCard(
+                label = stringResource(R.string.light_pct),
+                value = stringResource(R.string.percent_value, reading.lightPct),
+                modifier = Modifier.weight(1f),
+            )
+            MetricCard(
+                label = stringResource(R.string.speed_pct),
+                value = stringResource(R.string.percent_value, reading.speedPct),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Panel {
+            InfoLine(
+                stringResource(R.string.ambient_light),
+                stringResource(if (reading.ambientOn) R.string.value_on else R.string.value_off),
+            )
+            HorizontalDivider()
+            InfoLine(
+                stringResource(R.string.motor_armed),
+                stringResource(if (reading.motorArmed) R.string.value_armed else R.string.value_locked),
+            )
+            HorizontalDivider()
+            InfoLine(
+                stringResource(R.string.fan_pct),
+                stringResource(R.string.percent_value, reading.fanPct),
+            )
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.actuator_mode), reading.actuatorMode.name)
+            HorizontalDivider()
+            InfoLine(
+                stringResource(R.string.safety_hold),
+                stringResource(if (reading.safetyHold) R.string.value_yes else R.string.value_no),
+            )
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.lamp_mask), reading.lampMask.toString())
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.device_id), reading.deviceId)
+            HorizontalDivider()
+            InfoLine(
+                stringResource(R.string.sampled_at),
+                reading.sampledAt ?: "—",
+            )
+        }
+    }
+    TaskPanel(cloud)
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -195,11 +336,11 @@ private fun StatusPanel(sample: VehicleReading, onNextSample: () -> Unit, cloud:
             style = MaterialTheme.typography.bodyMedium,
         )
         if (cloud.cloudMode) {
-            Button(onClick = cloud::refresh, enabled = cloud.canRequest) {
+            Button(onClick = cloud::refresh, enabled = !cloud.busy) {
                 Text(stringResource(R.string.cloud_refresh))
             }
         } else {
-            Button(onClick = onNextSample) {
+            Button(onClick = cloud::nextSample) {
                 Text(stringResource(R.string.next_sample))
             }
         }
@@ -207,23 +348,31 @@ private fun StatusPanel(sample: VehicleReading, onNextSample: () -> Unit, cloud:
 }
 
 @Composable
-private fun ReadingCards(reading: VehicleReading) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        MetricCard(
-            label = stringResource(R.string.temperature),
-            value = stringResource(R.string.temperature_value, reading.temperatureC),
-            modifier = Modifier.weight(1f),
-        )
-        MetricCard(
-            label = stringResource(R.string.humidity),
-            value = stringResource(R.string.humidity_value, reading.relativeHumidityPct),
-            modifier = Modifier.weight(1f),
-        )
-    }
+private fun TaskPanel(cloud: VehicleCloudViewModel) {
+    val task = cloud.currentTask
     Panel {
-        InfoLine(stringResource(R.string.device_id), reading.deviceId)
-        HorizontalDivider()
-        InfoLine(stringResource(R.string.sampled_at), reading.sampledAt)
+        Text(
+            text = stringResource(R.string.task_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (task == null) {
+            Text(
+                text = stringResource(R.string.task_none),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            InfoLine(stringResource(R.string.task_id_label), task.taskId)
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.task_type_label), task.taskType)
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.task_status_label), task.status)
+            task.history.lastOrNull()?.let { entry ->
+                HorizontalDivider()
+                InfoLine(stringResource(R.string.task_event_label), "${entry.event} · ${entry.at}")
+            }
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.task_updated_label), task.updatedAt)
+        }
     }
 }
 
@@ -246,36 +395,216 @@ private fun MetricCard(label: String, value: String, modifier: Modifier) {
 
 @Composable
 private fun ControlsPanel(cloud: VehicleCloudViewModel) {
+    val enabled = cloud.canCommand
     Panel {
-        val status = if (cloud.cloudMode) cloud.ambientStatus else R.string.vehicle_disconnected
-        val message = stringResource(status)
-        val httpStatus = cloud.ambientHttpStatus
-        val detail = if (httpStatus == null) message else stringResource(R.string.cloud_http_status, message, httpStatus)
-        InfoLine(stringResource(R.string.ambient_light), detail)
+        val statusLine = commandStatus(cloud)
+        InfoLine(stringResource(R.string.command_status_label), statusLine)
+        cloud.commandLabelRes?.let { label ->
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.last_command_label), stringResource(label))
+        }
+    }
+    Panel {
+        Text(stringResource(R.string.command_section_ambient), style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { cloud.setAmbientStrip(true) }, enabled = cloud.canRequest) {
-                Text(stringResource(R.string.light_on))
-            }
-            OutlinedButton(onClick = { cloud.setAmbientStrip(false) }, enabled = cloud.canRequest) {
-                Text(stringResource(R.string.light_off))
-            }
+            OutlinedButton(
+                onClick = { cloud.sendCommand(VehicleCommand.AmbientStrip(true), R.string.light_on) },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.light_on)) }
+            OutlinedButton(
+                onClick = { cloud.sendCommand(VehicleCommand.AmbientStrip(false), R.string.light_off) },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.light_off)) }
+        }
+    }
+    Panel {
+        Text(stringResource(R.string.command_section_power), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { cloud.sendCommand(VehicleCommand.CarEnable(true), R.string.power_arm) },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.power_arm)) }
+            OutlinedButton(
+                onClick = { cloud.sendCommand(VehicleCommand.CarEnable(false), R.string.power_estop) },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.power_estop)) }
+        }
+    }
+    Panel {
+        Text(stringResource(R.string.command_section_motion), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(VehicleCommand.VehicleMotion(40, 0, 300), R.string.motion_forward)
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.motion_forward)) }
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(VehicleCommand.VehicleMotion(-40, 0, 300), R.string.motion_reverse)
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.motion_reverse)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(VehicleCommand.VehicleMotion(0, -60, 300), R.string.motion_left)
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.motion_left)) }
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(VehicleCommand.VehicleMotion(0, 60, 300), R.string.motion_right)
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.motion_right)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(VehicleCommand.VehicleMotion(0, 0, 100), R.string.motion_stop)
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.motion_stop)) }
+        }
+    }
+    Panel {
+        Text(stringResource(R.string.command_section_actuator), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.ActuatorAction(ActuatorMode.LOAD, false),
+                        R.string.actuator_load,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.actuator_load)) }
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.ActuatorAction(ActuatorMode.DUMP, false),
+                        R.string.actuator_dump,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.actuator_dump)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.ActuatorAction(ActuatorMode.ALARM, true),
+                        R.string.actuator_alarm,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.actuator_alarm)) }
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.ActuatorAction(ActuatorMode.IDLE, false),
+                        R.string.actuator_idle,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.actuator_idle)) }
+        }
+    }
+    Panel {
+        Text(stringResource(R.string.command_section_policy), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.EdgePolicy(
+                            autoHeadlight = true,
+                            autoFan = true,
+                            speedLimitPct = 100,
+                        ),
+                        R.string.policy_default,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.policy_default)) }
+            OutlinedButton(
+                onClick = {
+                    cloud.sendCommand(
+                        VehicleCommand.EdgePolicy(
+                            autoHeadlight = true,
+                            autoFan = true,
+                            speedLimitPct = 40,
+                        ),
+                        R.string.policy_slow,
+                    )
+                },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.policy_slow)) }
         }
     }
 }
 
 @Composable
+private fun commandStatus(cloud: VehicleCloudViewModel): String {
+    val statusRes = cloud.commandStatus
+    if (statusRes == R.string.command_rejected) {
+        return stringResource(statusRes, cloud.commandResultCode ?: 0)
+    }
+    val message = stringResource(statusRes)
+    val http = cloud.commandHttpStatus
+        ?: return message
+    return if (statusRes == R.string.cloud_auth_error) message
+    else stringResource(R.string.command_http_status, message, http)
+}
+
+@Composable
 private fun SettingsPanel(cloud: VehicleCloudViewModel, onImport: () -> Unit) {
     Panel {
-        val source = if (cloud.cloudMode) R.string.cloud_source else R.string.local_samples
-        InfoLine(stringResource(R.string.data_source), stringResource(source))
+        InfoLine(
+            stringResource(R.string.data_source),
+            stringResource(if (cloud.cloudMode) R.string.cloud_source else R.string.local_samples),
+        )
         HorizontalDivider()
         InfoLine(stringResource(R.string.cloud_connection), cloudStatus(cloud))
+        HorizontalDivider()
+        InfoLine(stringResource(R.string.truck_id), cloud.truckId)
+        HorizontalDivider()
+        InfoLine(
+            stringResource(R.string.twin_url),
+            cloud.twinServerUrl.ifEmpty { stringResource(R.string.not_configured) },
+        )
+        HorizontalDivider()
+        InfoLine(
+            stringResource(R.string.twin_status),
+            twinStatus(cloud),
+        )
+        cloud.twinMode?.let { mode ->
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.twin_mode), mode)
+        }
+        cloud.config?.let { config ->
+            HorizontalDivider()
+            InfoLine(stringResource(R.string.device_id), config.deviceId)
+        }
+        Text(
+            text = stringResource(R.string.config_persisted),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Panel {
         Button(onClick = onImport, enabled = !cloud.busy) {
             Text(stringResource(R.string.cloud_import))
         }
         if (cloud.cloudMode) {
             OutlinedButton(onClick = cloud::useSamples, enabled = !cloud.busy) {
                 Text(stringResource(R.string.cloud_use_samples))
+            }
+        }
+        if (cloud.config?.twinServerUrl?.isNotEmpty() == true) {
+            OutlinedButton(onClick = cloud::refreshTwin, enabled = !cloud.busy) {
+                Text(stringResource(R.string.twin_refresh))
             }
         }
     }
@@ -285,7 +614,15 @@ private fun SettingsPanel(cloud: VehicleCloudViewModel, onImport: () -> Unit) {
 private fun cloudStatus(cloud: VehicleCloudViewModel): String {
     val message = stringResource(cloud.status)
     val status = cloud.httpStatus ?: return message
-    return stringResource(R.string.cloud_http_status, message, status)
+    return if (cloud.status == R.string.cloud_auth_error) message
+    else stringResource(R.string.cloud_http_status, message, status)
+}
+
+@Composable
+private fun twinStatus(cloud: VehicleCloudViewModel): String {
+    val message = stringResource(cloud.twinStatus)
+    val status = cloud.twinHttpStatus ?: return message
+    return stringResource(R.string.twin_http_status, message, status)
 }
 
 @Composable
