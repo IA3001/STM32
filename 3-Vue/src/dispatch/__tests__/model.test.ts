@@ -222,7 +222,7 @@ describe('调度状态 reducer', () => {
 
   it('重连后的 hello 重置 seq 基线', () => {
     const base = applyWsMessage(initialDispatchState(), hello(40, [makeTruck('DEMO-01')])).state
-    const reconnected = applyWsMessage(base, hello(1, [makeTruck('DEMO-01'), makeTruck('SIM-02')]))
+    const reconnected = applyWsMessage(markOffline(base, base.serverTime!), hello(1, [makeTruck('DEMO-01'), makeTruck('SIM-02')]))
     expect(reconnected.resync).toBe(false)
     expect(reconnected.state.lastSeq).toBe(1)
     expect(reconnected.state.trucks).toHaveLength(2)

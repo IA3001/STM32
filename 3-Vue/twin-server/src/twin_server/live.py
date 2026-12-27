@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from threading import Lock
 from typing import Any, Protocol
 
 from .backend import CommandOutcome, MockBackend, SimVehicle, TelemetrySnapshot
-from .clock import parse_iotda_time
+from .clock import Clock, parse_iotda_time
 from .config import Config, IotdaConfig
 from .errors import ApiError
 
@@ -101,15 +102,26 @@ class LiveBackend:
 
     mode = "live"
 
-    def __init__(self, config: IotdaConfig, client: IotdaClient | None = None) -> None:
+    def __init__(self, config: IotdaConfig, client: IotdaClient | None = None, *, clock: Clock | None = None) -> None:
         self._config = config
+        self._clock = clock
         self._client = client if client is not None else (
             build_sdk_client(config) if config.complete else None
         )
+        self._shadow_client = client if client is not None else (
+            build_sdk_client(config) if config.complete else None
+        )
+        self._shadow_request = Lock()
+        self._cache_lock = Lock()
+        self._command_generation = 0
         self._sim = MockBackend()
         self._sim_vehicle: SimVehicle = self._sim.vehicles["SIM-02"]
         self._reported: dict[str, Any] | None = None
         self._reported_at: datetime | None = None
+        self._latest_device_time: datetime | None = None
+        self._shadow_version: int | None = None
+        self._confirmed: dict[str, Any] = {}
+        self._confirmed_since: datetime | None = None
         self._observed_at: datetime | None = None
         self._online = False
 
@@ -135,10 +147,10 @@ class LiveBackend:
 
     # ---------- 影子 ----------
 
-    def _fetch_shadow(self, now: datetime) -> TelemetrySnapshot:
+    def _fetch_shadow(self) -> tuple[dict[str, Any], datetime | None, int | None]:
         from huaweicloudsdkiotda.v5 import ShowDeviceShadowRequest
 
-        client = self._require_client("ShowDeviceShadow")
+        client = self._shadow_client if self.iotda_configured else self._require_client("ShowDeviceShadow")
         request = ShowDeviceShadowRequest(device_id=self._config.device_id, instance_id=self._config.instance_id)
         try:
             response = client.show_device_shadow(request)
@@ -146,33 +158,72 @@ class LiveBackend:
             raise
         except Exception as exc:  # noqa: BLE001 - 统一映射上游异常
             raise map_upstream_exception(exc, "ShowDeviceShadow") from exc
-        values, reported_at = _parse_shadow(response)
-        self._reported = values
-        self._reported_at = reported_at
-        self._observed_at = now
-        self._online = True
-        return self._snapshot(now)
+        return _parse_shadow(response)
 
-    def refresh(self, truck_id: str, now: datetime, *, allow_failure: bool = False) -> None:
+    def refresh(self, truck_id: str, now: datetime, *, allow_failure: bool = False) -> TelemetrySnapshot | None:
         if truck_id != "DEMO-01":
             self._sim_vehicle.refresh(now)
-            return
-        try:
-            self._fetch_shadow(now)
-        except ApiError:
-            self._online = False
-            if not allow_failure:
-                raise
+            return None
+        with self._shadow_request:
+            with self._cache_lock:
+                generation = self._command_generation
+            try:
+                values, reported_at, version = self._fetch_shadow()
+            except ApiError:
+                with self._cache_lock:
+                    if generation == self._command_generation:
+                        self._online = False
+                if not allow_failure:
+                    raise
+                return None
+            with self._cache_lock:
+                if generation != self._command_generation:
+                    return None  # 命令回执比本次查询更新，不能被迟到的影子覆盖。
+                if self._observed_at is not None and now < self._observed_at:
+                    return None
+                self._online = True  # 此次查询成功，不代表设备产生了新样本。
+                if not self._is_new_report(values, reported_at, version):
+                    if reported_at is None and version is not None and self._shadow_version is not None:
+                        self._shadow_version = max(self._shadow_version, version)
+                    return None
+                self._reported = values
+                self._reported_at = reported_at
+                if reported_at is not None:
+                    self._latest_device_time = reported_at
+                    self._confirmed.clear()
+                    self._confirmed_since = None
+                elif self._confirmed.get("MotorArmed") is True and "SpeedPct" in values:
+                    # 重新使能后，已排序且相符的影子才可替换急停时缓存的零输出。
+                    self._confirmed.pop("SpeedPct", None)
+                self._shadow_version = version
+                self._observed_at = now
+                return self._snapshot(now)
+
+    def _is_new_report(self, values: dict[str, Any], reported_at: datetime | None, version: int | None) -> bool:
+        if reported_at is not None:
+            # 设备时间相同或回拨不算新采样；更晚的设备时间可跨越影子版本重置。
+            return all(
+                floor is None or reported_at > floor for floor in (self._latest_device_time, self._confirmed_since)
+            )
+        # 无时间时，影子版本也可能仅因期望值变化；必须同时观察到上报内容变化。
+        if self._reported is not None and (
+            version is None or self._shadow_version is None or version <= self._shadow_version
+            or values == self._reported
+        ):
+            return False
+        # 无设备时间始终不能否定命令确认；相符的上报可入历史，但不撤掉保护。
+        for key, value in self._confirmed.items():
+            reported = values.get(key)
+            if key == "SpeedPct" and self._confirmed.get("MotorArmed") is True and type(reported) is int:
+                continue  # 重新使能后，实测速度可以不同于急停时的零输出。
+            if type(reported) is not type(value) or reported != value:
+                return False
+        return True
 
     def _snapshot(self, now: datetime) -> TelemetrySnapshot:
-        if self._reported is None:
-            values = _default_live_values()
-            reported_at = None
-            online = False
-        else:
-            values = dict(self._reported)
-            reported_at = self._reported_at
-            online = self._online
+        values = (_default_live_values() if self._reported is None else dict(self._reported)) | self._confirmed
+        reported_at = self._reported_at
+        online = self._online
         age_ms = 0
         if reported_at is not None and self._observed_at is not None:
             age_ms = max(0, int((self._observed_at - reported_at).total_seconds() * 1000))
@@ -188,12 +239,11 @@ class LiveBackend:
     def read_telemetry(self, truck_id: str, now: datetime) -> TelemetrySnapshot:
         if truck_id == "SIM-02":
             return self._sim.read_telemetry(truck_id, now)
-        return self._snapshot(now)
+        with self._cache_lock:
+            return self._snapshot(now)
 
     def poll(self, now: datetime) -> None:
         self._sim_vehicle.refresh(now)
-        if self._reported is None:
-            self.refresh("DEMO-01", now, allow_failure=True)
 
     # ---------- 命令 ----------
 
@@ -294,20 +344,21 @@ class LiveBackend:
                 operation="CreateCommand",
                 cause="paras_mismatch",
             )
-        self._apply_confirmed(command_name, paras)
+        completed_at = max(now, self._clock.now()) if self._clock is not None else now
+        with self._cache_lock:
+            self._command_generation += 1
+            self._apply_confirmed(command_name, paras, completed_at)
         return CommandOutcome(
             status="confirmed",
             result_code=0,
             command_id=command_id,
             response_paras=response_paras,
-            completed_at=now,
+            completed_at=completed_at,
         )
 
-    def _apply_confirmed(self, command_name: str, paras: dict[str, Any]) -> None:
-        """把设备已确认的命令同步进影子缓存，供下一次快照展示。"""
-        if self._reported is None:
-            return
-        values = dict(self._reported)
+    def _apply_confirmed(self, command_name: str, paras: dict[str, Any], completed_at: datetime) -> None:
+        """命令确认只覆盖展示值，不修改原始影子及其时间。"""
+        values: dict[str, Any] = {}
         if command_name == "AmbientStrip":
             values["AmbientOn"] = bool(paras["on"])
         elif command_name == "CarEnable":
@@ -325,7 +376,9 @@ class LiveBackend:
                 values["SafetyHold"] = False
                 values["ActuatorMode"] = mode
         # VehicleMotion 回执只回显请求；实际 SpeedPct 要等设备上报。
-        self._reported = values
+        if values:
+            self._confirmed.update(values)
+            self._confirmed_since = max(self._confirmed_since or completed_at, completed_at)
 
 
 def _failed(error: ApiError) -> CommandOutcome:
@@ -358,7 +411,7 @@ def _parse_property(value: Any) -> Any:
     return value
 
 
-def _parse_shadow(response: Any) -> tuple[dict[str, Any], datetime | None]:
+def _parse_shadow(response: Any) -> tuple[dict[str, Any], datetime | None, int | None]:
     shadow = getattr(response, "shadow", None) or []
     service = None
     for item in shadow:
@@ -382,7 +435,8 @@ def _parse_shadow(response: Any) -> tuple[dict[str, Any], datetime | None]:
     values = {key: _parse_property(value) for key, value in properties.items()}
     event_time = getattr(reported, "event_time", None)
     reported_at = parse_iotda_time(event_time) if event_time else None
-    return values, reported_at
+    version = getattr(service, "version", None)
+    return values, reported_at, version if type(version) is int and version >= 0 else None
 
 
 def _default_live_values() -> dict[str, Any]:
@@ -401,8 +455,8 @@ def _default_live_values() -> dict[str, Any]:
     }
 
 
-def build_backend(config: Config, *, client: IotdaClient | None = None):
+def build_backend(config: Config, *, client: IotdaClient | None = None, clock: Clock | None = None):
     if config.mode == "mock":
         device_id = config.iotda.device_id if config.iotda and config.iotda.device_id else None
         return MockBackend(device_id=device_id)
-    return LiveBackend(config.iotda or IotdaConfig(), client=client)
+    return LiveBackend(config.iotda or IotdaConfig(), client=client, clock=clock)

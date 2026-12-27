@@ -68,16 +68,17 @@ export function createTwinSession(options: TwinSessionOptions): TwinSession {
     onState(state)
   }
 
-  async function bootstrap() {
+  async function bootstrap(current: SocketLike) {
     const results = await Promise.allSettled([
       api.fetchTasks(),
       api.fetchEvents('DEMO-01'),
       api.fetchEvents('SIM-02'),
     ])
-    if (stopped || state.connection !== 'online') return
+    if (socket !== current) return
     let next = state
     const [tasksResult, demoResult, simResult] = results
-    if (tasksResult?.status === 'fulfilled') next = applyTaskList(next, tasksResult.value)
+    if (tasksResult?.status === 'fulfilled') next = applyTaskList(next, [...tasksResult.value.filter((task) =>
+      !next.tasks.some((known) => known.task_id === task.task_id)), ...next.tasks])
     const entries: TimelineEntry[] = []
     if (demoResult?.status === 'fulfilled') entries.push(...demoResult.value)
     if (simResult?.status === 'fulfilled') entries.push(...simResult.value)
@@ -85,10 +86,11 @@ export function createTwinSession(options: TwinSessionOptions): TwinSession {
     if (next !== state) setState(next)
   }
 
-  async function resyncFleet() {
+  async function resyncFleet(current: SocketLike, seq: number) {
     try {
       const snapshot = await api.fetchFleet()
-      if (stopped || state.connection !== 'online') return
+      if (socket !== current || state.lastSeq !== seq ||
+          (state.serverTime !== null && snapshot.server_time < state.serverTime)) return
       setState(applyFleetSnapshot(state, snapshot))
     } catch {
       // 重拉失败由下一次 WS 推送或断线重连兜底。
@@ -119,14 +121,15 @@ export function createTwinSession(options: TwinSessionOptions): TwinSession {
     scheduleReconnect()
   }
 
-  function handleMessage(raw: unknown) {
+  function handleMessage(current: SocketLike, raw: unknown) {
     const message = parseWsMessage(raw)
     if (!message) return
     const { state: next, resync } = applyWsMessage(state, message)
+    if (next === state) return
     setState(next)
-    if (message.type === 'hello') void bootstrap()
+    if (message.type === 'hello') void bootstrap(current)
     if (message.type === 'alert') onAlert?.(message.data)
-    if (resync) void resyncFleet()
+    if (resync) void resyncFleet(current, message.seq)
   }
 
   function connect() {
@@ -141,7 +144,7 @@ export function createTwinSession(options: TwinSessionOptions): TwinSession {
     socket = current
     current.onmessage = (event) => {
       if (socket !== current) return
-      handleMessage(event.data)
+      handleMessage(current, event.data)
     }
     current.onerror = () => {
       if (socket === current) disconnect()
@@ -153,7 +156,9 @@ export function createTwinSession(options: TwinSessionOptions): TwinSession {
 
   return {
     start() {
+      if (socket !== null || reconnectHandle !== null) return
       stopped = false
+      if (state.lastSeq !== null) setState(initialDispatchState())
       connect()
     },
     stop() {

@@ -48,7 +48,7 @@ class TwinBackend(Protocol):
     def poll(self, now: datetime) -> None:
         ...
 
-    def refresh(self, truck_id: str, now: datetime, *, allow_failure: bool = False) -> None:
+    def refresh(self, truck_id: str, now: datetime, *, allow_failure: bool = False) -> TelemetrySnapshot | None:
         ...
 
     def read_telemetry(self, truck_id: str, now: datetime) -> TelemetrySnapshot:

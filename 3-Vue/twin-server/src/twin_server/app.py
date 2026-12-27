@@ -15,7 +15,7 @@ from . import VERSION
 from .clock import Clock, RealClock, TimestampError, format_iso, parse_iso
 from .commands import validate_command
 from .config import Config, parse_config
-from .errors import ApiError, error_response, validation_error
+from .errors import ApiError, error_response, require_command_confirmation, validation_error
 from .events import validate_detection_event
 from .live import build_backend
 from .service import GEOFENCE_EVENTS, GEOFENCE_ZONES, Hub, Service, require_truck
@@ -40,51 +40,6 @@ async def _read_object(request: Request, *, allow_empty: bool = False) -> dict[s
     return payload
 
 
-def _upstream_error(outcome: Any, truck_id: str, command_name: str) -> ApiError:
-    code = outcome.error_code or "IOTDA_ERROR"
-    if code == "VEHICLE_OFFLINE":
-        return ApiError(
-            "VEHICLE_OFFLINE",
-            "设备离线，命令未送达",
-            {
-                "truck_id": truck_id,
-                "device_id": outcome.device_id,
-                "iotda_error_code": outcome.iotda_code,
-            },
-        )
-    if code == "IOTDA_TIMEOUT":
-        details: dict[str, Any] = {"command_name": command_name}
-        if outcome.iotda_code:
-            details["iotda_error_code"] = outcome.iotda_code
-        if outcome.cause:
-            details["cause"] = outcome.cause
-        return ApiError("IOTDA_TIMEOUT", "设备在 20 秒内没有回执" if outcome.iotda_code else "IoTDA 请求超时", details)
-    if code == "UNAUTHORIZED":
-        return ApiError(
-            "UNAUTHORIZED",
-            "IoTDA 凭据无效或已过期，请重新导入",
-            {"http_status": 401, "operation": outcome.operation},
-        )
-    if code == "FORBIDDEN":
-        return ApiError(
-            "FORBIDDEN",
-            "IoTDA 拒绝访问：IAM 身份缺少命令下发权限",
-            {"http_status": 403, "operation": outcome.operation},
-        )
-    if code == "NOT_FOUND":
-        return ApiError(
-            "NOT_FOUND",
-            "IoTDA 设备 ID 不存在",
-            {"http_status": 404, "operation": outcome.operation},
-        )
-    details: dict[str, Any] = {"operation": outcome.operation, "cause": outcome.cause or outcome.iotda_code or code}
-    if outcome.http_status is not None:
-        details["http_status"] = outcome.http_status
-    if outcome.iotda_code:
-        details["iotda_error_code"] = outcome.iotda_code
-    return ApiError("IOTDA_ERROR", "IoTDA 请求失败", details)
-
-
 def create_app(
     *,
     clock: Clock | None = None,
@@ -98,7 +53,7 @@ def create_app(
     clock = clock or RealClock()
     config = config or parse_config({})
     if backend is None:
-        backend = build_backend(config, client=iotda_client)
+        backend = build_backend(config, client=iotda_client, clock=clock)
     tick_interval = config.server.tick_interval if tick_interval is None else tick_interval
     broadcast_interval = (
         config.server.broadcast_interval if broadcast_interval is None else broadcast_interval
@@ -121,18 +76,26 @@ def create_app(
 
         async def broadcaster() -> None:
             while not stop.is_set():
-                await asyncio.sleep(broadcast_interval)
+                await asyncio.sleep(min(broadcast_interval, 1.0) if service.mode == "live" else broadcast_interval)
                 if not hub.has_subscribers():
                     continue
 
-                now = clock.now()
                 try:
-                    data = await asyncio.to_thread(service.ws_snapshot, now)
+                    await asyncio.to_thread(service.broadcast_fleet)
                 except Exception:  # noqa: BLE001
                     continue
-                hub.publish("fleet.update", {"trucks": data["trucks"]}, now)
+
+        async def shadow_poller() -> None:
+            while not stop.is_set():
+                await asyncio.sleep(1.0)
+                try:
+                    await asyncio.to_thread(service.poll_shadow)
+                except Exception:  # noqa: BLE001
+                    pass
 
         tasks = [asyncio.create_task(background()), asyncio.create_task(broadcaster())]
+        if service.mode == "live":
+            tasks.append(asyncio.create_task(shadow_poller()))
         try:
             yield
         finally:
@@ -371,18 +334,7 @@ def create_app(
         outcome, completed_at = await asyncio.to_thread(
             service.control_proxy, truck_id, normalized["command_name"], normalized["paras"]
         )
-        if outcome.status == "rejected":
-            raise ApiError(
-                "VEHICLE_REJECTED",
-                "设备拒绝执行命令",
-                {
-                    "command_name": normalized["command_name"],
-                    "result_code": outcome.result_code,
-                    "response": outcome.response_paras,
-                },
-            )
-        if outcome.status == "failed":
-            raise _upstream_error(outcome, truck_id, normalized["command_name"])
+        require_command_confirmation(outcome, truck_id, normalized["command_name"])
         return {
             "command_id": outcome.command_id,
             "service_id": normalized["service_id"],
@@ -398,9 +350,7 @@ def create_app(
     @app.websocket("/api/v1/ws")
     async def websocket_endpoint(websocket: WebSocket):
         await websocket.accept()
-        now = clock.now()
-        hello_data = await asyncio.to_thread(service.initial_hello)
-        queue, hello = hub.subscribe(hello_data, now)
+        queue, hello = await asyncio.to_thread(service.subscribe)
         disconnected = asyncio.Event()
 
         async def watch_disconnect() -> None:

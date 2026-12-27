@@ -8,7 +8,7 @@ from typing import Any
 
 from .backend import BASE_POLICY
 from .clock import format_iso
-from .errors import ApiError, validation_error
+from .errors import ApiError, require_command_confirmation, validation_error
 
 KNOWN_TRUCKS = ("DEMO-01", "SIM-02")
 RUNNING_STATES = ("TO_LOAD", "LOADING", "HAULING", "DUMPING")
@@ -37,7 +37,7 @@ class Hub:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._seq = 0
+        self._seq = 1
         self._subscribers: list[asyncio.Queue] = []
         self.loop: asyncio.AbstractEventLoop | None = None
 
@@ -48,7 +48,6 @@ class Hub:
         queue: asyncio.Queue = asyncio.Queue()
         with self._lock:
             self._subscribers.append(queue)
-            self._seq += 1
             hello = {
                 "type": "hello",
                 "seq": self._seq,
@@ -76,14 +75,13 @@ class Hub:
                 "data": data,
             }
             loop = self.loop
-            subscribers = list(self._subscribers)
-        if loop is None:
-            return
-        for queue in subscribers:
-            try:
-                loop.call_soon_threadsafe(queue.put_nowait, message)
-            except RuntimeError:
-                pass
+            if loop is None:
+                return
+            for queue in self._subscribers:
+                try:
+                    loop.call_soon_threadsafe(queue.put_nowait, message)
+                except RuntimeError:
+                    pass
 
 
 @dataclass
@@ -273,13 +271,19 @@ class Service:
         with self.lock:
             now = self.clock.now()
             task = self.find_task(task_id)
+            truck = self.trucks[task.truck_id]
+            if truck.task is not task:
+                raise ApiError(
+                    "CONFLICT",
+                    "只能复位车辆的当前任务",
+                    {"task_id": task.task_id, "truck_id": task.truck_id, "status": task.status},
+                )
             if task.status == "SAFETY_HOLD":
                 raise ApiError(
                     "CONFLICT",
                     "任务处于 SAFETY_HOLD，必须先安全解除",
                     {"task_id": task.task_id, "truck_id": task.truck_id, "status": task.status},
                 )
-            truck = self.trucks[task.truck_id]
             if task.status != "IDLE":
                 self._append_status(task, "IDLE", "reset", now, held_from=None)
                 task.inspect_deadline = None
@@ -301,6 +305,10 @@ class Service:
                     {"task_id": task.task_id, "truck_id": task.truck_id, "status": task.status},
                 )
             truck = self.trucks[task.truck_id]
+            self._reconcile_zone_policy(truck, now)
+            clear = self._run_command(truck, "ActuatorAction", {"mode": "IDLE", "alarm": False}, now)
+            require_command_confirmation(clear, truck.truck_id, "ActuatorAction")
+            now = self.clock.now()
             target = task.held_from
             restart_dwell: str | None = None
             if target == "LOADING":
@@ -326,12 +334,7 @@ class Service:
                 remaining = task.inspect_remaining_s if task.inspect_remaining_s is not None else 0.0
                 task.inspect_deadline = now + timedelta(seconds=remaining)
                 task.inspect_remaining_s = None
-            # 进入 SAFETY_HOLD 期间已离开的围栏不再保留进入前的策略快照
-            for zone in list(truck.zone_saved):
-                if zone not in truck.zones:
-                    truck.zone_saved.pop(zone, None)
             self.emit_task_update(task)
-            self._run_command(truck, "ActuatorAction", {"mode": "IDLE", "alarm": False}, now)
             return task.to_dict()
 
     # ---------- 命令 ----------
@@ -450,6 +453,21 @@ class Service:
             outcome = self._run_command(truck, "EdgePolicy", policy, now)
             if outcome.status in ("applied", "confirmed"):
                 truck.policy = dict(policy)
+        return outcome
+
+    def _reconcile_zone_policy(self, truck: TruckState, now: datetime):
+        policy = dict(truck.policy)
+        saved = dict(truck.zone_saved)
+        for zone, key in (("DARK_ZONE", "auto_headlight"), ("RAMP_ZONE", "speed_limit_pct")):
+            if zone in truck.zones:
+                base = saved.setdefault(zone, policy[key])
+                policy[key] = True if zone == "DARK_ZONE" else min(base, RAMP_SPEED_LIMIT)
+            elif zone in saved:
+                policy[key] = saved.pop(zone)
+        outcome = self._set_policy(truck, policy, now)
+        if outcome is not None:
+            require_command_confirmation(outcome, truck.truck_id, "EdgePolicy")
+        truck.zone_saved = saved
         return outcome
 
     def _settle_dwell(self, truck: TruckState, moment: datetime, timestamp: datetime) -> None:
@@ -625,19 +643,23 @@ class Service:
             "last_alert": truck.last_alert,
         }
 
-    def initial_hello(self) -> dict[str, Any]:
+    def subscribe(self):
         with self.lock:
             now = self.clock.now()
             self._check_tablet(now)
-            return {"mode": self.mode, "trucks": self.safe_fleet_locked(now)["trucks"]}
+            data = self.safe_fleet_locked(now)
+            return self.hub.subscribe(data, now)
 
     def fleet_snapshot(self) -> dict[str, Any]:
+        if self.mode == "live":
+            self.poll_shadow(allow_failure=False)
         with self.lock:
             now = self.clock.now()
             self._check_tablet(now)
             trucks = []
             for truck_id in KNOWN_TRUCKS:
-                self.backend.refresh(truck_id, now)
+                if self.mode != "live" or truck_id != "DEMO-01":
+                    self.backend.refresh(truck_id, now)
                 snapshot = self.backend.read_telemetry(truck_id, now)
                 trucks.append(self.truck_snapshot(truck_id, snapshot))
             return {"server_time": format_iso(now), "mode": self.mode, "trucks": trucks}
@@ -647,10 +669,6 @@ class Service:
         trucks = []
         for truck_id in KNOWN_TRUCKS:
             try:
-                self.backend.refresh(truck_id, now, allow_failure=True)
-            except Exception:  # noqa: BLE001
-                pass
-            try:
                 snapshot = self.backend.read_telemetry(truck_id, now)
             except Exception:  # noqa: BLE001
                 snapshot = None
@@ -658,11 +676,12 @@ class Service:
                 trucks.append(self.truck_snapshot(truck_id, snapshot))
         return {"mode": self.mode, "trucks": trucks}
 
-    def ws_snapshot(self, now: datetime) -> dict[str, Any]:
-        """WebSocket 周期广播用的车队快照：先判定平板离线，再容错采样。"""
+    def broadcast_fleet(self) -> None:
         with self.lock:
+            now = self.clock.now()
             self._check_tablet(now)
-            return self.safe_fleet_locked(now)
+            data = self.safe_fleet_locked(now)
+            self.hub.publish("fleet.update", {"trucks": data["trucks"]}, now)
 
     def telemetry_history(self, truck_id: str, limit: int = 60, before: datetime | None = None) -> dict[str, Any]:
         with self.lock:
@@ -678,33 +697,32 @@ class Service:
 
     # ---------- 后台循环 ----------
 
+    def _record_sample(self, truck_id: str, snapshot, ts: datetime) -> None:
+        last = self._last_sample_at[truck_id]
+        if last is not None and (ts - last).total_seconds() < 1.0:
+            return
+        self._last_sample_at[truck_id] = ts
+        buffer = self._history[truck_id]
+        buffer.append(TelemetrySample(ts, snapshot.reported_at, snapshot.source, dict(snapshot.values)))
+        del buffer[:-600]
+
+    def poll_shadow(self, *, allow_failure: bool = True) -> None:
+        if self.mode != "live":
+            return
+        snapshot = self.backend.refresh("DEMO-01", self.clock.now(), allow_failure=allow_failure)
+        if snapshot is not None:
+            with self.lock:
+                self._record_sample("DEMO-01", snapshot, snapshot.observed_at)
+
     def _sample_telemetry(self, now: datetime) -> None:
         for truck_id in KNOWN_TRUCKS:
-            last = self._last_sample_at[truck_id]
-            if last is not None and (now - last).total_seconds() < 1.0:
+            if self.mode == "live" and truck_id == "DEMO-01":
                 continue
-            try:
-                self.backend.refresh(truck_id, now, allow_failure=True)
-            except Exception:  # noqa: BLE001
-                pass
             try:
                 snapshot = self.backend.read_telemetry(truck_id, now)
             except Exception:  # noqa: BLE001
                 continue
-            if snapshot.source == "iotda_shadow" and (not snapshot.online or snapshot.reported_at is None):
-                continue
-            self._last_sample_at[truck_id] = now
-            buffer = self._history[truck_id]
-            buffer.append(
-                TelemetrySample(
-                    ts=now,
-                    reported_at=snapshot.reported_at,
-                    source=snapshot.source,
-                    values=dict(snapshot.values),
-                )
-            )
-            if len(buffer) > 600:
-                del buffer[: len(buffer) - 600]
+            self._record_sample(truck_id, snapshot, now)
 
     def _advance_tasks(self, now: datetime) -> None:
         for truck_id in KNOWN_TRUCKS:

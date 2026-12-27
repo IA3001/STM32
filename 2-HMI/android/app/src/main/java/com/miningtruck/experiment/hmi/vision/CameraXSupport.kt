@@ -21,6 +21,7 @@ internal class CameraXFrameBinder(
     private val lifecycleOwner: LifecycleOwner,
     private val previewView: PreviewView,
     private val frameSource: CameraFrameSource,
+    private val scenario: VisionScenario,
     private val onError: (String) -> Unit,
 ) {
     private val analysisExecutor = Executors.newSingleThreadExecutor()
@@ -45,21 +46,15 @@ internal class CameraXFrameBinder(
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                         .build()
                     analysis.setAnalyzer(analysisExecutor) { image -> analyze(image) }
-                    val selector = when {
-                        provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ->
-                            CameraSelector.DEFAULT_BACK_CAMERA
-                        provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->
-                            CameraSelector.DEFAULT_FRONT_CAMERA
-                        else -> null
-                    }
-                    if (selector == null) {
-                        onError("未找到可用摄像头，请使用测试图回放")
-                        return@addListener
-                    }
                     this.provider = provider
                     previewUseCase = preview
                     analysisUseCase = analysis
-                    provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+                    val bound = bindScenarioCamera(
+                        scenario,
+                        hasCamera = { facing -> provider.hasCamera(facing.selector()) },
+                        bind = { facing -> provider.bindToLifecycle(lifecycleOwner, facing.selector(), preview, analysis) },
+                    )
+                    if (!bound) onError("未找到可用摄像头，请使用测试图回放")
                 } catch (error: Exception) {
                     Log.w(TAG, "相机启动失败", error)
                     onError("相机启动失败，请使用测试图回放")
@@ -136,4 +131,29 @@ internal fun rotateRawImage(image: RawImage, degrees: Int): RawImage {
         }
     }
     return RawImage(dstW, dstH, dst)
+}
+
+internal enum class CameraFacing { FRONT, BACK }
+
+private fun CameraFacing.selector(): CameraSelector = when (this) {
+    CameraFacing.FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
+    CameraFacing.BACK -> CameraSelector.DEFAULT_BACK_CAMERA
+}
+
+internal fun bindScenarioCamera(
+    scenario: VisionScenario,
+    hasCamera: (CameraFacing) -> Boolean,
+    bind: (CameraFacing) -> Unit,
+): Boolean {
+    val (preferred, fallback) = when (scenario) {
+        VisionScenario.DMS -> CameraFacing.FRONT to CameraFacing.BACK
+        VisionScenario.ADAS, VisionScenario.HELMET -> CameraFacing.BACK to CameraFacing.FRONT
+    }
+    val facing = when {
+        hasCamera(preferred) -> preferred
+        hasCamera(fallback) -> fallback
+        else -> return false
+    }
+    bind(facing)
+    return true
 }

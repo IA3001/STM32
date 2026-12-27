@@ -866,7 +866,7 @@ v0.2 只在 Vue 与 Android 之间关联"同一辆车的驾驶舱与前方道路
 
 ### 6.8 遥测历史 `GET /api/v1/trucks/{truck_id}/telemetry`
 
-每辆车保留最近 600 个采样（1 Hz 下约 10 分钟）。`limit` 默认 60、最大 600，`before` 取早于该时间的记录。`samples` 按时间升序，最新的在最后。`values` 的键就是 [2.2](#22-上报属性) 的 10 个属性名，原样透传。`source` 取 `iotda_shadow` 或 `sim`。
+每辆车保留最近 600 个采样（1 Hz 下约 10 分钟）。`limit` 默认 60、最大 600，`before` 取早于该时间的记录。`samples` 按时间升序，最新的在最后。`values` 的键就是 [2.2](#22-上报属性) 的 10 个属性名，原样透传。`source` 取 `iotda_shadow` 或 `sim`。被采纳的 live 影子以服务端观测时间记录 `ts`；无设备时间时 `reported_at` 为 `null`。相同或回拨的设备时间、查询失败、以及无法判定为新观测的影子均不追加历史。无设备时间时可记录首个可信观测；之后须有更高的影子版本及不同的上报属性（版本变化本身也可能是期望值更新）。版本回退或缺失不能证明新观测；待设备时间再次严格前进才重建基线。
 
 ```json
 {"truck_id":"DEMO-01","interval_ms":1000,"samples":[{"ts":"2026-12-26T11:59:59.000Z","reported_at":"2026-12-26T11:59:58.000Z","source":"iotda_shadow","values":{"Temp":23.4,"Humi":56,"LightPct":62,"AmbientOn":true,"MotorArmed":false,"SpeedPct":0,"FanPct":0,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":2}},{"ts":"2026-12-26T12:00:00.000Z","reported_at":"2026-12-26T11:59:59.000Z","source":"iotda_shadow","values":{"Temp":23.4,"Humi":56,"LightPct":18,"AmbientOn":true,"MotorArmed":true,"SpeedPct":40,"FanPct":0,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":21}}]}
@@ -874,7 +874,7 @@ v0.2 只在 Vue 与 Android 之间关联"同一辆车的驾驶舱与前方道路
 
 ### 6.9 车队快照 `GET /api/v1/fleet`
 
-`telemetry` 是属性名的原样透传。`telemetry_source` 说明数据来源和时间：`observed_at` 是服务端最近一次刷新的时间，`reported_at` 是设备上报时间（live 模式来自影子的 `event_time`，没有时为 `null`），`age_ms` 是两者之差。`kind` 为 `real` 表示实车映射，`sim` 表示仿真车辆。
+`telemetry` 是属性名的原样透传。`telemetry_source` 说明数据来源和时间：`observed_at` 是服务端最近一次采纳观测的时间，`reported_at` 是设备上报时间（live 模式来自影子的 `event_time`，没有时为 `null`），`age_ms` 是两者之差。命令确认可更新相应展示值，但不更新这两个时间，也不追加历史。已确认的状态只有设备时间晚于最近已采纳的设备时间和确认时刻时才让位；无设备时间的上报即使满足历史采样条件，也不能推翻已确认的联锁或动力许可。重新确认使能后，生效油门仍使用新影子里的 `SpeedPct`，不采用运动命令的回显油门。`kind` 为 `real` 表示实车映射，`sim` 表示仿真车辆。
 
 ```json
 {"server_time":"2026-12-26T12:00:01.000Z","mode":"mock","trucks":[{"truck_id":"DEMO-01","kind":"real","device_id":"1a2b3c4d5e_truck-02-board-01","online":true,"telemetry":{"Temp":23.4,"Humi":56,"LightPct":18,"AmbientOn":true,"MotorArmed":true,"SpeedPct":40,"FanPct":0,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":21},"telemetry_source":{"kind":"sim","observed_at":"2026-12-26T12:00:01.000Z","reported_at":null,"age_ms":0},"policy":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":100},"zones":["DARK_ZONE","LOAD_ZONE"],"tablet":{"online":true,"last_heartbeat_at":"2026-12-26T12:00:00.500Z","scenario":"HELMET","frame_source":"camera"},"task":{"task_id":"t-20261226-0007","truck_id":"DEMO-01","task_type":"HAUL","status":"LOADING","created_at":"2026-12-26T11:58:00.000Z","updated_at":"2026-12-26T12:00:00.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T11:58:00.000Z","event":"dispatch"},{"status":"LOADING","at":"2026-12-26T12:00:00.000Z","event":"enter LOAD_ZONE"}]},"last_alert":null},{"truck_id":"SIM-02","kind":"sim","device_id":null,"online":true,"telemetry":{"Temp":32.0,"Humi":49,"LightPct":88,"AmbientOn":false,"MotorArmed":true,"SpeedPct":-40,"FanPct":13,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":8},"telemetry_source":{"kind":"sim","observed_at":"2026-12-26T12:00:01.000Z","reported_at":"2026-12-26T12:00:01.000Z","age_ms":0},"policy":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":100},"zones":[],"tablet":{"online":false,"last_heartbeat_at":null,"scenario":null,"frame_source":null},"task":{"task_id":"t-20261226-0006","truck_id":"SIM-02","task_type":"HAUL","status":"HAULING","created_at":"2026-12-26T11:57:00.000Z","updated_at":"2026-12-26T11:57:05.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T11:57:00.000Z","event":"auto dispatch"},{"status":"LOADING","at":"2026-12-26T11:57:02.000Z","event":"sim enter LOAD_ZONE"},{"status":"HAULING","at":"2026-12-26T11:57:05.000Z","event":"sim loading done"}]},"last_alert":null}]}
@@ -928,7 +928,7 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 
 ### 6.12 复位 `POST /api/v1/tasks/{task_id}/reset`
 
-把任务置回 `IDLE`，向该车下发 `ActuatorAction{mode:"IDLE",alarm:false}` 清掉装卸灯和告警。任务处于 `SAFETY_HOLD` 时返回 409 `CONFLICT`，必须先安全解除。`operator` 可省略。
+仅允许复位该车的当前任务。把任务置回 `IDLE`，向该车下发 `ActuatorAction{mode:"IDLE",alarm:false}` 清掉装卸灯和告警。历史任务或处于 `SAFETY_HOLD` 的任务均返回 409 `CONFLICT`，不下发命令；后者必须先安全解除。`operator` 可省略。
 
 ```json
 {"operator":"dispatcher-01"}
@@ -940,7 +940,7 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 
 ### 6.13 安全解除 `POST /api/v1/tasks/{task_id}/release`
 
-安全员确认后调用。任务回到 `held_from` 记录的阶段，没有可恢复的阶段时回到 `IDLE`。同时下发 `ActuatorAction{mode:"IDLE",alarm:false}` 解除车端联锁，但不会重新解锁动力。任务不在 `SAFETY_HOLD` 时返回 409 `CONFLICT`。
+安全员确认后调用。先按当前围栏重算策略；如有变化，必须等 `EdgePolicy` 已确认。然后下发 `ActuatorAction{mode:"IDLE",alarm:false}` 解除车端联锁，收到符合 [2.3](#23-命令公共规则) 的设备确认回执（Mock 本地执行成功）后，任务才回到 `held_from` 记录的阶段，没有可恢复的阶段时回到 `IDLE`；不会重新解锁动力。回执未确认、设备拒绝或上游失败时，任务仍处于 `SAFETY_HOLD`，并返回 [第 11 节](#11-错误码表) 的对应错误。任务不在 `SAFETY_HOLD` 时返回 409 `CONFLICT`。
 
 ```json
 {"operator":"safety-01","note":"已确认装卸区无人滞留"}
@@ -1002,7 +1002,7 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 | HAULING | 巡检任务的 `duration_s` 到时 | COMPLETED | 只适用于巡检 |
 | TO_LOAD、LOADING、HAULING、DUMPING | 收到 HIGH 或 CRITICAL 的 DetectionEvent | SAFETY_HOLD | 记录 `held_from`，下发锁死与告警 |
 | TO_LOAD、LOADING、HAULING、DUMPING | 控制代理下发 `CarEnable{armed:false}`（急停） | SAFETY_HOLD | 同上 |
-| SAFETY_HOLD | release（安全员确认） | `held_from`，没有则 IDLE | 下发 `ActuatorAction{mode:"IDLE",alarm:false}` |
+| SAFETY_HOLD | release（安全员确认） | `held_from`，没有则 IDLE | 需要变更时先确认围栏策略，再确认清除回执；失败保持 SAFETY_HOLD |
 | IDLE、TO_LOAD、LOADING、HAULING、DUMPING、COMPLETED | reset | IDLE | 结束当前任务 |
 | SAFETY_HOLD | reset | 拒绝，409 CONFLICT | 必须先 release |
 | IDLE、COMPLETED、没有任务 | 收到 HIGH 或 CRITICAL 的 DetectionEvent | 不变 | 仍下发锁死与告警，另记录并广播告警 |
@@ -1022,7 +1022,7 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 
 `held_from` 是 `LOADING` 或 `DUMPING`、而车已经不在对应装卸位时，解除后回到前一步（`TO_LOAD` 或 `HAULING`）；仍留在装卸位时回到装卸中，停留时间从解除时刻重新计 3 s。
 
-车在 `SAFETY_HOLD` 期间，围栏命中只更新 `zones`，不推进任务，也不下发任何车端命令，避免 `ActuatorAction` 的 `LOAD` 把车端联锁清掉。服务端保存的策略同样不动，安全解除后的下一次围栏进出再按当时所在的围栏重算。例如 6.11 里处于 `SAFETY_HOLD` 的任务 `t-20261226-0008`，车在 12:03:40 驶入矿洞暗区：
+车在 `SAFETY_HOLD` 期间，围栏命中只更新 `zones`，不推进任务，也不下发任何车端命令，避免 `ActuatorAction` 的 `LOAD` 把车端联锁清掉。服务端保存的基础策略同样不动；安全解除时按最新 `zones` 恢复或重算并确认生效策略，再发送清除联锁命令。策略失败时不发送清除命令；若策略已确认但清除失败，已确认策略保持生效，任务仍联锁。例如 6.11 里处于 `SAFETY_HOLD` 的任务 `t-20261226-0008`，车在 12:03:40 驶入矿洞暗区：
 
 ```json
 {"zone":"DARK_ZONE","event":"enter","at":"2026-12-26T12:03:40.000Z"}
@@ -1151,12 +1151,12 @@ Android 的风险判定器满足防抖条件后上报，一条事件对应一次
 
 ### 10.1 连接 `WS /api/v1/ws`
 
-连接 `ws://主机:端口/api/v1/ws`，文本帧，内容是 UTF-8 的 JSON。服务端只推送，客户端不需要发送任何报文。`seq` 在服务端一次运行内单调递增，客户端发现跳号就重新调用 `GET /api/v1/fleet`。服务端每 10 s 发一个 WebSocket 协议层的 ping，防止代理因空闲断开连接。
+连接 `ws://主机:端口/api/v1/ws`，文本帧，内容是 UTF-8 的 JSON。服务端只推送，客户端不需要发送任何报文。每次广播的 `seq` 在服务端一次运行内严格递增；新连接的 `hello` 携带当前广播基线，不占用广播序号。客户端在同一连接忽略落后或重复的报文，发现跳号就重新调用 `GET /api/v1/fleet`；重连以新 `hello` 为准，不应用旧连接的重拉结果。服务端每 10 s 发一个 WebSocket 协议层的 ping，防止代理因空闲断开连接。
 
 | `type` | 时机 | `data` |
 | --- | --- | --- |
 | `hello` | 连接建立后立即发送 | 与 `GET /api/v1/fleet` 相同的 `mode` 和 `trucks` |
-| `fleet.update` | 周期广播，mock 2 Hz，live 不低于 1 Hz | 只有 `trucks` |
+| `fleet.update` | 周期广播，mock 2 Hz，live 不低于 1 Hz（读取缓存，不等待影子查询） | 只有 `trucks` |
 | `task.update` | 任务状态变化时 | 变化后的 `task` |
 | `alert` | 收到检测事件时 | `truck_id`、事件 `event`、`received_at`、`task_status`、下发的 `commands` |
 | `camera.link` | 收到镜头关联时 | 与 [6.7](#67-双路虚拟镜头关联占位-post-apiv1truckstruck_idcamera-links) 响应相同的字段 |
@@ -1195,7 +1195,7 @@ Android 的风险判定器满足防抖条件后上报，一条事件对应一次
 | `UNAUTHORIZED` | 401 | live 模式下 IoTDA 返回 401，或本机没有配置 IoTDA 凭据 |
 | `FORBIDDEN` | 403 | live 模式下 IoTDA 返回 403，IAM 身份没有查询影子或下发命令的权限 |
 | `NOT_FOUND` | 404 | 路径里的任务不存在，或 live 模式下 IoTDA 返回 404（设备 ID 不存在） |
-| `CONFLICT` | 409 | 状态机不允许的操作：车辆已有未结束的任务时派车；任务不在 `SAFETY_HOLD` 时解除；任务在 `SAFETY_HOLD` 时复位 |
+| `CONFLICT` | 409 | 状态机不允许的操作：车辆已有未结束的任务时派车；任务不在 `SAFETY_HOLD` 时解除；复位历史任务或 `SAFETY_HOLD` 任务 |
 | `VEHICLE_REJECTED` | 409 | 设备回执的 `result_code` 不是 0，`details` 带 `result_code` |
 | `VEHICLE_OFFLINE` | 503 | 设备离线或没有订阅命令主题（`IOTDA.014016`、`IOTDA.014112`） |
 | `IOTDA_TIMEOUT` | 504 | 设备 20 秒内没有回执（`IOTDA.014111`），或 SDK 请求 IoTDA 超时 |

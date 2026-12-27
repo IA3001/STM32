@@ -79,7 +79,7 @@ Android → 孪生（REST）；Vue 与孪生：同源 REST、WS\
 
 ## 3.2 详细设计方案：固件采集与执行
 
-`1-STM32/src/main.cpp` 组织初始化、CAN 轮询、外设采样、核心 `tick`、IoTDA 轮询和心跳。`device_logic.cpp` 负责校验、目标状态和输出，宿主可注入时钟、帧及传感值。硬件端用 `MotorDrive` 维护 PWM、方向和看门狗；换向先撤去 PWM。Arduino 式延时等待不是运行模型；车端还有电机看门狗的 SysTick 保障，最终物理时延仍待示波验证。
+`1-STM32/src/main.cpp` 组织初始化、CAN 轮询、外设采样、核心 `tick`、IoTDA 轮询和心跳。`1-STM32/core/truck_core.cpp` 负责命令校验、状态机、策略与目标输出，宿主可注入时钟、帧及传感值。`1-STM32/src/device_logic.cpp` 负责 DHT11 解码与校验、光敏换算、灯位和 TB6612 映射、PWM 时基及日志等外围计算。硬件端用 `MotorDrive` 维护 PWM、方向和看门狗；换向先撤去 PWM。Arduino 式延时等待不是运行模型；车端还有电机看门狗的 SysTick 保障，最终物理时延仍待示波验证。
 
 | 外设／模块 | 资源与控制规则 |
 | --- | --- |
@@ -97,9 +97,9 @@ Android → 孪生（REST）；Vue 与孪生：同源 REST、WS\
 
 **应用层 APP。** `VehicleDashboard.kt` 设驾驶视觉、车况总览、车辆控制、设置与连接四页。`IotdaVehicleGateway` 经 SDK 查询影子和下发命令，`ShadowParser` 兼容数字型字符串，回执则严格按类型比对。`VehicleCloudViewModel` 管理状态、配置与任务横幅；`PrefsKeyValueStore` 使用 `SharedPreferences`，可清除或切回样例。未配置时走独立样例；不存在项目自建登录鉴权页，设置页用于导入或删除配置，不在文档填入密钥。
 
-**边缘 AI。** `VisionController` 从 CameraX（RGBA、只保留最新帧）或资产样本切换帧源；无帧、退后台或无权限不得冒充实时。`YoloOnnxEngine` 统一作 320×320 letterbox、RGB/CHW 归一化、ONNX 推理、`[1,4+C,N]` 解码、逆变换及按类 NMS，再由 `VisionScenario` 计算风险。ADAS 对合适目标采用近似式 `d=0.8×图宽×目标参考高度/框高`，行人、车、动物参考 1.65/1.5/0.6 m；极小框不用于测距。按 5/10/20 m 和框位置分级，不做标定车距承诺。DMS 检测手机、闭眼、香烟或有眼部但无安全带框；HELMET 在裸头未有重叠合格的帽框时告警。三场景默认连续帧数／冷却分别是 ADAS 5/5000 ms、DMS 5/4000 ms、HELMET 3/3000 ms；HELMET 固定 `CRITICAL`。`VisionPipeline`、`VisionDebouncer`、`TwinClient` 负责事件、冷却、HTTP 与心跳；本地鸣响/震动和横幅不等同云端已收件。
+**边缘 AI。** `VisionController` 从 CameraX（RGBA、只保留最新帧）或资产样本切换帧源；DMS 优先前摄，ADAS 和 HELMET 优先后摄，缺首选时用另一镜头。无帧、退后台或无权限不得冒充实时。`YoloOnnxEngine` 统一作 320×320 letterbox、RGB/CHW 归一化、ONNX 推理、`[1,4+C,N]` 解码、逆变换及按类 NMS，再由 `VisionScenario` 计算风险。ADAS 对合适目标采用近似式 `d=0.8×图宽×目标参考高度/框高`，行人、车、动物参考 1.65/1.5/0.6 m；极小框不用于测距。按 5/10/20 m 和框位置分级，不做标定车距承诺。DMS 检测手机、闭眼、香烟或有眼部但无安全带框；HELMET 在裸头未有重叠合格的帽框时告警。三场景默认连续帧数／冷却分别是 ADAS 5/5000 ms、DMS 5/4000 ms、HELMET 3/3000 ms；HELMET 固定 `CRITICAL`。`VisionPipeline`、`VisionDebouncer`、`TwinClient` 负责事件、冷却、HTTP 与心跳；本地鸣响/震动和横幅不等同云端已收件。
 
-**孪生和数字指挥大屏。** `twin_server/app.py` 校验 REST、启动周期任务、提供 WS；`service.py` 管理任务、围栏、告警、快照，`backend.py/live.py` 分别处理模拟和 SDK 适配。`DEMO-01` 的 live 影子来自 IoTDA，Mock 为模拟量；`SIM-02` 始终模拟。`WorldPage.vue` 和 `world/` 按场景位置计算围栏，手动或巡航都只是场景运动；场景图元、告警和遥测分离，车模可由资产加载层替换。`dispatch/` 接快照、任务和广播，序号跳变时重新拉取快照；未连服务时显示离线样例。告警标点取收到事件时的场景位置，不是事件 GPS。双路镜头目前仅关联字段预留，不推流。
+**孪生和数字指挥大屏。** `twin_server/app.py` 校验 REST、启动周期任务、提供 WS；`service.py` 管理任务、围栏、告警、快照，`backend.py/live.py` 分别处理模拟和 SDK 适配。`DEMO-01` 的 live 影子来自 IoTDA，Mock 为模拟量；`SIM-02` 始终模拟。live 影子轮询独立于调度锁，WS 使用带时间的缓存；缺设备上报时间的成功查询按观测时间入历史，失败不复记缓存。`WorldPage.vue` 和 `world/` 按场景位置计算围栏，手动或巡航都只是场景运动；场景图元、告警和遥测分离，车模可由资产加载层替换。`dispatch/` 接快照、任务和广播，跳号时重拉车队；不接受重复、落后或旧连接的更新；未连服务时显示离线样例。告警标点取收到事件时的场景位置，不是事件 GPS。双路镜头目前仅关联字段预留，不推流。
 
 # 第四章　程序执行流程
 
@@ -119,7 +119,7 @@ Android → 孪生（REST）；Vue 与孪生：同源 REST、WS\
 ③ 孪生 → Mock／IoTDA：CarEnable(armed=false)，再发 ALARM\
 ④ 孪生 → Vue：任务／告警、各命令结果；失败不视为已停\
 ⑤ 安全员 → 孪生：现场确认后提交安全解除请求\
-⑥ 孪生先更新任务并广播，再尝试发 IDLE；另查车端状态
+⑥ 孪生重算并确认围栏策略，再发 IDLE；确认回执后恢复并广播任务
 :::
 
 | 当前任务状态 | 触发条件 | 下一状态与边界 |
@@ -128,10 +128,10 @@ Android → 孪生（REST）；Vue 与孪生：同源 REST、WS\
 | `TO_LOAD` → `LOADING` | 驶入 `LOAD_ZONE` | 装料动作；停留满 3 s 后结束装料并进入 `HAULING`；提前退出则退回 `TO_LOAD`。 |
 | `HAULING` → `DUMPING` | 运石进入 `DUMP_ZONE` | 卸料动作；停留满 3 s 后 `COMPLETED`；提前退出则回到 `HAULING`。巡检只按 `duration_s` 结束。 |
 | 任一运行态 | 高危视觉事件，或控制代理确认锁死 | `SAFETY_HOLD`。围栏只更新 `zones`，不发动作或策略，不推进任务；禁止直接 `reset`。 |
-| `SAFETY_HOLD` | 安全解除 `release` | 任务回 `held_from`，缺失则 `IDLE`；原在装卸位但车已离位则退回前一阶段，仍在位则重计 3 s。 |
+| `SAFETY_HOLD` | 安全解除 `release` | 确认生效策略和清除回执后，任务回 `held_from`，缺失则 `IDLE`；原在装卸位但车已离位则退回前一阶段，仍在位则重计 3 s。 |
 | 空闲、完成或无任务 | 高危视觉事件 | 任务不变，仍尝试锁死及告警；重复 UUID 返回服务已存结果。 |
 
-任务 `SAFETY_HOLD` 和板端 `SafetyHold` 不是同一变量；云端代理失败时不把任务联锁转译为物理停车。当前实现中解除先更新任务并广播，再下发 `ActuatorAction{mode:"IDLE",alarm:false}`，不以车端回执作为任务迁移的事务门槛。动力不会自动解锁；必须另查影子或现场状态，不能根据任务返回就认定车端已解除。真实停车、隔离及断电由现场人员负责。
+任务 `SAFETY_HOLD` 和板端 `SafetyHold` 不是同一变量；云端代理失败时不把任务联锁转译为物理停车。安全解除先按最新围栏重算策略（退出坡道恢复基础限值，仍在坡道则保留约束），需变更时先确认 `EdgePolicy`，再等 `ActuatorAction{mode:"IDLE",alarm:false}` 确认后恢复并广播任务。未确认或失败时任务保持联锁，服务返回对应错误。动力不会自动解锁；影子和实物仍须按各自验收口径核对。真实停车、隔离及断电由现场人员负责。
 
 # 第五章　接口设计
 
@@ -394,7 +394,7 @@ Android → 孪生（REST）；Vue 与孪生：同源 REST、WS\
 | `POST /trucks/{truck_id}/camera-links` | 双路帧 ID 与 `captured_at` 的元数据接口，无像素或视频流。 |
 | `GET /trucks/{truck_id}/telemetry` | 遥测历史，带来源和时间信息。 |
 | `POST /tasks`；`GET /tasks`；`GET /tasks/{task_id}` | 派车、列表、单条；巡检 `duration_s` 10..3600，默认 60。 |
-| `POST /tasks/{task_id}/reset`；`POST /tasks/{task_id}/release` | 分别复位任务和解除安全联锁，不等同解锁。 |
+| `POST /tasks/{task_id}/reset`；`POST /tasks/{task_id}/release` | 只可复位当前且未联锁的任务；安全解除必须确认设备回执，不等同解锁。 |
 | `POST /control-proxy` | Vue 代理 `SmartCockpit` 命令；区分已应用、拒绝、离线、超时。 |
 | `WS /ws` | `hello` 初始；`fleet.update` mock 2 Hz、live 目标不低于 1 Hz；变化时 `task.update`、`alert`、`camera.link`。外层为 `type/seq/server_time/data`（契约 §10.1），`server_time` 是服务端消息时间，不是心跳请求中的 `ts`；广播频率非影子更新率。 |
 
