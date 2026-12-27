@@ -229,6 +229,47 @@ def test_live_release_failure_retains_hold_without_ws_recovery(
     ]
 
 
+def test_release_requires_effective_ramp_policy_before_clearing_and_can_retry(live_factory):
+    fail_policy = True
+
+    def handler(operation, request):
+        if operation == "ShowDeviceShadow":
+            return _shadow_response()
+        if request.body.command_name == "EdgePolicy" and fail_policy:
+            return _command_response(result_code=2)
+        return _command_response(paras=request.body.paras)
+
+    client, _, fake = live_factory(handler)
+    with client, client.websocket_connect("/api/v1/ws") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        task = client.post("/api/v1/tasks", json={"truck_id": "DEMO-01", "task_type": "HAUL"}).json()
+        assert ws.receive_json()["data"]["task"]["status"] == "TO_LOAD"
+        assert client.post("/api/v1/control-proxy", json={
+            "truck_id": "DEMO-01", "service_id": "SmartCockpit",
+            "command_name": "CarEnable", "paras": {"armed": False},
+        }).status_code == 200
+        held = ws.receive_json()["data"]["task"]
+        assert client.post("/api/v1/trucks/DEMO-01/geofence-events", json={
+            "zone": "RAMP_ZONE", "event": "enter", "at": task["created_at"],
+        }).json()["commands"] == []
+        task_url = f"/api/v1/tasks/{task['task_id']}"
+        assert client.post(f"{task_url}/release", json={}).json()["error"]["code"] == "VEHICLE_REJECTED"
+        assert client.get(task_url).json() == held
+        assert [req.body.command_name for op, req in fake.calls if op == "CreateCommand"] == [
+            "CarEnable", "ActuatorAction", "EdgePolicy",
+        ]
+        assert client.get("/api/v1/fleet").json()["trucks"][0]["policy"]["speed_limit_pct"] == 100
+
+        fail_policy = False
+        assert client.post(f"{task_url}/release", json={}).status_code == 200
+        assert ws.receive_json()["data"]["task"]["status"] == "TO_LOAD"
+        sent = [req.body for op, req in fake.calls if op == "CreateCommand"]
+        assert [(body.command_name, body.paras) for body in sent[-2:]] == [
+            ("EdgePolicy", {"auto_headlight": True, "auto_fan": True, "speed_limit_pct": 40}),
+            ("ActuatorAction", {"mode": "IDLE", "alarm": False}),
+        ]
+
+
 def test_live_control_proxy_sends_command_and_reports_confirmed(live_factory):
     paras = {"throttle": 40, "steer": 0, "duration_ms": 300}
 

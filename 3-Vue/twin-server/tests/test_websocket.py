@@ -137,6 +137,48 @@ def test_camera_link_is_echoed_and_broadcast(ws_twin):
     }
 
 
+def test_hub_enqueues_broadcasts_in_sequence_order_across_publishers():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from twin_server.service import Hub
+
+    entered, unblock, second_started, second_enqueued = (Event() for _ in range(4))
+
+    class ControlledScheduler:
+        def call_soon_threadsafe(self, callback, message):
+            if message["type"] == "fleet.update":
+                entered.set()
+                assert unblock.wait(3)
+            callback(message)
+            if message["type"] == "task.update":
+                second_enqueued.set()
+
+    hub = Hub()
+    hub.bind_loop(ControlledScheduler())
+    now = FakeClock().now()
+    queue, hello = hub.subscribe({"mode": "mock", "trucks": []}, now)
+
+    def publish_task():
+        second_started.set()
+        hub.publish("task.update", {"task": {}}, now)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fleet = pool.submit(hub.publish, "fleet.update", {"trucks": []}, now)
+        try:
+            assert entered.wait(2)
+            task = pool.submit(publish_task)
+            assert second_started.wait(2)
+            second_enqueued.wait(0.2)  # 错序实现会在第一条投递放行前送出第二条。
+        finally:
+            unblock.set()
+        fleet.result(timeout=2)
+        task.result(timeout=2)
+    assert [(m["seq"], m["type"]) for m in (queue.get_nowait(), queue.get_nowait())] == [
+        (hello["seq"] + 1, "fleet.update"), (hello["seq"] + 2, "task.update"),
+    ]
+
+
 def test_joining_subscriber_does_not_create_a_gap_in_existing_stream():
     from twin_server.app import create_app
 

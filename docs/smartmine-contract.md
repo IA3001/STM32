@@ -1002,7 +1002,7 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 | HAULING | 巡检任务的 `duration_s` 到时 | COMPLETED | 只适用于巡检 |
 | TO_LOAD、LOADING、HAULING、DUMPING | 收到 HIGH 或 CRITICAL 的 DetectionEvent | SAFETY_HOLD | 记录 `held_from`，下发锁死与告警 |
 | TO_LOAD、LOADING、HAULING、DUMPING | 控制代理下发 `CarEnable{armed:false}`（急停） | SAFETY_HOLD | 同上 |
-| SAFETY_HOLD | release（安全员确认） | `held_from`，没有则 IDLE | 下发 `ActuatorAction{mode:"IDLE",alarm:false}` |
+| SAFETY_HOLD | release（安全员确认） | `held_from`，没有则 IDLE | 需要变更时先确认围栏策略，再确认清除回执；失败保持 SAFETY_HOLD |
 | IDLE、TO_LOAD、LOADING、HAULING、DUMPING、COMPLETED | reset | IDLE | 结束当前任务 |
 | SAFETY_HOLD | reset | 拒绝，409 CONFLICT | 必须先 release |
 | IDLE、COMPLETED、没有任务 | 收到 HIGH 或 CRITICAL 的 DetectionEvent | 不变 | 仍下发锁死与告警，另记录并广播告警 |
@@ -1195,7 +1195,7 @@ Android 的风险判定器满足防抖条件后上报，一条事件对应一次
 | `UNAUTHORIZED` | 401 | live 模式下 IoTDA 返回 401，或本机没有配置 IoTDA 凭据 |
 | `FORBIDDEN` | 403 | live 模式下 IoTDA 返回 403，IAM 身份没有查询影子或下发命令的权限 |
 | `NOT_FOUND` | 404 | 路径里的任务不存在，或 live 模式下 IoTDA 返回 404（设备 ID 不存在） |
-| `CONFLICT` | 409 | 状态机不允许的操作：车辆已有未结束的任务时派车；任务不在 `SAFETY_HOLD` 时解除；任务在 `SAFETY_HOLD` 时复位 |
+| `CONFLICT` | 409 | 状态机不允许的操作：车辆已有未结束的任务时派车；任务不在 `SAFETY_HOLD` 时解除；复位历史任务或 `SAFETY_HOLD` 任务 |
 | `VEHICLE_REJECTED` | 409 | 设备回执的 `result_code` 不是 0，`details` 带 `result_code` |
 | `VEHICLE_OFFLINE` | 503 | 设备离线或没有订阅命令主题（`IOTDA.014016`、`IOTDA.014112`） |
 | `IOTDA_TIMEOUT` | 504 | 设备 20 秒内没有回执（`IOTDA.014111`），或 SDK 请求 IoTDA 超时 |
