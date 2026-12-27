@@ -1,23 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { Group, Object3D } from 'three'
 import { createSimulation, type MotionKey } from '../simulation'
 
-const noBarriers: never[] = []
-
 function makeScene(workerAtDoor = false) {
-  const truck = new Group()
-  truck.position.set(0, 0.07, 0)
-  const driver = new Object3D()
-  const worker = new Object3D()
-  worker.position.set(workerAtDoor ? -2.15 : -3.4, 0.07, workerAtDoor ? -1.03 : 9.8)
-  const doorMarker = new Object3D()
   return {
-    truck,
-    driver,
-    worker,
-    doorMarker,
-    barriers: noBarriers,
-  } as unknown as ReturnType<typeof import('../mine').createMine>
+    truck: { position: { x: 0, y: 0.07, z: 0 }, rotation: { y: 0 } },
+    driver: { visible: true },
+    worker: {
+      position: { x: workerAtDoor ? -2.15 : -3.4, y: 0.07, z: workerAtDoor ? -1.03 : 9.8 },
+      rotation: { y: 0 }, visible: true,
+    },
+    doorMarker: { position: { x: 0, y: 0, z: 0 }, visible: true },
+    barriers: [],
+  }
 }
 
 const keys = (...pressed: MotionKey[]) => new Set<MotionKey>(pressed)
@@ -61,7 +55,7 @@ describe('矿区手动仿真（基线能力保留）', () => {
     expect(scene.worker.position.z).toBeCloseTo(9.8 - 3.4, 5)
     expect(simulation.status().mode).toBe('walk')
 
-    scene.worker.position.set(-2.15, 0.07, -1.03)
+    Object.assign(scene.worker.position, { x: -2.15, z: -1.03 })
     simulation.step(0.05, new Set())
     expect(simulation.status().interaction).toBe('board')
     simulation.interact()

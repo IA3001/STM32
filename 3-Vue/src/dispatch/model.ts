@@ -304,7 +304,7 @@ export function applyWsMessage(state: DispatchState, message: WsMessage): WsAppl
   }
 
   const resync =
-    state.lastSeq !== null && message.seq > state.lastSeq + 1 && message.type !== 'hello'
+    state.lastSeq !== null && message.seq > state.lastSeq + 1
   const lastSeq = state.lastSeq === null ? message.seq : Math.max(state.lastSeq, message.seq)
   const base: DispatchState = { ...state, lastSeq, serverTime: message.server_time }
 
