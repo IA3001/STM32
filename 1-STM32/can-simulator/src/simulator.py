@@ -134,6 +134,7 @@ class Truck:
                 raise RuntimeError(RECOVERY_MESSAGE)
 
             console = stm32_console(self.verify_port) if self.verify_port else nullcontext()
+            rejected = None
             with control_can(self.dll_path) as driver, console as port:
                 if port is not None:
                     before = read_heartbeat(port, lambda _: True, extended=extended, detect_version=not extended)
@@ -145,34 +146,35 @@ class Truck:
                 result["transmit_attempted"] = True
                 try:
                     send_frame(driver, frame_id, payload)
-                except AdapterRejected:
-                    pending.unlink()
-                    reserved = False
-                    raise
-                result["adapter_accepted"] = True
-                result["status"] = "adapter_accepted"
-                if port is None:
-                    # 仅为已入队的帧留出发送时间，不是执行或队列排空的证据。
-                    time.sleep(0.05)
-                    adapter_only.touch()
+                except AdapterRejected as error:
+                    rejected = error
                 else:
-                    expected = {**before, counter: (before[counter] + 1) & 0xFFFFFFFF,
-                                "can_rx": (before["can_rx"] + 1) & 0xFFFFFFFF,
-                                frame_field: f"{frame_id:08X}#{payload.hex().upper()}"}
+                    result["adapter_accepted"] = True
+                    result["status"] = "adapter_accepted"
+                    if port is None:
+                        # 仅为已入队的帧留出发送时间，不是执行或队列排空的证据。
+                        time.sleep(0.05)
+                        adapter_only.touch()
+                    else:
+                        expected = {**before, counter: (before[counter] + 1) & 0xFFFFFFFF,
+                                    "can_rx": (before["can_rx"] + 1) & 0xFFFFFFFF,
+                                    frame_field: f"{frame_id:08X}#{payload.hex().upper()}"}
 
-                    def matches(received):
-                        if received == before:
-                            return False  # 同一基线的周期心跳，不是执行回执。
-                        if received != expected:
-                            raise RuntimeError("STM32 receipt counters or frame diverged; execution is unknown.")
-                        return True
+                        def matches(received):
+                            if received == before:
+                                return False  # 同一基线的周期心跳，不是执行回执。
+                            if received != expected:
+                                raise RuntimeError("STM32 receipt counters or frame diverged; execution is unknown.")
+                            return True
 
-                    report = read_heartbeat(port, matches, extended=extended, reject_boot=True)
-                    if report is None:
-                        raise TimeoutError("No matching STM32 receipt; execution is unknown. Further hardware sends are paused.")
-                    result["firmware"] = report
+                        report = read_heartbeat(port, matches, extended=extended, reject_boot=True)
+                        if report is None:
+                            raise TimeoutError("No matching STM32 receipt; execution is unknown. Further hardware sends are paused.")
+                        result["firmware"] = report
             pending.unlink()
             reserved = False
+            if rejected is not None:
+                raise rejected
             if result["firmware"] is not None:
                 result["status"] = "firmware_confirmed"
         except (OSError, RuntimeError) as error:

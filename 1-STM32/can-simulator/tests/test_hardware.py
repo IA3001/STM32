@@ -1,7 +1,9 @@
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import ctypes as ct
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -171,6 +173,59 @@ def test_unchanged_motion_counter_is_not_confirmation(bench):
     result = Truck(Path("fake.dll"), "fake-port").set_motion(False, 0, 0, 1)
     assert not result["ok"] and result["adapter_accepted"] and result["status"] == "confirmation_failed"
     assert result["transmit_attempted"] and result["firmware"] is None and result["armed"] is None
+
+
+def test_rejection_holds_exclusivity_until_both_devices_close(bench, monkeypatch):
+    bench.accepted = False
+    bench.lines.append(heartbeat(0))
+    adapter_closing = Event()
+    allow_close = Event()
+    activity = []
+
+    @contextmanager
+    def open_adapter(_):
+        activity.append("adapter opened")
+        first = len(activity) == 1
+        try:
+            yield bench
+        finally:
+            if first:
+                adapter_closing.set()
+                assert allow_close.wait(timeout=5)
+            activity.append("adapter closed")
+
+    @contextmanager
+    def open_serial(_):
+        activity.append("serial opened")
+        try:
+            yield bench
+        finally:
+            activity.append("serial closed")
+
+    monkeypatch.setattr(simulator, "control_can", open_adapter)
+    monkeypatch.setattr(simulator, "stm32_console", open_serial)
+    first = Truck(Path("fake.dll"), "fake-port")
+    second = Truck(Path("fake.dll"), "fake-port")
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        pending = executor.submit(first.set_ambient, "off")
+        try:
+            assert adapter_closing.wait(timeout=5)
+            retry = second.set_ambient("off")
+            assert retry["status"] == "error" and not retry["transmit_attempted"]
+            assert activity == ["adapter opened", "serial opened", "serial closed"]
+            assert len(bench.frames) == 1
+        finally:
+            allow_close.set()
+        rejected = pending.result(timeout=5)
+    assert rejected["status"] == "error" and rejected["transmit_attempted"]
+    assert not rejected["adapter_accepted"] and rejected["firmware"] is None
+    assert activity[-1] == "adapter closed"
+
+    bench.accepted = True
+    bench.lines.append(heartbeat(0))
+    bench.after_send = [heartbeat(1, ambient=1, frame="1ABCDE01#00")]
+    assert second.set_ambient("off")["status"] == "firmware_confirmed"
+    assert len(bench.frames) == 2
 
 
 def test_adapter_rejection_is_not_acceptance(bench):
