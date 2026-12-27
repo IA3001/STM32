@@ -70,7 +70,7 @@ internal data class DetectionEvent(
 
 internal data class EventCommandResult(
     val commandName: String,
-    val pars: JsonNode?,
+    val paras: JsonNode?,
     val status: String,
     val resultCode: Int?,
     val errorCode: String?,
@@ -164,7 +164,7 @@ internal class TwinClient(
                     commands = json.path("commands").orEmptyArray().mapNotNull { node ->
                         EventCommandResult(
                             commandName = node.path("command_name").asText(),
-                            pars = node.path("paras").takeUnless { it.isNull || it.isMissingNode },
+                            paras = node.path("paras").takeUnless { it.isNull || it.isMissingNode },
                             status = node.path("status").asText(),
                             resultCode = node.path("result_code").takeUnless { it.isNull || it.isMissingNode }?.asInt(),
                             errorCode = node.path("error_code").takeUnless { it.isNull || it.isMissingNode }?.asText(),
