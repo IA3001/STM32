@@ -125,17 +125,12 @@ def create_app(
                 if not hub.has_subscribers():
                     continue
 
-                def emit() -> None:
-                    now = clock.now()
-                    with service.lock:
-                        service._check_tablet(now)
-                        data = service.safe_fleet_locked(now)
-                    hub.publish("fleet.update", {"trucks": data["trucks"]}, now)
-
+                now = clock.now()
                 try:
-                    await asyncio.to_thread(emit)
+                    data = await asyncio.to_thread(service.ws_snapshot, now)
                 except Exception:  # noqa: BLE001
-                    pass
+                    continue
+                hub.publish("fleet.update", {"trucks": data["trucks"]}, now)
 
         tasks = [asyncio.create_task(background()), asyncio.create_task(broadcaster())]
         try:

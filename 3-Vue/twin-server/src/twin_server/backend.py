@@ -10,20 +10,6 @@ BASE_POLICY: dict[str, Any] = {
     "speed_limit_pct": 100,
 }
 
-PROPERTY_NAMES = (
-    "Temp",
-    "Humi",
-    "LightPct",
-    "AmbientOn",
-    "MotorArmed",
-    "SpeedPct",
-    "FanPct",
-    "ActuatorMode",
-    "SafetyHold",
-    "LampMask",
-)
-
-
 @dataclass
 class CommandOutcome:
     status: str

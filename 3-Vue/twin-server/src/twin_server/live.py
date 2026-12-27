@@ -54,15 +54,12 @@ def _sdk_error_details(error: Any) -> tuple[int | None, str | None, str]:
 def map_upstream_exception(error: BaseException, operation: str) -> ApiError:
     """把官方 SDK 的异常映射为契约 [11] 的错误包络。"""
     from huaweicloudsdkcore.exceptions.exceptions import (
-        ConnectionException,
-        HostUnreachableException,
         RequestTimeoutException,
         ServiceResponseException,
-        SslHandShakeException,
     )
 
     if isinstance(error, ServiceResponseException):
-        status, upstream_code, message = _sdk_error_details(error)
+        status, upstream_code, _ = _sdk_error_details(error)
         if status == 401:
             return ApiError(
                 "UNAUTHORIZED",
@@ -92,12 +89,6 @@ def map_upstream_exception(error: BaseException, operation: str) -> ApiError:
             "IoTDA 请求超时",
             {"operation": operation, "cause": type(error).__name__},
         )
-    if isinstance(error, (ConnectionException, HostUnreachableException, SslHandShakeException, OSError)):
-        return ApiError(
-            "IOTDA_ERROR",
-            "IoTDA 请求失败",
-            {"operation": operation, "cause": type(error).__name__},
-        )
     return ApiError(
         "IOTDA_ERROR",
         "IoTDA 请求失败",
@@ -121,7 +112,6 @@ class LiveBackend:
         self._reported_at: datetime | None = None
         self._observed_at: datetime | None = None
         self._online = False
-        self._last_error: ApiError | None = None
 
     @property
     def iotda_configured(self) -> bool:
@@ -161,7 +151,6 @@ class LiveBackend:
         self._reported_at = reported_at
         self._observed_at = now
         self._online = True
-        self._last_error = None
         return self._snapshot(now)
 
     def refresh(self, truck_id: str, now: datetime, *, allow_failure: bool = False) -> None:
@@ -170,8 +159,7 @@ class LiveBackend:
             return
         try:
             self._fetch_shadow(now)
-        except ApiError as error:
-            self._last_error = error
+        except ApiError:
             self._online = False
             if not allow_failure:
                 raise

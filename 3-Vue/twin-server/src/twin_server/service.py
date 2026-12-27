@@ -658,8 +658,10 @@ class Service:
                 trucks.append(self.truck_snapshot(truck_id, snapshot))
         return {"mode": self.mode, "trucks": trucks}
 
-    def safe_fleet(self, now: datetime) -> dict[str, Any]:
+    def ws_snapshot(self, now: datetime) -> dict[str, Any]:
+        """WebSocket 周期广播用的车队快照：先判定平板离线，再容错采样。"""
         with self.lock:
+            self._check_tablet(now)
             return self.safe_fleet_locked(now)
 
     def telemetry_history(self, truck_id: str, limit: int = 60, before: datetime | None = None) -> dict[str, Any]:
