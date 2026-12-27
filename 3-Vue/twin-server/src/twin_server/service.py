@@ -326,6 +326,10 @@ class Service:
                 remaining = task.inspect_remaining_s if task.inspect_remaining_s is not None else 0.0
                 task.inspect_deadline = now + timedelta(seconds=remaining)
                 task.inspect_remaining_s = None
+            # 进入 SAFETY_HOLD 期间已离开的围栏不再保留进入前的策略快照
+            for zone in list(truck.zone_saved):
+                if zone not in truck.zones:
+                    truck.zone_saved.pop(zone, None)
             self.emit_task_update(task)
             self._run_command(truck, "ActuatorAction", {"mode": "IDLE", "alarm": False}, now)
             return task.to_dict()
@@ -685,7 +689,7 @@ class Service:
                 snapshot = self.backend.read_telemetry(truck_id, now)
             except Exception:  # noqa: BLE001
                 continue
-            if snapshot.source == "iotda_shadow" and not snapshot.online and snapshot.reported_at is None:
+            if snapshot.source == "iotda_shadow" and (not snapshot.online or snapshot.reported_at is None):
                 continue
             self._last_sample_at[truck_id] = now
             buffer = self._history[truck_id]

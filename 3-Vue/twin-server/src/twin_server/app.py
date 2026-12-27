@@ -10,7 +10,6 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import VERSION
-from .backend import MockBackend
 from .clock import Clock, RealClock, TimestampError, format_iso, parse_iso
 from .commands import validate_command
 from .config import Config, load_config, parse_config

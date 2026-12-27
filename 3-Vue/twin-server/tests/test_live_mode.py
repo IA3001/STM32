@@ -500,3 +500,106 @@ def test_unexpected_backend_failure_returns_500_internal_error_envelope():
     body = response.json()["error"]
     assert body["code"] == "INTERNAL_ERROR"
     assert body["details"]["request_id"].startswith("req-")
+
+
+def test_live_vehicle_rejected_with_result_code_one_maps_to_409(live_factory):
+    def handler(operation, request):
+        return _command_response(result_code=1, paras=None)
+
+    client, _, _ = live_factory(handler)
+    with client:
+        response = client.post(
+            "/api/v1/control-proxy",
+            json={
+                "truck_id": "DEMO-01",
+                "service_id": "SmartCockpit",
+                "command_name": "AmbientStrip",
+                "paras": {"on": True},
+            },
+        )
+    assert response.status_code == 409
+    body = response.json()["error"]
+    assert body["code"] == "VEHICLE_REJECTED"
+    assert body["details"]["result_code"] == 1
+    assert body["details"]["command_name"] == "AmbientStrip"
+
+
+def test_live_event_records_rejected_commands_when_device_rejects(live_factory):
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            return _command_response(result_code=2, paras=None)
+        return _shadow_response()
+
+    client, _, _ = live_factory(handler)
+    event = {
+        "event_id": "c0a71b5e-2d9f-4c36-a8e4-6b1f3d9e2c77",
+        "truck_id": "DEMO-01",
+        "scenario": "DMS",
+        "event_type": "DMS_DRIVER_ALERT",
+        "severity": "CRITICAL",
+        "label": "Phone",
+        "confidence": 0.91,
+        "distance_m": None,
+        "bbox": [0.52, 0.40, 0.68, 0.66],
+        "frame_source": "camera",
+        "frame_id": "cab-000305",
+        "occurred_at": "2026-12-26T12:07:10.000Z",
+        "debounce": {"confirm_frames": 4, "cooldown_ms": 8000, "suppressed_count": 1},
+    }
+    with client:
+        response = client.post("/api/v1/trucks/DEMO-01/events", json=event)
+    assert response.status_code == 202
+    body = response.json()
+    assert body["commands"] == [
+        {
+            "command_name": "CarEnable",
+            "paras": {"armed": False},
+            "status": "rejected",
+            "result_code": 2,
+        },
+        {
+            "command_name": "ActuatorAction",
+            "paras": {"mode": "ALARM", "alarm": True},
+            "status": "rejected",
+            "result_code": 2,
+        },
+    ]
+
+
+def test_live_shadow_without_event_time_reports_null_reported_at(live_factory):
+    client, _, _ = live_factory(lambda op, req: _shadow_response(event_time=None))
+    with client:
+        demo = client.get("/api/v1/fleet").json()["trucks"][0]
+    assert demo["telemetry_source"] == {
+        "kind": "iotda_shadow",
+        "observed_at": "2026-12-26T12:00:00.000Z",
+        "reported_at": None,
+        "age_ms": 0,
+    }
+
+
+def test_live_geofence_ramp_policy_sends_confirmed_edge_policy(live_factory):
+    def handler(operation, request):
+        if operation == "CreateCommand":
+            return _command_response(result_code=0, paras=request.body.paras)
+        return _shadow_response()
+
+    client, _, fake = live_factory(handler)
+    with client:
+        response = client.post(
+            "/api/v1/trucks/DEMO-01/geofence-events",
+            json={"zone": "RAMP_ZONE", "event": "enter", "at": "2026-12-26T12:00:10.000Z"},
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["commands"] == [
+        {
+            "command_name": "EdgePolicy",
+            "paras": {"auto_headlight": True, "auto_fan": True, "speed_limit_pct": 40},
+            "status": "confirmed",
+            "result_code": 0,
+        }
+    ]
+    sent = [request for op, request in fake.calls if op == "CreateCommand"]
+    assert sent[0].body.command_name == "EdgePolicy"
+    assert sent[0].body.paras["speed_limit_pct"] == 40
