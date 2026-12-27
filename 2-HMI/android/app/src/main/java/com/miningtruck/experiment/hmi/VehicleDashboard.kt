@@ -223,9 +223,15 @@ private fun VisionPanel(cloud: VehicleCloudViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ScenarioButton("ADAS", R.string.scenario_adas, cloud)
-            ScenarioButton("DMS", R.string.scenario_dms, cloud)
-            ScenarioButton("HELMET", R.string.scenario_helmet, cloud)
+            ModeButton(R.string.scenario_adas, cloud.visionScenario == "ADAS") {
+                cloud.selectScenario("ADAS")
+            }
+            ModeButton(R.string.scenario_dms, cloud.visionScenario == "DMS") {
+                cloud.selectScenario("DMS")
+            }
+            ModeButton(R.string.scenario_helmet, cloud.visionScenario == "HELMET") {
+                cloud.selectScenario("HELMET")
+            }
         }
         Text(
             text = stringResource(R.string.vision_scenario_pending),
@@ -239,29 +245,22 @@ private fun VisionPanel(cloud: VehicleCloudViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FrameSourceButton("camera", R.string.frame_camera, cloud)
-            FrameSourceButton("sample", R.string.frame_sample, cloud)
+            ModeButton(R.string.frame_camera, cloud.frameSource == "camera") {
+                cloud.selectFrameSource("camera")
+            }
+            ModeButton(R.string.frame_sample, cloud.frameSource == "sample") {
+                cloud.selectFrameSource("sample")
+            }
         }
     }
 }
 
 @Composable
-private fun ScenarioButton(key: String, @StringRes label: Int, cloud: VehicleCloudViewModel) {
-    val active = cloud.visionScenario == key
+private fun ModeButton(@StringRes label: Int, active: Boolean, onSelect: () -> Unit) {
     if (active) {
-        Button(onClick = { cloud.selectScenario(key) }) { Text(stringResource(label)) }
+        Button(onClick = onSelect) { Text(stringResource(label)) }
     } else {
-        OutlinedButton(onClick = { cloud.selectScenario(key) }) { Text(stringResource(label)) }
-    }
-}
-
-@Composable
-private fun FrameSourceButton(key: String, @StringRes label: Int, cloud: VehicleCloudViewModel) {
-    val active = cloud.frameSource == key
-    if (active) {
-        Button(onClick = { cloud.selectFrameSource(key) }) { Text(stringResource(label)) }
-    } else {
-        OutlinedButton(onClick = { cloud.selectFrameSource(key) }) { Text(stringResource(label)) }
+        OutlinedButton(onClick = onSelect) { Text(stringResource(label)) }
     }
 }
 
