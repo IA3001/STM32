@@ -502,41 +502,45 @@ private fun CameraPreview(
     } else {
         4f / 3f
     }
-    val previewModifier = if (fitToBounds) {
-        modifier
-    } else {
-        modifier.fillMaxWidth().aspectRatio(ratio)
-    }
-    Box(
-        modifier = previewModifier,
+    BoxWithConstraints(
+        modifier = if (fitToBounds) modifier else modifier.fillMaxWidth().aspectRatio(ratio),
+        contentAlignment = Alignment.Center,
     ) {
-        AndroidView(
-            factory = { ctx ->
-                PreviewView(ctx).also { previewView ->
-                    previewView.scaleType = PreviewView.ScaleType.FIT_CENTER
-                    vision.attachCamera(lifecycleOwner, previewView)
-                }
-            },
-            onRelease = vision::detachCamera,
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (vision.frameWidth > 0 && vision.frameHeight > 0) {
-            Canvas(Modifier.fillMaxSize()) {
-                val sx = size.width / vision.frameWidth
-                val sy = size.height / vision.frameHeight
-                vision.overlays.forEach { box ->
-                    val left = box.x1 * sx
-                    val top = box.y1 * sy
-                    val color = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
-                    drawRect(
-                        color = color,
-                        topLeft = Offset(left, top),
-                        size = Size(
-                            maxOf(1f, (box.x2 - box.x1) * sx),
-                            maxOf(1f, (box.y2 - box.y1) * sy),
-                        ),
-                        style = Stroke(width = if (box.highlighted) 3f else 2f),
-                    )
+        val boundsRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else ratio
+        val contentModifier = if (boundsRatio > ratio) {
+            Modifier.fillMaxHeight().aspectRatio(ratio)
+        } else {
+            Modifier.fillMaxWidth().aspectRatio(ratio)
+        }
+        Box(contentModifier) {
+            AndroidView(
+                factory = { ctx ->
+                    PreviewView(ctx).also { previewView ->
+                        previewView.scaleType = PreviewView.ScaleType.FIT_CENTER
+                        vision.attachCamera(lifecycleOwner, previewView)
+                    }
+                },
+                onRelease = vision::detachCamera,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (vision.frameWidth > 0 && vision.frameHeight > 0) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val sx = size.width / vision.frameWidth
+                    val sy = size.height / vision.frameHeight
+                    vision.overlays.forEach { box ->
+                        val left = box.x1 * sx
+                        val top = box.y1 * sy
+                        val color = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
+                        drawRect(
+                            color = color,
+                            topLeft = Offset(left, top),
+                            size = Size(
+                                maxOf(1f, (box.x2 - box.x1) * sx),
+                                maxOf(1f, (box.y2 - box.y1) * sy),
+                            ),
+                            style = Stroke(width = if (box.highlighted) 3f else 2f),
+                        )
+                    }
                 }
             }
         }
@@ -562,33 +566,40 @@ private fun VisionCanvas(
         return
     }
     if (width <= 0 || height <= 0) return
-    val canvasModifier = if (fitToBounds) {
-        modifier
-    } else {
-        modifier.fillMaxWidth().aspectRatio(width.toFloat() / height.toFloat())
-    }
-    Box(modifier = canvasModifier) {
-        Image(
-            bitmap = preview.asImageBitmap(),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Fit,
-        )
-        Canvas(Modifier.fillMaxSize()) {
-            val sx = size.width / width
-            val sy = size.height / height
-            vision.overlays.forEach { box ->
-                val left = box.x1 * sx
-                val top = box.y1 * sy
-                val right = box.x2 * sx
-                val bottom = box.y2 * sy
-                val color = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
-                drawRect(
-                    color = color,
-                    topLeft = Offset(left, top),
-                    size = Size(maxOf(1f, right - left), maxOf(1f, bottom - top)),
-                    style = Stroke(width = if (box.highlighted) 3f else 2f),
-                )
+    val ratio = width.toFloat() / height.toFloat()
+    BoxWithConstraints(
+        modifier = if (fitToBounds) modifier else modifier.fillMaxWidth().aspectRatio(ratio),
+        contentAlignment = Alignment.Center,
+    ) {
+        val boundsRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else ratio
+        val contentModifier = if (boundsRatio > ratio) {
+            Modifier.fillMaxHeight().aspectRatio(ratio)
+        } else {
+            Modifier.fillMaxWidth().aspectRatio(ratio)
+        }
+        Box(contentModifier) {
+            Image(
+                bitmap = preview.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+            )
+            Canvas(Modifier.fillMaxSize()) {
+                val sx = size.width / width
+                val sy = size.height / height
+                vision.overlays.forEach { box ->
+                    val left = box.x1 * sx
+                    val top = box.y1 * sy
+                    val right = box.x2 * sx
+                    val bottom = box.y2 * sy
+                    val color = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(left, top),
+                        size = Size(maxOf(1f, right - left), maxOf(1f, bottom - top)),
+                        style = Stroke(width = if (box.highlighted) 3f else 2f),
+                    )
+                }
             }
         }
     }
