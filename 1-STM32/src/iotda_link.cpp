@@ -2,9 +2,8 @@
 
 #include "core/truck_core.hpp"
 #include "device_logic.hpp"
-#include "MQTTPacket.h"
 #include "iotda_serial.hpp"
-
+#include "MQTTPacket.h"
 
 #ifdef MINING_TRUCK_DEPLOYMENT_CONFIG
 #include MINING_TRUCK_DEPLOYMENT_CONFIG
@@ -434,7 +433,6 @@ void poll(smartmine::TruckCore &core, uint32_t now)
             return;
         }
         if (stage == Stage::Retry) {
-            IotdaSerial::setReset(true);
             linkStatus = "cloud: restarting ESP8266\r\n";
             advance(Stage::Reset, now, 100);
         } else if (stage == Stage::Reset) {
@@ -447,7 +445,6 @@ void poll(smartmine::TruckCore &core, uint32_t now)
         }
         return;
     }
-    const bool wasOnline = stage == Stage::Online;
     reapTx(now);
     if (IotdaSerial::rxFaulted()) {
         retry(now, "cloud: ESP8266 UART receive error\r\n");
@@ -461,7 +458,7 @@ void poll(smartmine::TruckCore &core, uint32_t now)
         core.reportProperties(now);
     }
     startTx(now);
-    if ((wasOnline || stage == Stage::Retry) && stage != Stage::Online) {
+    if (stage == Stage::Retry) {
         core.setCloudSubscribed(false, now);
     }
 }

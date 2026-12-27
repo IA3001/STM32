@@ -62,7 +62,7 @@ void handshake(TruckCore &core, uint32_t at)
     Iotda::poll(core, now);
     finishTx(core);
     CHECK(wire.size() >= 11);
-    CHECK(wire.back().find("/sys/properties/report") != std::string::npos);
+    CHECK(!wire.empty() && wire.back().find("/sys/properties/report") != std::string::npos);
 }
 
 void command(std::string_view id, bool armed, unsigned short packetId)
@@ -126,7 +126,7 @@ TEST(serial_busy_and_puback_failure_do_not_delay_motion_expiry_or_disarm)
     finishTx(core);
     finishTx(core);
     CHECK(wire[wire.size() - 2] == std::string("\x40\x02\x00\x07", 4));
-    CHECK(wire.back().find("/sys/commands/response/request_id=arm") != std::string::npos);
+    CHECK(!wire.empty() && wire.back().find("/sys/commands/response/request_id=arm") != std::string::npos);
 
     CHECK_EQ(core.onCommand("local-motion", kMotion, initialReport + 501).code, ResultCode::Executed);
     poll(core, initialReport + 501);
@@ -156,7 +156,7 @@ TEST(serial_busy_and_puback_failure_do_not_delay_motion_expiry_or_disarm)
     failStart = false;
     poll(core, initialReport + 6011);
     handshake(core, initialReport + 6011);
-    CHECK(wire.back().find(R"("MotorArmed":false,"SpeedPct":0)") != std::string::npos);
+    CHECK(!wire.empty() && wire.back().find(R"("MotorArmed":false,"SpeedPct":0)") != std::string::npos);
     const uint32_t reconnected = now;
 
     // Another command arrives while the report owns the serial port. Both receipts must
@@ -188,7 +188,7 @@ TEST(serial_busy_and_puback_failure_do_not_delay_motion_expiry_or_disarm)
     poll(core, reconnected + 15001);
     finishTx(core);
     CHECK(wire[wire.size() - 2] == std::string("\xc0\x00", 2));
-    CHECK(wire.back().find("/sys/properties/report") != std::string::npos);
+    CHECK(!wire.empty() && wire.back().find("/sys/properties/report") != std::string::npos);
 
     // On timeout, apply a received stop before aborting the packet and clearing the queue.
     command("arm-for-timeout", true, 11);
@@ -226,5 +226,13 @@ TEST(serial_busy_and_puback_failure_do_not_delay_motion_expiry_or_disarm)
     poll(core, again + 6004);
     handshake(core, again + 6004);
     CHECK_EQ(wire.size(), beforeReconnect + 11);
-    CHECK(wire.back().find(R"("MotorArmed":false,"SpeedPct":0)") != std::string::npos);
+    CHECK(!wire.empty() && wire.back().find(R"("MotorArmed":false,"SpeedPct":0)") != std::string::npos);
+
+    const uint32_t lastSession = now;
+    poll(core, lastSession + 15000);
+    finishTx(core);
+    finishTx(core);
+    poll(core, lastSession + 22000);
+    CHECK(std::string_view(Iotda::status()).find("keepalive timed out") != std::string_view::npos);
+    CHECK_EQ(port.outputs.lampMask, 2);
 }
