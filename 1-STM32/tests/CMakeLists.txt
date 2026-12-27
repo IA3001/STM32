@@ -51,4 +51,9 @@ foreach(area IN ITEMS safety_lock edge_rules mqtt_commands property_report can_f
     add_test(NAME ${area} COMMAND test_${area})
 endforeach()
 
+add_executable(test_motor_drive test_motor_drive.cpp ../src/motor_drive.cpp)
+target_link_libraries(test_motor_drive PRIVATE smartmine_test_main smartmine_device_logic)
+target_compile_options(test_motor_drive PRIVATE ${core_options})
+add_test(NAME motor_drive COMMAND test_motor_drive)
+
 enable_testing()

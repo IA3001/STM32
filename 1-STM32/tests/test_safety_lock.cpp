@@ -107,7 +107,9 @@ TEST(a_new_motion_command_restarts_the_watchdog)
     core.init(0);
     enable(core, true, 0);
     motion(core, 40, 0, 500, 0);
+    CHECK_EQ(port.outputs().wheelDeadlineMs, 500u);
     motion(core, 40, 0, 500, 400);
+    CHECK_EQ(port.outputs().wheelDeadlineMs, 900u);
 
     core.tick(899);
     CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 40}));

@@ -6,6 +6,34 @@ namespace {
 
 constexpr uint32_t kPwmTargetHz = 20000;
 constexpr uint32_t kPwmSteps = 100;
+// 两次毫秒计数至少跨过 1 ms，覆盖 20 kHz PWM 的多个更新周期。
+constexpr uint32_t kBlankingTicks = 2;
+// 给 SysTick 中断入口和短临界区留一个节拍的裕量。
+constexpr uint32_t kWatchdogMarginMs = 1;
+
+class IrqGuard {
+public:
+    IrqGuard() : mask_(__get_PRIMASK()) { __disable_irq(); }
+    ~IrqGuard() { __set_PRIMASK(mask_); }
+
+private:
+    uint32_t mask_;
+};
+
+bool reached(uint32_t now, uint32_t deadline)
+{
+    return static_cast<int32_t>(now - deadline) >= 0;
+}
+
+void setPwmMode(uint16_t pins, uint32_t mode)
+{
+    GPIO_InitTypeDef pin{};
+    pin.Pin = pins;
+    pin.Mode = mode;
+    pin.Pull = GPIO_NOPULL;
+    pin.Speed = GPIO_SPEED_FREQ_HIGH;
+    HAL_GPIO_Init(GPIOB, &pin);
+}
 
 constexpr uint16_t kLeftDirPins = GPIO_PIN_0 | GPIO_PIN_1;
 constexpr uint16_t kRightDirPins = GPIO_PIN_3 | GPIO_PIN_4;
@@ -76,44 +104,90 @@ bool MotorDrive::init()
         return false;
     }
 
-    // 定时器输出已经稳定为低电平，此时才把 PB6/PB7 切到 TIM4 复用功能。
-    GPIO_InitTypeDef pin{};
-    pin.Pin = kPwmPins;
-    pin.Mode = GPIO_MODE_AF_PP;
-    pin.Pull = GPIO_NOPULL;
-    pin.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(GPIOB, &pin);
-
-    setOutputs({}, {});
+    // 等该轮真正接到运动指令后才把 PWM 引脚交给 TIM4。
     ready_ = true;
     return true;
 }
 
-void MotorDrive::setOutputs(const smartmine::WheelOutput &left, const smartmine::WheelOutput &right)
+void MotorDrive::stop(Wheel &wheel, uint32_t nowMs)
+{
+    if (wheel.direction == smartmine::Direction::Coast) {
+        return;
+    }
+    // GPIO 输出锁存器始终为低。先断开复用，实际关断不等 CCR 的预装载更新。
+    setPwmMode(wheel.pwmPin, GPIO_MODE_OUTPUT_PP);
+    __DSB();
+    __HAL_TIM_SET_COMPARE(&timer_, wheel.channel, 0);
+    HAL_GPIO_WritePin(GPIOC, wheel.in1 | wheel.in2, GPIO_PIN_RESET);
+    wheel.direction = smartmine::Direction::Coast;
+    wheel.blanking = true;
+    wheel.blankUntilMs = nowMs + kBlankingTicks;
+}
+
+void MotorDrive::update(Wheel &wheel, uint32_t nowMs)
+{
+    const auto pins = device::drivePins(wheel.target.direction, wheel.target.powerPct);
+    const auto direction = pins.dutyPct != 0 ? wheel.target.direction : smartmine::Direction::Coast;
+    if (direction != wheel.direction) {
+        stop(wheel, nowMs);
+    }
+    if (wheel.blanking) {
+        if (!reached(nowMs, wheel.blankUntilMs)) {
+            return;
+        }
+        wheel.blanking = false;
+    }
+    if (direction == smartmine::Direction::Coast) {
+        return;
+    }
+    if (wheel.direction == smartmine::Direction::Coast) {
+        writeDirection(wheel.in1, wheel.in2, pins);
+        setPwmMode(wheel.pwmPin, GPIO_MODE_AF_PP);
+        wheel.direction = direction;
+    }
+    __HAL_TIM_SET_COMPARE(&timer_, wheel.channel, pins.dutyPct);
+}
+
+void MotorDrive::watchdogTick(uint32_t nowMs)
+{
+    if (watchdogArmed_ && reached(nowMs, cutoffMs_)) {
+        watchdogArmed_ = false;
+        left_.target = {};
+        right_.target = {};
+        stop(left_, nowMs);
+        stop(right_, nowMs);
+    }
+}
+
+void MotorDrive::setOutputs(const smartmine::WheelOutput &left, const smartmine::WheelOutput &right,
+                            uint32_t deadlineMs)
 {
     if (!ready_) {
         return;
     }
-
-    const device::DrivePins leftPins = device::drivePins(left.direction, left.powerPct);
-    const device::DrivePins rightPins = device::drivePins(right.direction, right.powerPct);
-
-    // 换向时先让该路占空比归零，再改方向脚，避免桥臂瞬时同时导通。
-    if (left.direction != leftDirection_) {
-        __HAL_TIM_SET_COMPARE(&timer_, TIM_CHANNEL_1, 0);
-        writeDirection(GPIO_PIN_0, GPIO_PIN_1, leftPins);
-        leftDirection_ = left.direction;
-    } else {
-        writeDirection(GPIO_PIN_0, GPIO_PIN_1, leftPins);
+    const IrqGuard guard;
+    const uint32_t nowMs = HAL_GetTick();
+    cutoffMs_ = deadlineMs - kWatchdogMarginMs;
+    watchdogArmed_ = left.powerPct != 0 || right.powerPct != 0;
+    if (watchdogArmed_ && reached(nowMs, cutoffMs_)) {
+        watchdogTick(nowMs);
+        return;
     }
-    if (right.direction != rightDirection_) {
-        __HAL_TIM_SET_COMPARE(&timer_, TIM_CHANNEL_2, 0);
-        writeDirection(GPIO_PIN_3, GPIO_PIN_4, rightPins);
-        rightDirection_ = right.direction;
-    } else {
-        writeDirection(GPIO_PIN_3, GPIO_PIN_4, rightPins);
-    }
+    left_.target = left;
+    right_.target = right;
+    update(left_, nowMs);
+    update(right_, nowMs);
+}
 
-    __HAL_TIM_SET_COMPARE(&timer_, TIM_CHANNEL_1, leftPins.dutyPct);
-    __HAL_TIM_SET_COMPARE(&timer_, TIM_CHANNEL_2, rightPins.dutyPct);
+void MotorDrive::tick()
+{
+    const IrqGuard guard;
+    const uint32_t nowMs = HAL_GetTick();
+    watchdogTick(nowMs);
+    if (left_.blanking) {
+        update(left_, nowMs);
+    }
+    if (right_.blanking) {
+        update(right_, nowMs);
+    }
 }

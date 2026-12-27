@@ -38,6 +38,7 @@ enum class Lamp : uint8_t {
 struct ActuatorOutputs {
     WheelOutput leftWheel;
     WheelOutput rightWheel;
+    uint32_t wheelDeadlineMs = 0;  // 非零动力输出的绝对到期时间（允许时钟回绕）。
     FanOutput fan;
     uint8_t lampMask = 0;  // Lamp 按位或
     bool beeperOn = false;
@@ -66,8 +67,8 @@ constexpr bool operator!=(const FanOutput &a, const FanOutput &b)
 
 constexpr bool operator==(const ActuatorOutputs &a, const ActuatorOutputs &b)
 {
-    return a.leftWheel == b.leftWheel && a.rightWheel == b.rightWheel && a.fan == b.fan &&
-           a.lampMask == b.lampMask && a.beeperOn == b.beeperOn && a.ambient == b.ambient;
+    return a.leftWheel == b.leftWheel && a.rightWheel == b.rightWheel && a.wheelDeadlineMs == b.wheelDeadlineMs &&
+           a.fan == b.fan && a.lampMask == b.lampMask && a.beeperOn == b.beeperOn && a.ambient == b.ambient;
 }
 
 constexpr bool operator!=(const ActuatorOutputs &a, const ActuatorOutputs &b)

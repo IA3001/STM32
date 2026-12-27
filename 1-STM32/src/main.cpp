@@ -23,12 +23,13 @@ constexpr unsigned kFramesPerPoll = 4;
 constexpr bool kBenchCanAck = MINING_TRUCK_BENCH_CAN_ACK != 0;
 
 UART_HandleTypeDef console{};
+MotorDrive motor;
 
 class BoardPort final : public smartmine::HardwarePort {
 public:
     bool init(uint32_t now)
     {
-        motorReady_ = motor_.init();
+        motorReady_ = motor.init();
         fanReady_ = fan_.init();
         lampsReady_ = lamps_.init();
         beeperReady_ = beeper_.init();
@@ -50,6 +51,7 @@ public:
 
     void tick(uint32_t now)
     {
+        motor.tick();
         ambient_.tick(now);
         dht_.tick(now);
         light_.tick(now);
@@ -74,8 +76,8 @@ public:
 
     void applyOutputs(const smartmine::ActuatorOutputs &outputs) override
     {
+        motor.setOutputs(outputs.leftWheel, outputs.rightWheel, outputs.wheelDeadlineMs);
         ambient_.setMode(outputs.ambient, HAL_GetTick());
-        motor_.setOutputs(outputs.leftWheel, outputs.rightWheel);
         fan_.setOutput(outputs.fan);
         lamps_.setMask(outputs.lampMask);
         beeper_.setOn(outputs.beeperOn);
@@ -98,7 +100,6 @@ public:
 
 private:
     AmbientLight ambient_;
-    MotorDrive motor_;
     FanPwm fan_;
     FunctionLamps lamps_;
     Beeper beeper_;
@@ -152,6 +153,7 @@ void printStartupMessage(const char *message)
 extern "C" void SysTick_Handler()
 {
     HAL_IncTick();
+    motor.watchdogTick(HAL_GetTick());
 }
 
 extern "C" void USART1_IRQHandler()

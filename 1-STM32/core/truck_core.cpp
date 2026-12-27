@@ -314,6 +314,9 @@ void TruckCore::refreshOutputs()
         const int speedPct = clamp(throttle_, -limit, limit);
         outputs.leftWheel = toWheel(speedPct + steer_, limit);
         outputs.rightWheel = toWheel(speedPct - steer_, limit);
+        if (outputs.leftWheel.powerPct != 0 || outputs.rightWheel.powerPct != 0) {
+            outputs.wheelDeadlineMs = motionDeadline_;
+        }
     }
     if (outputs != published_) {
         published_ = outputs;

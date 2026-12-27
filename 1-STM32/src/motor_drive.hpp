@@ -7,18 +7,34 @@
 // PC3/PC4 右轮方向。PWM 占空比按 100 档映射，上电与方向切换时先保证安全电平。
 class MotorDrive {
 public:
-    // 复位后尽早调用：先拉低 PB6/PB7 与四个方向脚，避免板载上拉让电机上电抽动。
     static void safeState();
-
-    // 配置 TIM4 与管脚复用。失败时保持安全电平并返回 false。
     bool init();
 
-    // 按核心输出的左右轮方向和百分比更新方向脚与 PWM。输出为 0 时全部拉低。
-    void setOutputs(const smartmine::WheelOutput &left, const smartmine::WheelOutput &right);
+    void setOutputs(const smartmine::WheelOutput &left, const smartmine::WheelOutput &right,
+                    uint32_t deadlineMs);
+    void tick();
+    // 仅由最高优先级 SysTick 调用，主循环在更新动力状态时短暂屏蔽中断。
+    void watchdogTick(uint32_t nowMs);
 
 private:
+    struct Wheel {
+        uint16_t pwmPin;
+        uint16_t in1;
+        uint16_t in2;
+        uint32_t channel;
+        smartmine::WheelOutput target;
+        smartmine::Direction direction = smartmine::Direction::Coast;
+        bool blanking = false;
+        uint32_t blankUntilMs = 0;
+    };
+
+    void stop(Wheel &wheel, uint32_t nowMs);
+    void update(Wheel &wheel, uint32_t nowMs);
+
     bool ready_ = false;
-    smartmine::Direction leftDirection_ = smartmine::Direction::Coast;
-    smartmine::Direction rightDirection_ = smartmine::Direction::Coast;
+    bool watchdogArmed_ = false;
+    uint32_t cutoffMs_ = 0;
+    Wheel left_{GPIO_PIN_6, GPIO_PIN_0, GPIO_PIN_1, TIM_CHANNEL_1, {}};
+    Wheel right_{GPIO_PIN_7, GPIO_PIN_3, GPIO_PIN_4, TIM_CHANNEL_2, {}};
     TIM_HandleTypeDef timer_{};
 };
