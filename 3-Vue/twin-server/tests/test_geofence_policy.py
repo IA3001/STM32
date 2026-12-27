@@ -262,7 +262,27 @@ def test_zone_entered_during_safety_hold_is_restored_to_current_policy_on_exit(t
     task_id = twin.get("/api/v1/tasks").json()["tasks"][0]["task_id"]
     assert twin.post(f"/api/v1/tasks/{task_id}/release", json={}).status_code == 200
 
+    assert twin.get("/api/v1/fleet").json()["trucks"][0]["policy"]["speed_limit_pct"] == 40
     left = _fence(twin, "RAMP_ZONE", "exit", "2026-12-26T12:04:00.000Z")
     assert left["zones"] == []
-    assert left["commands"] == []
+    assert left["commands"][0]["paras"]["speed_limit_pct"] == 100
     assert twin.get("/api/v1/fleet").json()["trucks"][0]["policy"]["speed_limit_pct"] == 100
+
+
+def test_release_restores_base_limit_when_ramp_was_left_during_hold(twin):
+    task = twin.post("/api/v1/tasks", json={"truck_id": "DEMO-01", "task_type": "HAUL"}).json()
+    def command(name, params):
+        return twin.post("/api/v1/control-proxy", json={
+            "truck_id": "DEMO-01", "service_id": "SmartCockpit", "command_name": name, "paras": params,
+        })
+
+    assert command("EdgePolicy", {"auto_headlight": False, "auto_fan": True, "speed_limit_pct": 65}).status_code == 200
+    _fence(twin, "RAMP_ZONE", "enter", "2026-12-26T12:00:01.000Z")
+    assert command("CarEnable", {"armed": False}).status_code == 200
+    assert _fence(twin, "RAMP_ZONE", "exit", "2026-12-26T12:00:02.000Z")["commands"] == []
+    assert twin.get("/api/v1/fleet").json()["trucks"][0]["policy"]["speed_limit_pct"] == 40
+
+    assert twin.post(f"/api/v1/tasks/{task['task_id']}/release", json={}).status_code == 200
+    truck = twin.get("/api/v1/fleet").json()["trucks"][0]
+    assert truck["policy"] == {"auto_headlight": False, "auto_fan": True, "speed_limit_pct": 65}
+    assert truck["telemetry"]["MotorArmed"] is False

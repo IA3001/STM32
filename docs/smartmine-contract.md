@@ -940,7 +940,7 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 
 ### 6.13 安全解除 `POST /api/v1/tasks/{task_id}/release`
 
-安全员确认后调用。先下发 `ActuatorAction{mode:"IDLE",alarm:false}` 解除车端联锁，收到符合 [2.3](#23-命令公共规则) 的设备确认回执（Mock 本地执行成功）后，任务才回到 `held_from` 记录的阶段，没有可恢复的阶段时回到 `IDLE`；不会重新解锁动力。回执未确认、设备拒绝或上游失败时，任务仍处于 `SAFETY_HOLD`，并返回 [第 11 节](#11-错误码表) 的对应错误。任务不在 `SAFETY_HOLD` 时返回 409 `CONFLICT`。
+安全员确认后调用。先按当前围栏重算策略；如有变化，必须等 `EdgePolicy` 已确认。然后下发 `ActuatorAction{mode:"IDLE",alarm:false}` 解除车端联锁，收到符合 [2.3](#23-命令公共规则) 的设备确认回执（Mock 本地执行成功）后，任务才回到 `held_from` 记录的阶段，没有可恢复的阶段时回到 `IDLE`；不会重新解锁动力。回执未确认、设备拒绝或上游失败时，任务仍处于 `SAFETY_HOLD`，并返回 [第 11 节](#11-错误码表) 的对应错误。任务不在 `SAFETY_HOLD` 时返回 409 `CONFLICT`。
 
 ```json
 {"operator":"safety-01","note":"已确认装卸区无人滞留"}
@@ -1022,7 +1022,7 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 
 `held_from` 是 `LOADING` 或 `DUMPING`、而车已经不在对应装卸位时，解除后回到前一步（`TO_LOAD` 或 `HAULING`）；仍留在装卸位时回到装卸中，停留时间从解除时刻重新计 3 s。
 
-车在 `SAFETY_HOLD` 期间，围栏命中只更新 `zones`，不推进任务，也不下发任何车端命令，避免 `ActuatorAction` 的 `LOAD` 把车端联锁清掉。服务端保存的策略同样不动，安全解除后的下一次围栏进出再按当时所在的围栏重算。例如 6.11 里处于 `SAFETY_HOLD` 的任务 `t-20261226-0008`，车在 12:03:40 驶入矿洞暗区：
+车在 `SAFETY_HOLD` 期间，围栏命中只更新 `zones`，不推进任务，也不下发任何车端命令，避免 `ActuatorAction` 的 `LOAD` 把车端联锁清掉。服务端保存的基础策略同样不动；安全解除时按最新 `zones` 恢复或重算并确认生效策略，再发送清除联锁命令。策略失败时不发送清除命令；若策略已确认但清除失败，已确认策略保持生效，任务仍联锁。例如 6.11 里处于 `SAFETY_HOLD` 的任务 `t-20261226-0008`，车在 12:03:40 驶入矿洞暗区：
 
 ```json
 {"zone":"DARK_ZONE","event":"enter","at":"2026-12-26T12:03:40.000Z"}

@@ -307,6 +307,7 @@ class Service:
                     {"task_id": task.task_id, "truck_id": task.truck_id, "status": task.status},
                 )
             truck = self.trucks[task.truck_id]
+            self._reconcile_zone_policy(truck, now)
             clear = self._run_command(truck, "ActuatorAction", {"mode": "IDLE", "alarm": False}, now)
             require_command_confirmation(clear, truck.truck_id, "ActuatorAction")
             now = self.clock.now()
@@ -335,10 +336,6 @@ class Service:
                 remaining = task.inspect_remaining_s if task.inspect_remaining_s is not None else 0.0
                 task.inspect_deadline = now + timedelta(seconds=remaining)
                 task.inspect_remaining_s = None
-            # 进入 SAFETY_HOLD 期间已离开的围栏不再保留进入前的策略快照
-            for zone in list(truck.zone_saved):
-                if zone not in truck.zones:
-                    truck.zone_saved.pop(zone, None)
             self.emit_task_update(task)
             return task.to_dict()
 
@@ -458,6 +455,21 @@ class Service:
             outcome = self._run_command(truck, "EdgePolicy", policy, now)
             if outcome.status in ("applied", "confirmed"):
                 truck.policy = dict(policy)
+        return outcome
+
+    def _reconcile_zone_policy(self, truck: TruckState, now: datetime):
+        policy = dict(truck.policy)
+        saved = dict(truck.zone_saved)
+        for zone, key in (("DARK_ZONE", "auto_headlight"), ("RAMP_ZONE", "speed_limit_pct")):
+            if zone in truck.zones:
+                base = saved.setdefault(zone, policy[key])
+                policy[key] = True if zone == "DARK_ZONE" else min(base, RAMP_SPEED_LIMIT)
+            elif zone in saved:
+                policy[key] = saved.pop(zone)
+        outcome = self._set_policy(truck, policy, now)
+        if outcome is not None:
+            require_command_confirmation(outcome, truck.truck_id, "EdgePolicy")
+        truck.zone_saved = saved
         return outcome
 
     def _settle_dwell(self, truck: TruckState, moment: datetime, timestamp: datetime) -> None:
