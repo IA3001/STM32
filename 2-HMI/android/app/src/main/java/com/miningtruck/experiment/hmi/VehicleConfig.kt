@@ -1,5 +1,8 @@
 package com.miningtruck.experiment.hmi
 
+import java.net.URI
+import java.util.Properties
+
 internal interface KeyValueStore {
     fun getString(key: String): String?
 
@@ -22,6 +25,46 @@ internal data class VehicleConfig(
 ) {
     companion object {
         const val DEFAULT_TRUCK_ID = "DEMO-01"
+
+        fun fromProperties(properties: Properties): VehicleConfig {
+            fun required(key: String): String =
+                requireNotNull(properties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }) {
+                    "缺少配置项 $key"
+                }
+            fun optional(key: String): String = properties.getProperty(key)?.trim().orEmpty()
+
+            val truckId = optional("TRUCK_ID").ifEmpty { DEFAULT_TRUCK_ID }
+            require(TRUCK_ID_PATTERN.matches(truckId)) { "TRUCK_ID 应为大写字母加两位数字，如 DEMO-01" }
+            return VehicleConfig(
+                appEndpoint = required("IOTDA_APP_ENDPOINT"),
+                region = required("IOTDA_REGION"),
+                projectId = required("IOTDA_PROJECT_ID"),
+                instanceId = optional("IOTDA_INSTANCE_ID"),
+                deviceId = required("IOTDA_DEVICE_ID"),
+                tempAk = required("IOTDA_TEMP_AK"),
+                tempSk = required("IOTDA_TEMP_SK"),
+                securityToken = required("IOTDA_SECURITY_TOKEN"),
+                twinServerUrl = normalizeTwinServerUrl(optional("TWIN_SERVER_URL")),
+                truckId = truckId,
+            )
+        }
+
+        private val TRUCK_ID_PATTERN = Regex("[A-Z]+-\\d{2}")
+
+        private fun normalizeTwinServerUrl(value: String): String {
+            if (value.isEmpty()) return ""
+            val uri = runCatching { URI.create(value) }.getOrNull()
+                ?: throw IllegalArgumentException("TWIN_SERVER_URL 不是合法地址")
+            require(uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank()) {
+                "TWIN_SERVER_URL 应填写 http://主机:端口 根地址"
+            }
+            require(uri.userInfo == null && uri.query == null && uri.fragment == null) {
+                "TWIN_SERVER_URL 只能包含根地址"
+            }
+            require(uri.path in setOf("", "/")) { "TWIN_SERVER_URL 不带 /api/v1 路径" }
+            val port = if (uri.port == -1) "" else ":${uri.port}"
+            return "${uri.scheme}://${uri.host.lowercase()}$port"
+        }
     }
 }
 
