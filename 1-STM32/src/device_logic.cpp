@@ -1,5 +1,7 @@
 #include "device_logic.hpp"
 
+#include <cstdio>
+
 namespace device {
 
 void dht11BitsToBytes(const uint16_t highPulseUs[40], uint8_t bytes[5])
@@ -21,7 +23,7 @@ Dht11Reading decodeDht11(const uint8_t bytes[5])
 {
     Dht11Reading reading;
     const uint8_t checksum = static_cast<uint8_t>(bytes[0] + bytes[1] + bytes[2] + bytes[3]);
-    if (checksum != bytes[4] || bytes[1] > 9 || bytes[3] > 9) {
+    if (checksum != bytes[4] || bytes[1] > 9 || bytes[3] > 9 || bytes[0] > 100) {
         return reading;
     }
     // 湿度是整数部分；温度按“整数 + 小数位”合成十分之一摄氏度。
@@ -84,4 +86,39 @@ DrivePins drivePins(smartmine::Direction direction, uint8_t powerPct)
     return pins;
 }
 
+PwmTimerParams pwmTimerParams(uint32_t timerClockHz, uint32_t targetHz, uint32_t steps)
+{
+    PwmTimerParams params;
+    if (steps < 2 || targetHz == 0 || timerClockHz == 0) {
+        return params;
+    }
+    params.period = static_cast<uint16_t>(steps - 1);
+    const uint32_t divider = timerClockHz / (targetHz * steps);
+    params.prescaler = static_cast<uint16_t>(divider == 0 ? 0 : divider - 1);
+    return params;
+}
+
+uint32_t pwmFrequencyHz(uint32_t timerClockHz, PwmTimerParams params)
+{
+    const uint32_t divider = (static_cast<uint32_t>(params.prescaler) + 1u) *
+                             (static_cast<uint32_t>(params.period) + 1u);
+    return divider == 0 ? 0 : timerClockHz / divider;
+}
+
+size_t formatCommandStatus(const smartmine::CommandOutcome &outcome, char *out, size_t capacity)
+{
+    const char *verb = outcome.code == smartmine::ResultCode::Executed ? "executed" : "rejected";
+    if (outcome.commandName == "AmbientStrip" && outcome.code == smartmine::ResultCode::Executed) {
+        const char *text = outcome.ambientOn ? "cloud: ambient on\r\n" : "cloud: ambient off\r\n";
+        const int length = std::snprintf(out, capacity, "%s", text);
+        return length > 0 && static_cast<size_t>(length) < capacity ? static_cast<size_t>(length) : 0;
+    }
+    if (outcome.commandName.empty()) {
+        const int length = std::snprintf(out, capacity, "cloud: ambient command rejected\r\n");
+        return length > 0 && static_cast<size_t>(length) < capacity ? static_cast<size_t>(length) : 0;
+    }
+    const int length = std::snprintf(out, capacity, "cloud: %.*s command %s\r\n",
+                                     static_cast<int>(outcome.commandName.size()), outcome.commandName.data(), verb);
+    return length > 0 && static_cast<size_t>(length) < capacity ? static_cast<size_t>(length) : 0;
+}
 }  // namespace device

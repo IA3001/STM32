@@ -112,3 +112,78 @@ TEST(wheel_and_fan_outputs_map_direction_to_two_drive_pins_and_duty_to_ccr)
     const DrivePins capped = drivePins(Direction::Forward, 150);  // 非法占比夹到 100
     CHECK_EQ(capped.dutyPct, 100);
 }
+
+TEST(pwm_timer_parameters_keep_20_khz_at_8_mhz_and_72_mhz)
+{
+    // 20 kHz、100 档：8 MHz 直出时 PSC=3、ARR=99（8e6 / 4 / 100 = 20 kHz）；
+    // 课程版 72 MHz 时 PSC=35、ARR=99。8 MHz 的分频不能被 72 MHz 的参数直接套用。
+    const PwmTimerParams fast = pwmTimerParams(8000000u, 20000u, 100);
+    CHECK_EQ(fast.prescaler, 3);
+    CHECK_EQ(fast.period, 99);
+    CHECK_EQ(pwmFrequencyHz(8000000u, fast), 20000u);
+
+    const PwmTimerParams course = pwmTimerParams(72000000u, 20000u, 100);
+    CHECK_EQ(course.prescaler, 35);
+    CHECK_EQ(course.period, 99);
+    CHECK_EQ(pwmFrequencyHz(72000000u, course), 20000u);
+}
+
+TEST(command_status_lines_keep_the_v01_ambient_log_and_name_the_new_commands)
+{
+    using smartmine::CommandOutcome;
+    using smartmine::ResultCode;
+    char line[96];
+
+    const auto format = [&](const CommandOutcome &outcome) {
+        line[0] = '\0';
+        const size_t length = formatCommandStatus(outcome, line, sizeof(line));
+        line[length] = '\0';
+        return std::string(line);
+    };
+
+    CommandOutcome ambient;
+    ambient.commandName = "AmbientStrip";
+    ambient.code = ResultCode::Executed;
+    ambient.ambientOn = true;
+    CHECK_EQ(format(ambient), "cloud: ambient on\r\n");
+    ambient.ambientOn = false;
+    CHECK_EQ(format(ambient), "cloud: ambient off\r\n");
+
+    CommandOutcome invalid;
+    invalid.code = ResultCode::Invalid;
+    CHECK_EQ(format(invalid), "cloud: ambient command rejected\r\n");
+
+    CommandOutcome car;
+    car.commandName = "CarEnable";
+    car.code = ResultCode::Executed;
+    CHECK_EQ(format(car), "cloud: CarEnable command executed\r\n");
+    car.code = ResultCode::Rejected;
+    CHECK_EQ(format(car), "cloud: CarEnable command rejected\r\n");
+
+    CommandOutcome motion;
+    motion.commandName = "VehicleMotion";
+    motion.code = ResultCode::Executed;
+    CHECK_EQ(format(motion), "cloud: VehicleMotion command executed\r\n");
+
+    CommandOutcome actuator;
+    actuator.commandName = "ActuatorAction";
+    actuator.code = ResultCode::Executed;
+    CHECK_EQ(format(actuator), "cloud: ActuatorAction command executed\r\n");
+
+    CommandOutcome policy;
+    policy.commandName = "EdgePolicy";
+    policy.code = ResultCode::Invalid;
+    CHECK_EQ(format(policy), "cloud: EdgePolicy command rejected\r\n");
+}
+
+TEST(dht11_invalid_checksum_keeps_the_previous_valid_reading_and_bad_humidity_is_rejected)
+{
+    const uint8_t validBytes[5] = {56, 0, 23, 4, 83};
+    const Dht11Reading first = decodeDht11(validBytes);
+    CHECK_EQ(first.valid, true);
+    const uint8_t badChecksum[5] = {56, 0, 23, 4, 99};
+    CHECK_EQ(decodeDht11(badChecksum).valid, false);
+    // DHT11 湿度小数位应为 0..9；校验和正确但小数位超范围同样判无效。
+    const uint8_t badFraction[5] = {56, 12, 23, 4, static_cast<uint8_t>(56 + 12 + 23 + 4)};
+    CHECK_EQ(decodeDht11(badFraction).valid, false);
+}

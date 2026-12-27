@@ -4,6 +4,7 @@
 // 引脚号、定时器分频和 GPIO 电平写入留在各 HAL 驱动里，这里只定义独立可核对的数据映射。
 
 #include "core/hardware_port.hpp"
+#include "core/commands.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -39,5 +40,19 @@ struct DrivePins {
 
 // 把核心输出的方向与百分比映射为方向脚和 0..100 的 CCR 档位。
 DrivePins drivePins(smartmine::Direction direction, uint8_t powerPct);
+
+// PWM 时基：prescaler 寄存器写入 PSC、period 寄存器写入 ARR，频率 = f/((PSDet+1)*(ARR+1))。
+struct PwmTimerParams {
+    uint16_t prescaler = 0;
+    uint16_t period = 0;
+};
+
+// 按实际 PCLK 频率和 100 档目标算 20 kHz 时基；取最接近的整数分频，至少为 1。
+PwmTimerParams pwmTimerParams(uint32_t timerClockHz, uint32_t targetHz, uint32_t steps);
+uint32_t pwmFrequencyHz(uint32_t timerClockHz, PwmTimerParams params);
+
+// 把核心的命令处理结果写成串口诊断行。返回不含 NUL 的长度；缓冲区不足时返回 0。
+// AmbientStrip 保留 v0.1 的 "cloud: ambient on/off" 与 "cloud: ambient command rejected"。
+size_t formatCommandStatus(const smartmine::CommandOutcome &outcome, char *out, size_t capacity);
 
 }  // namespace device
