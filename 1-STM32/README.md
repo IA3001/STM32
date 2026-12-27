@@ -23,7 +23,14 @@ IoTDA ↔ MQTT ↔ ESP8266 ↔ USART3 ─────┴→ TruckCore → Hardwa
 | [`TruckCore`](core/truck_core.hpp) · [`HardwarePort`](core/hardware_port.hpp) | 同一份 C++17 核心用于宿主与固件；接收时间、传感器读数、CAN、MQTT 和订阅状态，输出执行器快照、回执、上报和心跳。不依赖 HAL/CMSIS。 |
 | [`can_bus.cpp`](src/can_bus.cpp) | 使用 HAL 初始化 CAN1、执行静默内回环自检，并从接收 FIFO 取帧。 |
 | [`ambient_light.cpp`](src/ambient_light.cpp) | 管理五对 GPIO 灯脚与灯效。接收核心输出的全灭、流水或告警常亮状态。 |
-| [`iotda_link.cpp`](src/iotda_link.cpp) | 通过 USART3 向 ESP8266 发 AT 指令并处理 MQTT 连接、订阅和回执，复用 Paho MQTTPacket。 |
+| [`motor_drive.cpp`](src/motor_drive.cpp) | TB6612 双轮底盘：PB6/PB7 接 TIM4_CH1/CH2 PWM（20 kHz、100 档），PC0/PC1、PC3/PC4 方向脚；上电先拉低防抽动。 |
+| [`fan_pwm.cpp`](src/fan_pwm.cpp) | 散热风扇：PA0 接 TIM2_CH1 PWM，PA6/PA7 作第二片 TB6612 的方向脚（GPIO）。 |
+| [`function_lamps.cpp`](src/function_lamps.cpp) | 五路功能灯（PA5/PC5/PB1/PB2/PF11）低电平点亮，按 `LampMask` 位映射。 |
+| [`dht11_sensor.cpp`](src/dht11_sensor.cpp) | PG11 DHT11 非阻塞采样：EXTI 边沿中断捕捉脉宽、DWT 微秒计时，校验失败交 `valid=false`。 |
+| [`light_sensor.cpp`](src/light_sensor.cpp) | PF8（ADC3_IN6）非阻塞轮询，10 次采样取均值换算 `LightPct`。 |
+| [`beeper.cpp`](src/beeper.cpp) · [`voice_uart.cpp`](src/voice_uart.cpp) | PB8 蜂鸣器高电平输出；USART2（PA2/PA3）115200 语音串口非阻塞收发骨架。 |
+| [`iotda_link.cpp`](src/iotda_link.cpp) | 通过 USART3 向 ESP8266 发 AT 指令并处理 MQTT 连接、订阅、属性上报和回执，复用 Paho MQTTPacket。 |
+| [`device_logic.cpp`](src/device_logic.cpp) | 外设同步纯逻辑（DHT11 位/校验解码、光敏换算、灯位与 TB6612 映射、PWM 时基、命令日志），宿主 CTest 直接编译。 |
 | [`commands.cpp`](core/commands.cpp) · [`can_protocol.cpp`](core/can_protocol.cpp) | 按[契约 2–3 节](../docs/smartmine-contract.md#2-iotda-物模型smartcockpit)校验五条 MQTT 命令、序列化回执、编解码三条扩展 CAN 业务帧。 |
 | [HAL 配置](include/stm32f1xx_hal_conf.h) · [链接脚本](cmake/stm32f103zet6.ld) | 记录启用的 HAL 模块和目标芯片的存储布局。 |
 
@@ -69,7 +76,7 @@ cmake --build build-host
 ctest --test-dir build-host --output-on-failure
 ```
 
-CTest 的五个目标为 `safety_lock`、`edge_rules`、`mqtt_commands`、`property_report`、`can_frames`。测试通过 `TruckCore` 注入时间、温湿度、亮度、MQTT JSON、CAN 帧和订阅状态，并从 `HardwarePort` 断言逻辑输出和报文。固件交叉构建另行验证 ELF/HEX、Flash/RAM 和生产链接；这两类验证不等同于现场回读。
+CTest 的六个目标为 `safety_lock`、`edge_rules`、`mqtt_commands`、`property_report`、`can_frames`、`device_sync`。前五者通过 `TruckCore` 注入时间、温湿度、亮度、MQTT JSON、CAN 帧和订阅状态，并从 `HardwarePort` 断言逻辑输出和报文；`device_sync` 覆盖 DHT11 解码与校验、光敏 ADC 换算、功能灯低电平位映射、TB6612 方向/占空比映射、20 kHz PWM 时基、五条命令回执与属性上报以及命令日志行。固件交叉构建另行验证 ELF/HEX、Flash/RAM 和生产链接；这两类验证不等同于现场回读。
 
 ## 烧录
 
@@ -102,7 +109,7 @@ Copy-Item include/deployment_config.example.h include/deployment_config.local.h
 战舰板上 ESP8266 使用 USART3，`PB10` 是 TX，`PB11` 是 RX，串口为 115200、8N1。`PA4` 连接模块复位。烧录后通过板载调试串口 USART1 查看 `cloud: Wi-Fi connected` 和 `cloud: IoTDA online, subscribed`。固件会尝试重连。产品物模型和云端验收见[氛围灯控制接口](../docs/ambient-strip.md)。
 
 - 看不到 Wi-Fi 连接时，先核对本组热点、密码和板载模组串口。Wi-Fi 已连但 MQTT 未订阅时，核对设备侧地址、端口、完整设备 ID 和认证信息。
-- 已订阅时，用车机下发关灯、开灯，同时看 `cloud: ambient off` / `cloud: ambient on` 和车机回执。已订阅时固件立即发布一次属性快照，在线每 1000 ms 发布一次（QoS 0）。截至 #3 尚无真实采样；`Temp` 和 `Humi` 在首次有效采样前省略，`LightPct` 暂用 100，联动灯位表示订阅状态。不发送 `event_time`。
+- 已订阅时，用车机下发关灯、开灯，同时看 `cloud: ambient off` / `cloud: ambient on` 和车机回执。已订阅时固件立即发布一次属性快照，在线每 1000 ms 发布一次（QoS 0）。`Temp` 和 `Humi` 在首次有效采样前省略，其余属性来自 DHT11（PG11）、光敏（PF8 ADC3）、核心状态与订阅状态。其他四条命令执行/拒绝时串口输出 `cloud: <命令名> command executed/rejected`。不发送 `event_time`。
 
 ## CAN 和氛围灯
 
@@ -118,6 +125,8 @@ Copy-Item include/deployment_config.example.h include/deployment_config.local.h
 使用 v0.1 氛围灯固件验收时断开电机动力供电，该固件不驱动电机；v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-contract.md)。将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。默认构建使用静默监听，由总线上另一个正常模式节点给发送端提供 ACK。台架只有适配器和 STM32 时，配置一个独立构建目录并加上 `-DMINING_TRUCK_BENCH_CAN_ACK=ON`，烧录后由 STM32 提供 ACK。复位时串口会显示 `can listen: 500 kbit/s bench ACK`。
 
 发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。未知 ID、标准帧、远程帧、错误长度和非法载荷只计入 `can_rx`。有效 `1ABCDE02`、`1ABCDE03` 分别进入动力和执行器逻辑，不在 #3 驱动新硬件。 [CAN 台架 CLI 和网页](can-simulator/README.md)
+
+每个外设的非阻塞驱动在主循环内推进：DHT11 2000 ms 周期、光敏约 100 ms 一次有效采样、蜂鸣器按核心 200/300 ms 脉冲、语音串口发送队列逐字节送出。主循环不使用 `HAL_Delay()`。
 
 每秒同时输出两行：旧台架使用原格式 `heartbeat can_rx=… ambient_cmds=… last_ambient=…`；契约行另含 `motor_cmds`、`actuator_cmds` 和 `last_frame`，供后续台架使用。`ambient_cmds` 统计被执行的氛围灯命令。`last_ambient` 记录最近一次有效命令的 ID 和数据，例如 `1ABCDE01#00`。如果 `can_rx` 有变化而 `ambient_cmds` 没变化，核对帧格式、ID、DLC 和数据。适配器受理和总线 ACK 各自只能证明该层接收，业务成功看串口回执和实物。
 
@@ -138,8 +147,9 @@ heartbeat can_rx=0 ambient_cmds=0 last_ambient=none
 
 外部 CAN 也已通过实板验证。Windows 用 `usbser.inf` 识别 CAN_LIN_Tool（本机 COM9）。用老师模拟器附带的 64 位 `ControlCAN.dll` 打开设备类型 `4`、通道 `0`，以 500 kbit/s 单发两条测试帧。台架测试期间通过 SWD 暂时将 CAN1 切到正常模式以提供 ACK。COM7 先报告 `can_rx=1 ambient_cmds=1 last_ambient=1ABCDE01#00`，再报告 `can_rx=2 ambient_cmds=2 last_ambient=1ABCDE01#01`。SWD 确认首次发帧后灯脚全灭，第二次发帧后恢复轮换。测试结束复位回静默监听，Flash 中的固件还是原来的监听版本。
 
-## #6 外设接入提示
+## 外设接入与验证备注（#6）
 
-- 在 [`BoardPort::applyOutputs`](src/main.cpp) 消费完整的左右轮方向与占空比、风扇、五路灯位及蜂鸣器；引脚极性、PWM 和上电安全初始化留在 HAL 层，按[契约 5 节](../docs/smartmine-contract.md#5-硬件接线与引脚映射)核对，不另写一套控制规则。`SpeedPct` 是核心生效的油门指令，不是实测车速或执行成功的证明。
-- 主循环在有新样本时调用 `onLightSample`、`onClimateSample`；DHT11 采样周期 2000 ms，校验失败以 `valid=false` 交给核心。采样和执行器适配不得阻塞核心的 `tick`；当前 ESP8266 UART 发送使用有界同步调用，接入实际动力前需测量主循环延迟和看门狗停机时间。
-- 分开记录真实采样、灯脚/PWM 回读、CAN 总线、云端连接与影子时间。#3 未完成烧录、实车动力、新外设、真实 CAN 或真实 IoTDA 验收。
+- 外设驱动按[契约 5 节](../docs/smartmine-contract.md#5-硬件接线与引脚映射)接线：车轮 PB6/PB7（TIM4_CH1/CH2）+ PC0/PC1/PC3/PC4，风扇 PA0（TIM2_CH1）+ PA6/PA7，功能灯 PA5/PC5/PB1/PB2/PF11 低电平点亮，DHT11 PG11，光敏 PF8（ADC3_IN6），蜂鸣器 PB8 高电平响，语音 USART2 PA2/PA3。`BoardPort::applyOutputs` 只转交核心输出，极性、占空比和上电安全初始化都在 HAL 驱动内。
+- 8 MHz 系统时钟下 TIM2/TIM4 用 `PSC=3、ARR=99` 得 20 kHz；若改为 72 MHz PLL，`device_logic` 的 `pwmTimerParams` 会自动按 PCLK 重算，但同步改时钟需同时重算 CAN 位时序和串口波特率。
+- DHT11 用 PG11 EXTI 边沿中断和 DWT 周期计数器采脉宽，采样期间不改写其他 EXTI 线；光敏 ADC3 转换采用非阻塞 EOC 轮询。实测前 DHT11 首次有效采样前 `Temp`/`Humi` 仍省略；`safeState()` 在 `HAL_Init()` 后第一时间拉低车轮脚。
+- 本 ticket 未做烧录、实车动力、真实传感器读数、真实 CAN 或真实 IoTDA 验收；`periph:` 启动行、`heartbeat` 两行和 `cloud:` 日志仅通过交叉编译与宿主机测试验证。
