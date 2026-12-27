@@ -37,6 +37,7 @@ def twin():
     from twin_server.app import create_app
 
     clock = FakeClock()
-    app = create_app(clock=clock, tick_interval=0.02)
+    # 测试里手动调用 service.tick() 驱动定时逻辑，避免后台线程与假时钟竞争
+    app = create_app(clock=clock, tick_interval=3600.0, broadcast_interval=3600.0)
     with TestClient(app) as client:
         yield Harness(client, clock, app)

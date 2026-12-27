@@ -87,6 +87,7 @@ def test_task_query_and_list_without_filter(twin):
     assert fetched.status_code == 200
     assert fetched.json()["task_id"] == task_id
 
+    twin.app.state.service.tick()  # 触发 SIM-02 的 mock 自动派车
     listing = twin.get("/api/v1/tasks").json()
     mine = [task for task in listing["tasks"] if task["task_id"] == task_id]
     assert len(mine) == 1 and mine[0]["truck_id"] == "DEMO-01"

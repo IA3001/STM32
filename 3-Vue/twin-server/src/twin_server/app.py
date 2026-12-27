@@ -92,11 +92,11 @@ def create_app(
 
         async def background() -> None:
             while not stop.is_set():
+                await asyncio.sleep(tick_interval)
                 try:
                     await asyncio.to_thread(service.tick)
                 except Exception:  # noqa: BLE001 - 后台定时任务不因单次错误退出
                     pass
-                await asyncio.sleep(tick_interval)
 
         async def broadcaster() -> None:
             while not stop.is_set():
