@@ -43,7 +43,7 @@ class TruckPage(SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
-        if self.path != "/api/can/ambient":
+        if self.path not in ("/api/can/ambient", "/api/can/motion"):
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown command endpoint."})
             return
 
@@ -66,7 +66,13 @@ class TruckPage(SimpleHTTPRequestHandler):
             if mode not in self.trucks:
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "The local service has no hardware configuration."})
                 return
-            result = self.trucks[mode].set_ambient(command.get("state"))
+            truck = self.trucks[mode]
+            if self.path == "/api/can/ambient":
+                result = truck.set_ambient(command.get("state"))
+            else:
+                result = truck.set_motion(*(command.get(field) for field in (
+                    "armed", "throttle", "steer", "ttl_100ms",
+                )))
         except ValueError as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             return

@@ -78,8 +78,8 @@ def send_frame(driver, frame_id, payload):
     frame.id = frame_id
     frame.send_type = 1  # 单次发送。
     frame.extended = 1
-    frame.length = 1
-    frame.data[0] = payload
+    frame.length = len(payload)
+    frame.data[:frame.length] = payload
     if driver.VCI_Transmit(DEVICE_TYPE, DEVICE_INDEX, CAN_CHANNEL, ct.byref(frame), 1) != 1:
         raise RuntimeError("ControlCAN did not accept the frame.")
 
