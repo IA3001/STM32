@@ -31,8 +31,21 @@ class TruckPage(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def allow_local_api(self, *, require_origin):
+        port = self.server.server_port
+        host = self.headers.get("Host")
+        origin = self.headers.get("Origin")
+        if host in (f"127.0.0.1:{port}", f"localhost:{port}") and (
+            origin == f"http://{host}" or (not require_origin and origin is None)
+        ):
+            return True
+        self.send_json(HTTPStatus.FORBIDDEN, {"error": "Open the local simulator page to use the CAN API."})
+        return False
+
     def do_GET(self):
         if self.path == "/api/can/status":
+            if not self.allow_local_api(require_origin=False):
+                return
             self.send_json(HTTPStatus.OK, {
                 "virtual": self.trucks["virtual"].status(),
                 "hardware": self.trucks["hardware"].status() if "hardware" in self.trucks else None,
@@ -47,10 +60,7 @@ class TruckPage(SimpleHTTPRequestHandler):
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown command endpoint."})
             return
 
-        port = self.server.server_port
-        host = self.headers.get("Host")
-        if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or self.headers.get("Origin") != f"http://{host}":
-            self.send_json(HTTPStatus.FORBIDDEN, {"error": "Open the local simulator page to send commands."})
+        if not self.allow_local_api(require_origin=True):
             return
 
         try:

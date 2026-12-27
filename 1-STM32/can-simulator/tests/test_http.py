@@ -37,6 +37,22 @@ def request_can():
             thread.join()
 
 
+def test_same_origin_required_for_all_commands_and_status(request_can):
+    foreign = "http://localhost:9000"
+    for endpoint, body in (
+        ("ambient", {"state": "off"}),
+        ("motion", {"armed": True, "throttle": 60, "steer": 0, "ttl_100ms": 5}),
+        ("actuator", {"actuator_mode": "ALARM", "alarm": True, "speed_limit_pct": 40}),
+        ("status", None),
+    ):
+        assert request_can(endpoint, body, origin=foreign)[0] == HTTPStatus.FORBIDDEN
+    assert request_can("ambient", {"state": "invalid"})[0] == HTTPStatus.BAD_REQUEST
+    assert request_can("ambient", {"mode": "hardware", "state": "off"})[0] == HTTPStatus.SERVICE_UNAVAILABLE
+    assert request_can("ambient", {"state": "off"})[1]["frame"]["data"] == "00"
+    assert request_can("status")[1]["virtual"]["ambient_light"] == "off"
+    assert request_can("ambient", {"state": "on"})[1]["frame"]["data"] == "01"
+
+
 def test_virtual_motion_encodes_signed_commands_and_can_lock(request_can):
     assert request_can("status")[1]["virtual"]["armed"] is False
     command = {"armed": True, "throttle": -60, "steer": -50, "ttl_100ms": 3}
