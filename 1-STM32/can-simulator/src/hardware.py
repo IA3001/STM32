@@ -104,7 +104,7 @@ def stm32_console(port_name):
         yield port
 
 
-def read_heartbeat(port, accept, *, extended=False, detect_version=False):
+def read_heartbeat(port, accept, *, extended=False, detect_version=False, reject_boot=False):
     deadline = time.monotonic() + 3
     pending = bytearray()
     discard_line = False
@@ -125,6 +125,8 @@ def read_heartbeat(port, accept, *, extended=False, detect_version=False):
         line = bytes(pending)
         pending.clear()
         discard_line = False
+        if reject_boot and line.rstrip(b"\r\n") == b"STM32F103ZET6 boot":
+            raise RuntimeError("STM32 rebooted during verification; execution is unknown.")
         if extended or detect_version:
             match = EXTENDED_HEARTBEAT.fullmatch(line)
             if match:

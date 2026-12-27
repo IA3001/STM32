@@ -156,11 +156,18 @@ class Truck:
                     time.sleep(0.05)
                     adapter_only.touch()
                 else:
-                    expected_count = (before[counter] + 1) & 0xFFFFFFFF
-                    expected_frame = f"{frame_id:08X}#{payload.hex().upper()}"
-                    report = read_heartbeat(port, lambda received: (
-                        received[counter] == expected_count and received[frame_field] == expected_frame
-                    ), extended=extended)
+                    expected = {**before, counter: (before[counter] + 1) & 0xFFFFFFFF,
+                                "can_rx": (before["can_rx"] + 1) & 0xFFFFFFFF,
+                                frame_field: f"{frame_id:08X}#{payload.hex().upper()}"}
+
+                    def matches(received):
+                        if received == before:
+                            return False  # 同一基线的周期心跳，不是执行回执。
+                        if received != expected:
+                            raise RuntimeError("STM32 receipt counters or frame diverged; execution is unknown.")
+                        return True
+
+                    report = read_heartbeat(port, matches, extended=extended, reject_boot=True)
                     if report is None:
                         raise TimeoutError("No matching STM32 receipt; execution is unknown. Further hardware sends are paused.")
                     result["firmware"] = report
@@ -175,4 +182,7 @@ class Truck:
             result["error"] = str(error)
         finally:
             if reserved and not result["transmit_attempted"]:
-                pending.unlink(missing_ok=True)
+                try:
+                    pending.unlink(missing_ok=True)
+                except OSError as error:
+                    result["error"] += f" Could not release the hardware bench marker: {error}"

@@ -67,8 +67,7 @@ def heartbeat(rx, *, ambient=0, motor=0, actuator=0, frame="none"):
 def test_extended_serial_confirms_only_matching_frame_and_count(bench, command, can_id, payload, report):
     bench.lines.append(heartbeat(10))
     shorthand = f"{can_id:08X}#{payload.hex().upper()}"
-    bench.after_send = [heartbeat(10, frame=shorthand), heartbeat(11, ambient=1, motor=1, actuator=1,
-                                                             frame="1ABCDE03#010064"), report[:40], report[40:]]
+    bench.after_send = [heartbeat(10), report[:40], report[40:]]
     truck = Truck(Path("fake.dll"), "fake-port")
     action, *args = command
     result = getattr(truck, action)(*args)
@@ -101,6 +100,20 @@ def test_hardware_actuator_does_not_leave_an_older_motion_snapshot(bench):
     assert truck.status()["actuator_mode"] == "ALARM"
 
 
+@pytest.mark.parametrize("intervening", [
+    heartbeat(11, actuator=1, frame="1ABCDE03#010064"),  # traffic from another sender
+    heartbeat(0),  # reset, followed by a potentially stale report
+    b"STM32F103ZET6 boot\r\n",  # observed reset even before the first heartbeat
+    heartbeat(12, motor=1, frame="1ABCDE02#00000001"),  # target count alone matches
+])
+def test_counter_discontinuity_cannot_be_repaired_by_later_matching_heartbeat(bench, intervening):
+    bench.lines.append(heartbeat(10))
+    bench.after_send = [intervening, heartbeat(11, motor=1, frame="1ABCDE02#00000001")]
+    result = Truck(Path("fake.dll"), "fake-port").set_motion(False, 0, 0, 1)
+    assert result["status"] == "confirmation_failed" and result["adapter_accepted"]
+    assert result["firmware"] is None and result["transmit_attempted"]
+
+
 def test_late_receipt_cannot_confirm_retry_even_in_a_new_truck(bench):
     def new_client():
         return Truck(Path("fake.dll"), "fake-port")
@@ -118,6 +131,26 @@ def test_late_receipt_cannot_confirm_retry_even_in_a_new_truck(bench):
     assert retry["status"] == "error" and not retry["adapter_accepted"]
     assert not retry["transmit_attempted"] and retry["firmware"] is None
     assert len(bench.frames) == 1
+
+
+def test_explicit_recovery_establishes_fresh_baseline(bench, tmp_path):
+    truck = Truck(Path("fake.dll"), "fake-port")
+    bench.lines.append(heartbeat(21, ambient=3, frame="1ABCDE01#01"))
+    assert truck.set_ambient("off")["status"] == "confirmation_failed"
+
+    # Late execution followed by a zero heartbeat is not, on its own, permission to resume.
+    bench.lines.extend((heartbeat(22, ambient=4, frame="1ABCDE01#00"), heartbeat(0)))
+    blocked = truck.set_actuator("IDLE", False, 100)
+    assert not blocked["transmit_attempted"] and len(bench.frames) == 1
+
+    # Emulate the documented operator boundary: both devices reset, stale serial data gone.
+    bench.reset_input_buffer()
+    bench.lines.append(heartbeat(0))
+    (tmp_path / "bench-state" / "can-transmission.pending").unlink()
+    bench.after_send = [heartbeat(1, ambient=1, frame="1ABCDE01#00")]
+    restored = Truck(Path("fake.dll"), "fake-port").set_ambient("off")
+    assert restored["status"] == "firmware_confirmed"
+    assert restored["firmware"]["can_rx"] == 1 and len(bench.frames) == 2
 
 
 def test_adapter_acceptance_is_not_confirmation(bench):
