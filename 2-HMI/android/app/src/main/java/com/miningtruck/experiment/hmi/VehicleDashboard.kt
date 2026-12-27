@@ -548,6 +548,11 @@ private fun SettingsPanel(cloud: VehicleCloudViewModel, onImport: () -> Unit) {
         InfoLine(stringResource(R.string.truck_id), cloud.truckId)
         HorizontalDivider()
         InfoLine(
+            stringResource(R.string.twin_url),
+            cloud.twinServerUrl.ifEmpty { stringResource(R.string.not_configured) },
+        )
+        HorizontalDivider()
+        InfoLine(
             stringResource(R.string.twin_status),
             twinStatus(cloud),
         )

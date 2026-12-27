@@ -3,6 +3,7 @@ package com.miningtruck.experiment.hmi
 import android.app.Application
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.BatteryManager
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -341,7 +342,11 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     private suspend fun sendHeartbeat() {
         val activeTwin = twin ?: return
         val requestGeneration = generation
-        val payload = HeartbeatPayload(scenario = visionScenario, frameSource = frameSource)
+        val payload = HeartbeatPayload(
+            scenario = visionScenario,
+            frameSource = frameSource,
+            batteryPct = currentBatteryPct(),
+        )
         when (val result = activeTwin.sendHeartbeat(payload)) {
             is TwinResult.Success -> {
                 if (requestGeneration != generation) return
@@ -355,6 +360,11 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
                 twinStatus = R.string.twin_unreachable
             }
         }
+    }
+
+    private fun currentBatteryPct(): Int? {
+        val manager = getApplication<Application>().getSystemService(BatteryManager::class.java) ?: return null
+        return manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
     }
 
     private fun applyReceipt(command: VehicleCommand, receipt: CommandReceipt) {

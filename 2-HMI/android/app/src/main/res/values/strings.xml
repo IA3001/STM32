@@ -69,6 +69,7 @@
     <string name="command_status_label">回执状态</string>
     <string name="last_command_label">最近命令</string>
     <string name="truck_id">车号</string>
+    <string name="twin_url">孪生地址</string>
     <string name="config_persisted">本机配置已持久化，重启后保留；可随时清空并切回本地样例。</string>
     <string name="vision_scenario">检测场景</string>
     <string name="vision_scenario_pending">视觉流水线待接入（#7）；此处预留场景切换入口</string>
