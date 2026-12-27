@@ -19,7 +19,7 @@ uv run --locked pytest
 
 ## 实物台架
 
-以下是供现场人员使用的接线和验收说明，不是 #9 的实板实测。在隔离台架上按[固件验收步骤](../README.md#台架测试帧)连接 CAN 总线，软件回读验收时断开电机动力供电。不要把台架「急停 / 锁定」当作物理急停。使用课程 CAN 模拟器配套的 `driver/x64/ControlCAN.dll`，各组在本机通过 `CAN_CONTROL_DLL` 指定路径。台架参数为设备类型 `4`、通道 `0`、`500 kbit/s`。适配器和 STM32 是台架上的仅有两个节点时，使用 `-BenchCanAck` 构建并烧录固件。使用 `--verify-port` 前，先释放该串口。三条 CLI 都支持相同的实板选项。
+以下是供现场人员使用的接线和验收说明，不是 #9 的实板实测。按[固件验收步骤](../README.md#台架测试帧)连接隔离 CAN 总线。历史 v0.1 氛围灯固件不驱动车轮；v0.2 已支持动力帧（见[跨端协议契约](../../docs/smartmine-contract.md#3-can-扩展帧协议)），只做串口回读时不要给电机供电。不要把台架「急停 / 锁定」当作物理急停。使用课程 CAN 模拟器配套的 `driver/x64/ControlCAN.dll`，各组在本机通过 `CAN_CONTROL_DLL` 指定路径。台架参数为设备类型 `4`、通道 `0`、`500 kbit/s`。适配器和 STM32 是台架上的仅有两个节点时，使用 `-BenchCanAck` 构建并烧录固件。使用 `--verify-port` 前，先释放该串口。三条 CLI 都支持相同的实板选项。
 
 ```powershell
 $env:CAN_CONTROL_DLL = 'D:\path\to\ControlCAN.dll'
@@ -37,7 +37,7 @@ uv run --locked python -E src/can_tool.py ambient on --mode hardware --verify-po
 | `confirmation_failed` | DLL 已受理帧，但未得到匹配的串口确认。可能是状态拒绝（如 `SafetyHold`）、总线或串口问题。 |
 | `error` | 命令未执行，例如虚拟联锁拒绝、发送前缺少心跳或适配器调用失败。 |
 
-v0.2 使用带 `motor_cmds`、`actuator_cmds` 和 `last_frame` 的心跳。仅氛围灯可兼容 v0.1 的 `last_ambient`。带 `--verify-port` 时先取心跳基线；no matching confirmation 不应当作物理执行成功。现场发送和回读期间应由单一台架控制总线。
+v0.2 使用带 `motor_cmds`、`actuator_cmds` 和 `last_frame` 的心跳。仅氛围灯可兼容 v0.1 的 `last_ambient`。带 `--verify-port` 时先取心跳基线。硬件模式下返回的业务字段只记录最近获确认的命令，不是当前车况；执行器帧可能改变动力，适配器受理后不再保留旧的动力字段。现场发送和回读期间应由单一台架控制总线。
 
 agent 可同时判断进程退出码和 JSON 的 `status`。本次执行成功返回 `0`，发送或确认失败返回 `1`，CLI 参数错误返回 `2`。
 

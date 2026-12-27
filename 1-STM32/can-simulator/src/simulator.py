@@ -101,6 +101,9 @@ class Truck:
                     result.update(ok=False, status="error", error="SafetyHold rejects motion; leave ALARM mode first.")
             else:
                 self.send(frame_id, payload, counter, result)
+                if frame_id == ACTUATOR_FRAME_ID and result["adapter_accepted"]:
+                    # 限速和联锁都可能改变动力；心跳不是实时动力遥测。
+                    self.state.update(armed=None, throttle=None, steer=None)
                 if result["status"] == "firmware_confirmed":
                     self.state.update(changes)
                 else:

@@ -85,6 +85,21 @@ def test_legacy_serial_compatible_and_counter_wraps(bench):
     assert result["firmware"] == {"can_rx": 0, "ambient_cmds": 0, "last_ambient": "1ABCDE01#00"}
 
 
+def test_hardware_actuator_does_not_leave_an_older_motion_snapshot(bench):
+    truck = Truck(Path("fake.dll"), "fake-port")
+    bench.lines.append(heartbeat(0))
+    bench.after_send = [heartbeat(1, motor=1, frame="1ABCDE02#013C0005")]
+    assert truck.set_motion(True, 60, 0, 5)["status"] == "firmware_confirmed"
+    assert truck.status()["armed"] is True
+
+    bench.lines.append(heartbeat(1, motor=1, frame="1ABCDE02#013C0005"))
+    bench.after_send = [heartbeat(2, motor=1, actuator=1, frame="1ABCDE03#030128")]
+    assert truck.set_actuator("ALARM", True, 40)["status"] == "firmware_confirmed"
+    assert truck.status()["armed"] is None
+    assert truck.status()["throttle"] is None
+    assert truck.status()["actuator_mode"] == "ALARM"
+
+
 def test_adapter_acceptance_is_not_confirmation(bench):
     result = Truck(Path("fake.dll")).set_motion(False, 0, 0, 1)
     assert result["ok"] and result["adapter_accepted"] and result["status"] == "adapter_accepted"
