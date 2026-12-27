@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Protocol
 
 from .backend import CommandOutcome, MockBackend, SimVehicle, TelemetrySnapshot
@@ -122,7 +122,6 @@ class LiveBackend:
         self._observed_at: datetime | None = None
         self._online = False
         self._last_error: ApiError | None = None
-        self._pending: dict[str, Any] | None = None
 
     @property
     def iotda_configured(self) -> bool:
@@ -179,7 +178,7 @@ class LiveBackend:
 
     def _snapshot(self, now: datetime) -> TelemetrySnapshot:
         if self._reported is None:
-            values = _default_live_values(self._config)
+            values = _default_live_values()
             reported_at = None
             online = False
         else:
@@ -304,7 +303,7 @@ class LiveBackend:
                 operation="CreateCommand",
                 cause="paras_mismatch",
             )
-        self._apply_confirmed(command_name, paras, now)
+        self._apply_confirmed(command_name, paras)
         return CommandOutcome(
             status="confirmed",
             result_code=0,
@@ -313,7 +312,7 @@ class LiveBackend:
             completed_at=now,
         )
 
-    def _apply_confirmed(self, command_name: str, paras: dict[str, Any], now: datetime) -> None:
+    def _apply_confirmed(self, command_name: str, paras: dict[str, Any]) -> None:
         """把设备已确认的命令同步进影子缓存，供下一次快照展示。"""
         if self._reported is None:
             return
@@ -396,9 +395,8 @@ def _parse_shadow(response: Any) -> tuple[dict[str, Any], datetime | None]:
     return values, reported_at
 
 
-def _default_live_values(config: IotdaConfig) -> dict[str, Any]:
+def _default_live_values() -> dict[str, Any]:
     """影子尚未上报时给出一份安全的默认读数（上电状态，见契约 4.1–4.2）。"""
-    del config
     return {
         "Temp": None,
         "Humi": None,

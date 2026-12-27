@@ -2,17 +2,19 @@ from __future__ import annotations
 
 import asyncio
 import math
+import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import VERSION
 from .clock import Clock, RealClock, TimestampError, format_iso, parse_iso
 from .commands import validate_command
-from .config import Config, load_config, parse_config
+from .config import Config, parse_config
 from .errors import ApiError, error_response, validation_error
 from .events import validate_detection_event
 from .live import build_backend
@@ -36,14 +38,6 @@ async def _read_object(request: Request, *, allow_empty: bool = False) -> dict[s
     if not isinstance(payload, dict):
         raise validation_error(None, "请求体必须是 JSON 对象")
     return payload
-
-
-def _require_int_range(value: object, field: str, low: int, high: int, *, default: int) -> int:
-    if value is None:
-        return default
-    if type(value) is not int or value < low or value > high:
-        raise validation_error(field, f"必须是 {low}..{high} 的整数")
-    return value
 
 
 def _upstream_error(outcome: Any, truck_id: str, command_name: str) -> ApiError:
@@ -172,8 +166,6 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def handle_unexpected(_: Request, error: Exception):
-        import uuid
-
         return error_response(
             "INTERNAL_ERROR",
             "服务端内部错误",
@@ -240,8 +232,6 @@ def create_app(
         body = await _read_object(request)
         event = validate_detection_event(body, truck_id=truck_id)
         status, response_body = await asyncio.to_thread(service.handle_event, truck_id, event)
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=status, content=response_body)
 
     @app.get("/api/v1/trucks/{truck_id}/events")
