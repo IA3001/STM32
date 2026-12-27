@@ -6,18 +6,20 @@ import vue from '@vitejs/plugin-vue'
 function developmentServer(mode: string) {
   const root = fileURLToPath(new URL('.', import.meta.url))
   const configuredPort = loadEnv(mode, root, 'VUE_DEV_PORT').VUE_DEV_PORT?.trim()
-  if (!configuredPort) return {}
+  const proxy = { '/api': { target: 'http://127.0.0.1:8000', ws: true } }
+  if (!configuredPort) return { proxy }
   const port = Number(configuredPort)
   if (!/^\d+$/.test(configuredPort) || port < 1 || port > 65535) {
     throw new Error('VUE_DEV_PORT must be a whole number from 1 to 65535.')
   }
-  return { port, strictPort: true }
+  return { proxy, port, strictPort: true }
 }
 
 // Vite 配置参考 https://vite.dev/config/
 export default defineConfig(({ command, isPreview, mode }) => ({
   plugins: [vue()],
   server: command === 'serve' && !isPreview ? developmentServer(mode) : undefined,
+  preview: { proxy: developmentServer(mode).proxy },
   build: {
     rolldownOptions: {
       input: {

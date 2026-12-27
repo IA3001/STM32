@@ -184,6 +184,20 @@ export function createTwinApi(options: TwinApiOptions = {}) {
       })
     },
 
+    simulateHelmetAlert(): Promise<unknown> {
+      return post(truckPath('DEMO-01', 'events'), {
+        event_id: crypto.randomUUID(),
+        truck_id: 'DEMO-01',
+        scenario: 'HELMET',
+        event_type: 'NO_HELMET',
+        severity: 'CRITICAL',
+        label: 'head',
+        frame_source: 'sample',
+        occurred_at: new Date().toISOString(),
+        debounce: { confirm_frames: 3, cooldown_ms: 3000, suppressed_count: 0 },
+      })
+    },
+
     reportGeofence(truckId: TruckId, event: GeofenceEventRequest): Promise<GeofenceResponse> {
       return post<GeofenceResponse>(truckPath(truckId, 'geofence-events'), event)
     },

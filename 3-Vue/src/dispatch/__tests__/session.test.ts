@@ -82,9 +82,9 @@ function makeAlert(): AlertRecord {
 
 class FakeSocket implements SocketLike {
   onopen: ((event: unknown) => void) | null = null
-  onmessage: ((event: { data: unknown }) => void) | null = null
-  onerror: ((event: unknown) => void) | null = null
-  onclose: ((event: unknown) => void) | null = null
+  onmessage: ((event: MessageEvent<unknown>) => void) | null = null
+  onerror: ((event: Event) => void) | null = null
+  onclose: ((event: CloseEvent) => void) | null = null
   closed = false
 
   close() {
@@ -92,15 +92,15 @@ class FakeSocket implements SocketLike {
   }
 
   emitMessage(message: unknown) {
-    this.onmessage?.({ data: typeof message === 'string' ? message : JSON.stringify(message) })
+    this.onmessage?.(new MessageEvent('message', { data: typeof message === 'string' ? message : JSON.stringify(message) }))
   }
 
   emitClose() {
-    this.onclose?.({})
+    this.onclose?.(new Event('close') as CloseEvent)
   }
 
   emitError() {
-    this.onerror?.({})
+    this.onerror?.(new Event('error'))
   }
 }
 

@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from 'vue'
 import type { SimulationStatus } from './simulation'
 import { mountViewport, type WorldView } from './viewport'
-import { zoneById } from './geofence'
+import type { GeofenceEventRequest, TimelineEntry } from '../contracts'
+import DispatchPanel from '../dispatch/DispatchPanel.vue'
+import { createTwinApi, TwinApiError } from '../dispatch/api'
+import { initialDispatchState, offlineTrucks, timelineFromAlert } from '../dispatch/model'
+import { createTwinSession } from '../dispatch/session'
+import { zoneById, zonesAt } from './geofence'
 import type { SceneStatus } from './fleetScene'
 import './world.css'
 
@@ -34,19 +39,97 @@ const cruiseEnabled = ref(false)
 const sceneStatus = ref<SceneStatus>({ zones: [], speedLimitPct: 100, cruising: false })
 const status = ref<SimulationStatus>({ mode: 'observe', speedKmh: 0, interaction: 'approach' })
 let viewport: ReturnType<typeof mountViewport> | undefined
+const api = createTwinApi()
+const dispatch = shallowRef({ ...initialDispatchState(), trucks: offlineTrucks(new Date().toISOString()) })
+const zoneFeedback = ref('')
+const unmappedAlert = ref(false)
+let reportQueue = Promise.resolve()
+let connectionEpoch = 0
+const demo = computed(() => dispatch.value.trucks.find((truck) => truck.truck_id === 'DEMO-01'))
+const connectionLabel = computed(() => {
+  if (dispatch.value.connection === 'connecting') return '连接孪生服务'
+  if (dispatch.value.connection === 'offline') return '离线仿真 · 本机样例'
+  return dispatch.value.mode === 'mock' ? '在线 · 本机 Mock' : '在线 · Live'
+})
+
+function reportFence(event: GeofenceEventRequest) {
+  const epoch = connectionEpoch
+  if (dispatch.value.connection !== 'online' || !demo.value) return Promise.resolve()
+  reportQueue = reportQueue.then(async () => {
+    if (epoch !== connectionEpoch) return
+    try {
+      const reply = await api.reportGeofence('DEMO-01', event)
+      if (epoch !== connectionEpoch) return
+      const outcomes = reply.commands.map((command) => {
+        const limit = command.paras.speed_limit_pct
+        const detail = limit == null ? '' : ` ${limit}%`
+        return `${command.command_name}${detail} · ${command.status}${command.error_code ? ` · ${command.error_code}` : ''}`
+      })
+      zoneFeedback.value = `${event.event === 'enter' ? '进入' : '离开'} ${event.zone}${outcomes.length ? ` · ${outcomes.join(' / ')}` : ' · 已同步'}`
+    } catch (cause) {
+      if (epoch === connectionEpoch) {
+        zoneFeedback.value = `围栏上报失败 · ${cause instanceof TwinApiError ? cause.message : String(cause)}`
+      }
+    }
+  })
+  return reportQueue
+}
+
+const session = createTwinSession({
+  api,
+  wsUrl: `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/v1/ws`,
+  createSocket: (url) => new WebSocket(url),
+  onState(next) {
+    const wasOnline = dispatch.value.connection === 'online' && !!demo.value
+    dispatch.value = next
+    const online = next.connection === 'online' && !!demo.value
+    if (wasOnline !== online) {
+      connectionEpoch += 1
+      reportQueue = Promise.resolve()
+      if (!online) {
+        setCruise(false)
+        zoneFeedback.value = ''
+      }
+    }
+    viewport?.setFleet(next.trucks, online)
+    if (online && !wasOnline) {
+      const position = viewport?.position()
+      const remote = demo.value?.zones ?? []
+      if (position) {
+        const local = zonesAt(position.x, position.z)
+        const at = new Date().toISOString()
+        for (const zone of remote.filter((entry) => !local.includes(entry))) void reportFence({ zone, event: 'exit', position, at })
+        for (const zone of local.filter((entry) => !remote.includes(entry))) void reportFence({ zone, event: 'enter', position, at })
+      }
+    }
+  },
+  onAlert: (alert) => viewport?.markAlert(timelineFromAlert(alert)),
+})
+
+function locateAlert(entry: TimelineEntry) {
+  unmappedAlert.value = !viewport?.focusAlert(entry.event_id)
+  if (!unmappedAlert.value) view.value = 'overview'
+}
 
 onMounted(() => {
-  if (!host.value) return
   try {
+    if (!host.value) return
     viewport = mountViewport(host.value, (next) => { status.value = next }, releaseControl,
-      (next) => { sceneStatus.value = next }, async () => undefined)
+      (next) => { sceneStatus.value = next }, reportFence)
+    viewport.setFleet(dispatch.value.trucks, false)
   } catch (cause) {
     console.error('启动矿区场景失败', cause)
     error.value = '无法启动 3D 场景，请检查浏览器的 WebGL 2 支持与图形加速设置。'
+  } finally {
+    session.start()
   }
 })
 
-onUnmounted(() => viewport?.dispose())
+onUnmounted(() => {
+  connectionEpoch += 1
+  session.stop()
+  viewport?.dispose()
+})
 
 function selectView(next: WorldView) {
   viewport?.setView(next)
@@ -88,15 +171,15 @@ function interact() {
     </a>
     <nav aria-label="项目模块">
       <a href="./" aria-current="page">矿区仿真</a>
-      <a href="./telemetry.html">车况样例</a>
+      <a href="./telemetry.html">实时车况</a>
       <a v-if="canBenchUrl" :href="canBenchUrl">CAN 台架</a>
     </nav>
   </header>
 
   <main class="world">
     <div class="world-heading">
-      <h1>矿区仿真</h1>
-      <span class="local-status"><span aria-hidden="true"></span>本地场景</span>
+      <h1>矿区调度大屏</h1>
+      <span class="local-status"><span aria-hidden="true"></span>{{ connectionLabel }}</span>
     </div>
 
     <div class="world-layout">
@@ -108,11 +191,12 @@ function interact() {
           <template v-else-if="view === 'follow'">跟随 {{ status.mode === 'drive' ? 'DEMO-01' : '当前角色' }}</template>
           <template v-else>DEMO-01 · {{ view === 'cabin' ? '驾驶舱镜头' : '前方道路镜头' }}</template>
         </div>
+        <div v-if="demo?.task?.status === 'SAFETY_HOLD' || demo?.telemetry.SafetyHold" class="viewport-alert" role="alert">DEMO-01 · SAFETY_HOLD</div>
       </section>
       <aside class="controls" aria-label="场景控制">
         <div class="vehicle">
           <div>
-            <div class="vehicle-label">示例矿卡</div>
+            <div class="vehicle-label">场景车辆</div>
             <p class="vehicle-id">DEMO-01</p>
           </div>
           <div class="vehicle-speed" aria-label="当前车速">
@@ -149,7 +233,8 @@ function interact() {
           <button type="button" :aria-pressed="cruiseEnabled" :disabled="!!error" @click="setCruise(!cruiseEnabled)">
             {{ cruiseEnabled ? '暂停场景巡航' : '启动场景巡航' }}
           </button>
-          <p class="keyboard">场景限速 {{ sceneStatus.speedLimitPct }}% · {{ sceneStatus.zones.map((id) => zoneById(id)?.label).join(' / ') || '围栏外' }}</p>
+          <p v-if="zoneFeedback" class="keyboard" role="status">{{ zoneFeedback }}</p>
+          <p class="keyboard" role="status">场景限速 {{ sceneStatus.speedLimitPct }}% · {{ sceneStatus.zones.map((id) => zoneById(id)?.label).join(' / ') || '围栏外' }}</p>
         </section>
         <section aria-labelledby="camera-heading">
           <h2 id="camera-heading">观察视角</h2>
@@ -174,6 +259,9 @@ function interact() {
             重置全局视角
           </button>
         </section>
+        <DispatchPanel :state="dispatch" :api="api" :mapped-here="sceneStatus.zones.includes('LOAD_ZONE') || (demo?.zones.includes('LOAD_ZONE') ?? false)"
+          @dispatched="setCruise(true)" @locate="locateAlert" />
+        <p v-if="unmappedAlert" class="operation-feedback" role="status">此历史告警没有可用的场景坐标。</p>
       </aside>
     </div>
   </main>

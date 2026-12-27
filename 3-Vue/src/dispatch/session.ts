@@ -11,10 +11,9 @@ import {
 } from './model'
 
 export interface SocketLike {
-  onopen: ((event: unknown) => void) | null
-  onmessage: ((event: { data: unknown }) => void) | null
-  onerror: ((event: unknown) => void) | null
-  onclose: ((event: unknown) => void) | null
+  onmessage: ((event: MessageEvent<unknown>) => void) | null
+  onerror: ((event: Event) => void) | null
+  onclose: ((event: CloseEvent) => void) | null
   close(): void
 }
 
