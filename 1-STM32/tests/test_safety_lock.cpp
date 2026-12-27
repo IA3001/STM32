@@ -39,6 +39,35 @@ std::string actuator(std::string_view mode, bool alarm)
 
 }  // 匿名命名空间
 
+TEST(failed_motor_initialization_keeps_mqtt_can_lamps_and_telemetry_locked)
+{
+    FakePort port(false);
+    TruckCore core(port);
+    core.init(0);
+    core.setCloudSubscribed(true, 1);
+
+    CHECK_EQ(enable(core, true, 10).code, ResultCode::Rejected);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":2})");
+    CHECK_EQ(motion(core, 40, 0, 500, 20).code, ResultCode::Rejected);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":2})");
+    CHECK(!core.onCanFrame(test::canFrame(0x1ABCDE02, "013C0005"), 30));
+    core.reportCanHeartbeat();
+    CHECK(port.lastLine().find("motor_cmds=0") != std::string::npos);
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().rightWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().lampMask, 18);
+    core.reportProperties(31);
+    CHECK(port.lastReport().find(R"("MotorArmed":false,"SpeedPct":0)") != std::string::npos);
+    CHECK(port.lastReport().find(R"("SafetyHold":false,"LampMask":18)") != std::string::npos);
+
+    CHECK_EQ(enable(core, false, 40).code, ResultCode::Executed);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"armed":false}})");
+    CHECK(core.onCanFrame(test::canFrame(0x1ABCDE02, "003C0005"), 50));
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().rightWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().lampMask, 18);
+}
+
 TEST(watchdog_zeroes_the_wheels_when_the_accepted_duration_elapses_and_keeps_drive_armed)
 {
     FakePort port;

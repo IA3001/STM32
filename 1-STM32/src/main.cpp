@@ -70,6 +70,8 @@ public:
 
     bool takeLight(uint8_t &lightPct) { return light_.consume(lightPct); }
 
+    bool motorReady() const override { return motorReady_; }
+
     void applyOutputs(const smartmine::ActuatorOutputs &outputs) override
     {
         ambient_.setMode(outputs.ambient, HAL_GetTick());

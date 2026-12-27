@@ -77,6 +77,8 @@ constexpr bool operator!=(const ActuatorOutputs &a, const ActuatorOutputs &b)
 
 class HardwarePort {
 public:
+    // 启动自检的固定结果，只有复位后才能重新初始化动力。
+    virtual bool motorReady() const = 0;
     // init() 时先下发完整的上电状态，之后只在任一项变化时再次调用。
     virtual void applyOutputs(const ActuatorOutputs &outputs) = 0;
     // 命令回执，发到 $oc/devices/{id}/sys/commands/response/request_id={requestId}，QoS 0。

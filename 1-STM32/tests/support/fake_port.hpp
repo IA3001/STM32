@@ -69,6 +69,8 @@ namespace test {
 
 class FakePort final : public HardwarePort {
 public:
+    explicit FakePort(bool motorReady = true) : motorReady_(motorReady) {}
+    bool motorReady() const override { return motorReady_; }
     void applyOutputs(const ActuatorOutputs &outputs) override
     {
         outputs_ = outputs;
@@ -102,6 +104,7 @@ public:
     std::string lastLine() const { return lines_.empty() ? std::string() : lines_.back(); }
 
 private:
+    bool motorReady_;
     ActuatorOutputs outputs_;
     int applyCount_ = 0;
     std::vector<std::pair<std::string, std::string>> receipts_;

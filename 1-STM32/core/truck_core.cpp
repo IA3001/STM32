@@ -158,9 +158,11 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
         applyCommand(command, nowMs);
     } else if (const auto motor = decodeMotorCan(frame); motor && !safetyHold_) {
         command.kind = CommandKind::CarEnable;
-        ++motorCommands_;
         command.armed = motor->armed;
-        applyCommand(command, nowMs);
+        if (applyCommand(command, nowMs) != ResultCode::Executed) {
+            return false;
+        }
+        ++motorCommands_;
         if (motor->armed) {
             command.kind = CommandKind::VehicleMotion;
             command.throttle = motor->throttle;
@@ -236,8 +238,8 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
 {
     switch (command.kind) {
     case CommandKind::CarEnable:
-        if (command.armed && safetyHold_) {
-            return ResultCode::Rejected;  // 先把 mode 切出 ALARM 解除联锁
+        if (command.armed && (safetyHold_ || !port_.motorReady())) {
+            return ResultCode::Rejected;
         }
         motorArmed_ = command.armed;
         if (!motorArmed_) {
