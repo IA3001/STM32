@@ -1,6 +1,10 @@
 # 串口 MCP 接入说明
 
-串口 MCP 由运行环境提供，仓库不复制其服务端二进制或供应商实现。仓库只约定调用顺序和本机配置格式，便于其他小组让 AI 使用同一套调试流程。
+## 上游项目
+
+本项目当前使用的串口 MCP 是 GitHub 上的 [`qarnet/serial-mcp`](https://github.com/qarnet/serial-mcp)。它提供 `list_ports`、`open`、`read`、`write`、`transact`、`capture_boot`、设备 profile、日志导出和串口资源等能力。仓库 README 中的工具目录与本机运行时的工具名一致。
+
+串口 MCP 由运行环境提供，仓库不复制其服务端二进制。其他小组应直接从上游项目安装或下载对应平台版本，再使用本仓库约定的调用顺序和本机配置格式。
 
 ## 推荐调用顺序
 
@@ -9,6 +13,10 @@
 3. 启动后用 `read` 或 `capture_boot` 读取启动日志
 4. 请求/响应协议使用 `transact`，单向输出使用 `write`
 5. 结束时调用 `get_log` 或 `export_log` 保存证据，再调用 `close`
+
+## 安装参考
+
+Windows 可以从上游项目的 Releases 下载对应的 Windows 可执行文件并放入 PATH，也可以按上游 README 使用 Cargo 安装。安装后先运行 `serial-mcp --help`，再在 AI 客户端中把 MCP 命令指向 `serial-mcp`。
 
 ## 配置模板
 

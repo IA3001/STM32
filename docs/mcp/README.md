@@ -4,7 +4,7 @@
 
 ## 包含内容
 
-- `serial-mcp-setup.md` 说明串口 MCP 的发现、打开、读写和日志采集流程
+- `serial-mcp-setup.md` 说明上游项目、安装方式、发现、打开、读写和日志采集流程
 - `serial-mcp-config.example.json` 串口参数模板
 - `huawei-iotda-mcp-setup.md` 华为云 IoTDA MCP 的安装、配置和只读验证流程
 - `huawei-iotda-mcp-config.example.json` IoTDA 配置模板
