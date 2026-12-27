@@ -15,7 +15,7 @@ from . import VERSION
 from .clock import Clock, RealClock, TimestampError, format_iso, parse_iso
 from .commands import validate_command
 from .config import Config, parse_config
-from .errors import ApiError, error_response, validation_error
+from .errors import ApiError, error_response, require_command_confirmation, validation_error
 from .events import validate_detection_event
 from .live import build_backend
 from .service import GEOFENCE_EVENTS, GEOFENCE_ZONES, Hub, Service, require_truck
@@ -38,51 +38,6 @@ async def _read_object(request: Request, *, allow_empty: bool = False) -> dict[s
     if not isinstance(payload, dict):
         raise validation_error(None, "请求体必须是 JSON 对象")
     return payload
-
-
-def _upstream_error(outcome: Any, truck_id: str, command_name: str) -> ApiError:
-    code = outcome.error_code or "IOTDA_ERROR"
-    if code == "VEHICLE_OFFLINE":
-        return ApiError(
-            "VEHICLE_OFFLINE",
-            "设备离线，命令未送达",
-            {
-                "truck_id": truck_id,
-                "device_id": outcome.device_id,
-                "iotda_error_code": outcome.iotda_code,
-            },
-        )
-    if code == "IOTDA_TIMEOUT":
-        details: dict[str, Any] = {"command_name": command_name}
-        if outcome.iotda_code:
-            details["iotda_error_code"] = outcome.iotda_code
-        if outcome.cause:
-            details["cause"] = outcome.cause
-        return ApiError("IOTDA_TIMEOUT", "设备在 20 秒内没有回执" if outcome.iotda_code else "IoTDA 请求超时", details)
-    if code == "UNAUTHORIZED":
-        return ApiError(
-            "UNAUTHORIZED",
-            "IoTDA 凭据无效或已过期，请重新导入",
-            {"http_status": 401, "operation": outcome.operation},
-        )
-    if code == "FORBIDDEN":
-        return ApiError(
-            "FORBIDDEN",
-            "IoTDA 拒绝访问：IAM 身份缺少命令下发权限",
-            {"http_status": 403, "operation": outcome.operation},
-        )
-    if code == "NOT_FOUND":
-        return ApiError(
-            "NOT_FOUND",
-            "IoTDA 设备 ID 不存在",
-            {"http_status": 404, "operation": outcome.operation},
-        )
-    details: dict[str, Any] = {"operation": outcome.operation, "cause": outcome.cause or outcome.iotda_code or code}
-    if outcome.http_status is not None:
-        details["http_status"] = outcome.http_status
-    if outcome.iotda_code:
-        details["iotda_error_code"] = outcome.iotda_code
-    return ApiError("IOTDA_ERROR", "IoTDA 请求失败", details)
 
 
 def create_app(
@@ -371,18 +326,7 @@ def create_app(
         outcome, completed_at = await asyncio.to_thread(
             service.control_proxy, truck_id, normalized["command_name"], normalized["paras"]
         )
-        if outcome.status == "rejected":
-            raise ApiError(
-                "VEHICLE_REJECTED",
-                "设备拒绝执行命令",
-                {
-                    "command_name": normalized["command_name"],
-                    "result_code": outcome.result_code,
-                    "response": outcome.response_paras,
-                },
-            )
-        if outcome.status == "failed":
-            raise _upstream_error(outcome, truck_id, normalized["command_name"])
+        require_command_confirmation(outcome, truck_id, normalized["command_name"])
         return {
             "command_id": outcome.command_id,
             "service_id": normalized["service_id"],

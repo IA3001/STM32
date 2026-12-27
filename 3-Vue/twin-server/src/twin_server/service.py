@@ -8,7 +8,7 @@ from typing import Any
 
 from .backend import BASE_POLICY
 from .clock import format_iso
-from .errors import ApiError, validation_error
+from .errors import ApiError, require_command_confirmation, validation_error
 
 KNOWN_TRUCKS = ("DEMO-01", "SIM-02")
 RUNNING_STATES = ("TO_LOAD", "LOADING", "HAULING", "DUMPING")
@@ -307,6 +307,9 @@ class Service:
                     {"task_id": task.task_id, "truck_id": task.truck_id, "status": task.status},
                 )
             truck = self.trucks[task.truck_id]
+            clear = self._run_command(truck, "ActuatorAction", {"mode": "IDLE", "alarm": False}, now)
+            require_command_confirmation(clear, truck.truck_id, "ActuatorAction")
+            now = self.clock.now()
             target = task.held_from
             restart_dwell: str | None = None
             if target == "LOADING":
@@ -337,7 +340,6 @@ class Service:
                 if zone not in truck.zones:
                     truck.zone_saved.pop(zone, None)
             self.emit_task_update(task)
-            self._run_command(truck, "ActuatorAction", {"mode": "IDLE", "alarm": False}, now)
             return task.to_dict()
 
     # ---------- 命令 ----------

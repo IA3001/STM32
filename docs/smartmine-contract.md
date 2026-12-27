@@ -940,7 +940,7 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 
 ### 6.13 安全解除 `POST /api/v1/tasks/{task_id}/release`
 
-安全员确认后调用。任务回到 `held_from` 记录的阶段，没有可恢复的阶段时回到 `IDLE`。同时下发 `ActuatorAction{mode:"IDLE",alarm:false}` 解除车端联锁，但不会重新解锁动力。任务不在 `SAFETY_HOLD` 时返回 409 `CONFLICT`。
+安全员确认后调用。先下发 `ActuatorAction{mode:"IDLE",alarm:false}` 解除车端联锁，收到符合 [2.3](#23-命令公共规则) 的设备确认回执（Mock 本地执行成功）后，任务才回到 `held_from` 记录的阶段，没有可恢复的阶段时回到 `IDLE`；不会重新解锁动力。回执未确认、设备拒绝或上游失败时，任务仍处于 `SAFETY_HOLD`，并返回 [第 11 节](#11-错误码表) 的对应错误。任务不在 `SAFETY_HOLD` 时返回 409 `CONFLICT`。
 
 ```json
 {"operator":"safety-01","note":"已确认装卸区无人滞留"}

@@ -180,6 +180,55 @@ def test_live_shadow_tolerates_string_values_from_platform(live_factory):
     assert demo["telemetry"]["LampMask"] == 2
 
 
+@pytest.mark.parametrize(
+    "result_code, error_code, expected_status, expected_code",
+    [
+        (0, None, 502, "IOTDA_ERROR"),  # 接到同步响应，但没有设备回显
+        (2, None, 409, "VEHICLE_REJECTED"),
+        (0, "IOTDA.014016", 503, "VEHICLE_OFFLINE"),
+        (0, "IOTDA.014111", 504, "IOTDA_TIMEOUT"),
+    ],
+)
+def test_live_release_failure_retains_hold_without_ws_recovery(
+    live_factory, result_code, error_code, expected_status, expected_code
+):
+    def handler(operation, request):
+        if operation == "ShowDeviceShadow":
+            return _shadow_response()
+        if request.body.paras == {"mode": "IDLE", "alarm": False}:
+            return _command_response(result_code=result_code, error_code=error_code)
+        return _command_response(paras=request.body.paras)
+
+    client, _, fake = live_factory(handler)
+    with client, client.websocket_connect("/api/v1/ws") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        task = client.post("/api/v1/tasks", json={"truck_id": "DEMO-01", "task_type": "HAUL"}).json()
+        task_url = f"/api/v1/tasks/{task['task_id']}"
+        assert ws.receive_json()["data"]["task"]["status"] == "TO_LOAD"
+        assert client.post("/api/v1/control-proxy", json={
+            "truck_id": "DEMO-01", "service_id": "SmartCockpit",
+            "command_name": "CarEnable", "paras": {"armed": False},
+        }).status_code == 200
+        held = ws.receive_json()["data"]["task"]
+        assert held["status"] == "SAFETY_HOLD"
+
+        release = client.post(f"{task_url}/release", json={})
+        assert release.status_code == expected_status
+        assert release.json()["error"]["code"] == expected_code
+        assert client.get(task_url).json() == held
+        assert client.post("/api/v1/trucks/DEMO-01/camera-links", json={
+            "cab_frame_id": "cab-1", "road_frame_id": "road-1", "captured_at": task["created_at"],
+        }).status_code == 200
+        assert ws.receive_json()["type"] == "camera.link"
+
+    assert [(request.body.command_name, request.body.paras) for name, request in fake.calls
+            if name == "CreateCommand"] == [
+        ("CarEnable", {"armed": False}),
+        ("ActuatorAction", {"mode": "ALARM", "alarm": True}),
+        ("ActuatorAction", {"mode": "IDLE", "alarm": False}),
+    ]
+
+
 def test_live_control_proxy_sends_command_and_reports_confirmed(live_factory):
     paras = {"throttle": 40, "steer": 0, "duration_ms": 300}
 
