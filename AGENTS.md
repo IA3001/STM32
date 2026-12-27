@@ -47,7 +47,8 @@
 
 - 本地先运行受影响模块的测试和构建，再提交 PR。
 - 跨端契约改动后运行 `python -I tools/check_contract.py`。
-- GitHub Actions 当前检查跨端契约、STM32 宿主测试、STM32 默认和台架 ACK 交叉编译、Android 单测/Debug 构建/Lint、Vue 测试/构建和孪生服务 pytest。
+- GitHub Actions 默认只检查跨端契约和 STM32 宿主机 CTest，运行在 `windows-latest`，使用预装的 MinGW 进行 x64 宿主编译，保持与团队的 Windows 11 x64 开发环境一致。
+- Android、Vue、孪生服务和 STM32 ARM 交叉编译由对应模块的 PR、本地脚本或手动 workflow 验证，不阻塞每个小 PR 的轻量检查。
 - CI 不连接真实设备、不烧录、不访问真实 IoTDA、不操作 CAN 总线，也不替代平板、语音板和实车验收。
 - 软件测试、仿真、串口回读、云端回执、平板相机和实车结果分开记录，不能把 Mock 或历史日志当作本轮实物证据。
 - 涉及烧录、CAN 或实车命令时，使用 Issue 指定的设备和环境。烧录流程见 [`docs/firmware-flashing.md`](docs/firmware-flashing.md)。
