@@ -68,7 +68,7 @@ h1 { margin: 0; font-size: 1.55rem; font-weight: 650; }
 
 .world-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 248px;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 350px);
   gap: 16px;
   align-items: start;
 }
@@ -142,3 +142,27 @@ h1 { margin: 0; font-size: 1.55rem; font-weight: 650; }
   .world-layout { grid-template-columns: minmax(0, 1fr); }
   .viewport { height: 57dvh; min-height: 310px; }
 }
+
+@media (min-width: 701px) {
+  .viewport { position: sticky; top: 12px; }
+}
+
+.dispatch section + section { border-top: 1px solid var(--line); }
+.dispatch-target { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 0.85rem; }
+.dispatch-target select { padding: 6px; border: 1px solid var(--line); border-radius: 4px; background: #242c29; color: inherit; font: inherit; }
+.dispatch-actions, .view-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dispatch-actions { display: grid; gap: 6px; }
+.fleet-truck + .fleet-truck { margin-top: 12px; }
+.fleet-truck { padding: 10px; border: 1px solid var(--line); border-radius: 5px; background: #242c29; }
+.fleet-truck h3, .fleet-truck p { margin: 0 0 5px; }
+.fleet-truck small, .fleet-truck time, .dispatch-feed small, .dispatch-feed time { color: var(--muted); font-size: 0.75rem; overflow-wrap: anywhere; }
+.fleet-truck p, .dispatch-feed li, .fleet-truck dl { font-size: 0.81rem; }
+.fleet-truck dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; margin: 9px 0 0; }
+.fleet-truck dt { color: var(--muted); }
+.fleet-truck dd { margin: 0; }
+.dispatch-feed { list-style: none; padding: 0; margin: 0; max-height: 19rem; overflow: auto; }
+.dispatch-feed li { display: grid; gap: 3px; border-bottom: 1px solid var(--line); padding: 8px 0; }
+.operation-feedback { margin: 8px 0 0; color: var(--accent); font-size: 0.82rem; overflow-wrap: anywhere; }
+.danger, .controls button.danger:enabled { color: #ff8c94; }
+.controls button.danger:enabled { border-color: #a94650; }
+.viewport-alert { position: absolute; top: 14px; left: 14px; border: 1px solid #f35660; border-radius: 4px; background: #59181ced; padding: 8px 12px; pointer-events: none; }

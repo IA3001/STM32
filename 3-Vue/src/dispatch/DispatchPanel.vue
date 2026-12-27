@@ -1,0 +1,171 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import type { CommandName, TimelineEntry, TruckId } from '../contracts'
+import { TRUCK_IDS } from '../contracts'
+import { zoneById } from '../world/geofence'
+import { TwinApiError, type TwinApi } from './api'
+import { eventTypeLabel, sourceLabel, taskStatusLabel, taskTypeLabel, type DispatchState } from './model'
+
+const props = defineProps<{ state: DispatchState; api: TwinApi; mappedHere: boolean }>()
+const emit = defineEmits<{ dispatched: []; locate: [event: TimelineEntry] }>()
+const selected = ref<TruckId>('DEMO-01')
+const busy = ref(false)
+const confirmingRelease = ref(false)
+const feedback = ref('')
+const failure = ref(false)
+const online = computed(() => props.state.connection === 'online')
+const demo = computed(() => props.state.trucks.find((truck) => truck.truck_id === 'DEMO-01'))
+const current = computed(() => props.state.trucks.find((truck) => truck.truck_id === selected.value))
+const demoTask = computed(() => demo.value?.task)
+const task = computed(() => current.value?.task)
+const taskActive = (status?: string) => !!status && status !== 'COMPLETED' && status !== 'IDLE'
+const demoHeld = computed(() => demoTask.value?.status === 'SAFETY_HOLD' || demo.value?.telemetry.SafetyHold === true)
+const selectedHeld = computed(() => task.value?.status === 'SAFETY_HOLD' || current.value?.telemetry.SafetyHold === true)
+const canSend = computed(() => online.value && !busy.value)
+const fleetAvailable = computed(() => canSend.value && !!current.value)
+const demoOnline = computed(() => canSend.value && demo.value?.online === true)
+const canRelease = computed(() => fleetAvailable.value && selectedHeld.value &&
+  (task.value?.status === 'SAFETY_HOLD' || selected.value === 'DEMO-01'))
+watch([selected, canRelease], () => { confirmingRelease.value = false })
+
+async function run(action: () => Promise<string>) {
+  if (!canSend.value) return
+  busy.value = true
+  failure.value = false
+  feedback.value = ''
+  try {
+    feedback.value = await action()
+  } catch (error) {
+    failure.value = true
+    feedback.value = error instanceof TwinApiError ? `${error.code} · ${error.message}` : '请求失败，请检查网络连接'
+  } finally {
+    busy.value = false
+  }
+}
+
+function dispatch(type: 'HAUL' | 'INSPECT') {
+  const truckId = selected.value
+  void run(async () => {
+    const created = await props.api.dispatchTask({ truck_id: truckId, task_type: type })
+    if (truckId === 'DEMO-01') emit('dispatched')
+    return `已派发 ${taskTypeLabel(type)} · ${created.task_id}`
+  })
+}
+
+function reset() {
+  const id = task.value?.task_id
+  if (id) void run(async () => `${(await props.api.resetTask(id)).task_id} 已复位至 IDLE`)
+}
+
+function release() {
+  const active = task.value
+  if (!canRelease.value || !confirmingRelease.value) return
+  confirmingRelease.value = false
+  if (active?.status === 'SAFETY_HOLD') {
+    void run(async () => {
+      const released = await props.api.releaseTask(active.task_id)
+      return `任务已恢复至 ${released.status}，请核对车端安全锁读数`
+    })
+  } else if (selected.value === 'DEMO-01') {
+    control('ActuatorAction', { mode: 'IDLE', alarm: false })
+  }
+}
+
+function control(name: CommandName, parameters: Record<string, unknown>) {
+  void run(async () => {
+    const response = await props.api.controlProxy('DEMO-01', name, parameters)
+    return `${response.command_name} · 回执 ${response.result_code} · ${response.completed_at}`
+  })
+}
+
+function simulateHelmetAlert() {
+  if (props.state.mode !== 'mock') return
+  void run(async () => {
+    await props.api.simulateHelmetAlert()
+    return '本机模拟告警已受理'
+  })
+}
+</script>
+
+<template>
+  <div class="dispatch">
+    <section aria-labelledby="dispatch-heading">
+      <h2 id="dispatch-heading">调度与主动安全</h2>
+      <label class="dispatch-target">调度车辆
+        <select v-model="selected">
+          <option v-for="truckId in TRUCK_IDS" :key="truckId" :value="truckId">{{ truckId }}</option>
+        </select>
+      </label>
+      <div class="dispatch-actions">
+        <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status) || (selected === 'DEMO-01' && mappedHere)" @click="dispatch('HAUL')">派发运石</button>
+        <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status)" @click="dispatch('INSPECT')">派发巡检</button>
+        <button type="button" :disabled="!fleetAvailable || !task || selectedHeld || task.status === 'IDLE'" @click="reset">复位任务</button>
+        <button type="button" :disabled="!canRelease" :aria-expanded="confirmingRelease" @click="confirmingRelease = !confirmingRelease">安全解除</button>
+      </div>
+      <div v-if="confirmingRelease">
+        <p class="keyboard">请确认 {{ selected }} 的现场风险已解除。</p>
+        <div class="dispatch-actions">
+          <button type="button" @click="release">确认解除联锁</button>
+          <button type="button" @click="confirmingRelease = false">取消</button>
+        </div>
+      </div>
+      <p v-if="mappedHere && selected === 'DEMO-01'" class="keyboard">驶离装料位后可派发运石。</p>
+      <p v-if="!online" class="keyboard">离线仿真可用。派车和车端控制需要孪生服务连接。</p>
+      <p v-if="feedback" class="operation-feedback" :class="{ danger: failure }" role="status">{{ feedback }}</p>
+    </section>
+
+    <section aria-labelledby="fleet-heading">
+      <h2 id="fleet-heading">车队遥测</h2>
+      <article v-for="truck in state.trucks" :key="truck.truck_id" class="fleet-truck">
+        <h3>{{ truck.truck_id }} <small>{{ truck.kind === 'real' ? '实车映射' : '仿真辅车' }}</small></h3>
+        <p>{{ sourceLabel(truck.telemetry_source.kind) }} · {{ truck.online ? '在线' : '离线' }}</p>
+        <time :datetime="truck.telemetry_source.reported_at ?? truck.telemetry_source.observed_at">
+          {{ truck.telemetry_source.reported_at ?? truck.telemetry_source.observed_at }}
+        </time>
+        <dl>
+          <dt>温度 / 湿度</dt><dd>{{ truck.telemetry.Temp ?? '—' }} °C / {{ truck.telemetry.Humi ?? '—' }} %</dd>
+          <dt>光照 / 风扇</dt><dd>{{ truck.telemetry.LightPct ?? '—' }} % / {{ truck.telemetry.FanPct ?? '—' }} %</dd>
+          <dt>动力 / 输出</dt><dd>{{ truck.telemetry.MotorArmed == null ? '—' : truck.telemetry.MotorArmed ? '使能' : '锁定' }} / {{ truck.telemetry.SpeedPct ?? '—' }} %</dd>
+          <dt>安全锁 / 动作</dt><dd :class="{ danger: truck.telemetry.SafetyHold || truck.task?.status === 'SAFETY_HOLD' }">{{ truck.telemetry.SafetyHold == null ? '—' : truck.telemetry.SafetyHold ? '联锁' : '无联锁' }} / {{ truck.telemetry.ActuatorMode ?? '—' }}</dd>
+          <dt>服务端围栏</dt><dd>{{ truck.zones.map((zone) => zoneById(zone)?.label ?? zone).join(' / ') || '无' }}</dd>
+          <dt>服务端限速</dt><dd>{{ truck.policy.speed_limit_pct }}%</dd>
+        </dl>
+      </article>
+    </section>
+
+    <section aria-labelledby="control-proxy-heading">
+      <h2 id="control-proxy-heading">DEMO-01 车端控制</h2>
+      <div class="dispatch-actions">
+        <button type="button" :disabled="!demoOnline || demo?.telemetry.AmbientOn == null" @click="control('AmbientStrip', { on: !demo?.telemetry.AmbientOn })">{{ demo?.telemetry.AmbientOn ? '关闭氛围灯' : '开启氛围灯' }}</button>
+        <button type="button" class="danger" :disabled="!canSend || !demo" @click="control('CarEnable', { armed: false })">急停</button>
+        <button v-for="[mode, label] in [['LOAD', '装料灯'], ['DUMP', '卸料灯'], ['IDLE', '结束装卸']]" :key="mode" type="button" :disabled="!demoOnline || demoHeld" @click="control('ActuatorAction', { mode, alarm: false })">{{ label }}</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="tasks-heading">
+      <h2 id="tasks-heading">任务列表</h2>
+      <p v-if="!state.tasks.length" class="keyboard">暂无任务</p>
+      <ul v-else class="dispatch-feed">
+        <li v-for="item in state.tasks.slice(0, 12)" :key="item.task_id">
+          <strong>{{ item.truck_id }} · {{ taskTypeLabel(item.task_type) }}</strong>
+          <span :class="{ danger: item.status === 'SAFETY_HOLD' }">{{ item.status }} · {{ taskStatusLabel(item.status) }}</span>
+          <small>{{ item.task_id }} · {{ item.updated_at }}</small>
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="alerts-heading">
+      <h2 id="alerts-heading">AI 告警时间轴</h2>
+      <button v-if="state.mode === 'mock'" type="button" :disabled="!demoOnline || !taskActive(demoTask?.status) || demoHeld" @click="simulateHelmetAlert">模拟未戴安全帽（CRITICAL）</button>
+      <p v-if="!state.timeline.length" class="keyboard">暂无告警</p>
+      <ul v-else class="dispatch-feed">
+        <li v-for="entry in state.timeline.slice(0, 20)" :key="entry.event_id">
+          <button type="button" @click="emit('locate', entry)">{{ entry.truck_id }} · {{ eventTypeLabel(entry.event_type) }} · {{ entry.severity }}</button>
+          <time :datetime="entry.occurred_at">{{ entry.occurred_at }}</time>
+          <span>{{ entry.frame_source === 'sample' ? '样例回放' : entry.frame_source === 'camera' ? '相机' : entry.scenario }} · {{ entry.task_status ?? '无任务' }}</span>
+          <small v-for="command in entry.commands" :key="command.command_name">{{ command.command_name }} · {{ command.status }} {{ command.error_code }}</small>
+        </li>
+      </ul>
+    </section>
+  </div>
+</template>
