@@ -227,7 +227,46 @@ Issue 满足下面条件后才关闭：
 - 已知限制已经写明
 - 相关文档已经更新
 
-## 11. 负责人和沟通
+## 11. 完整示范记录：驾驶视觉页单页布局
+
+下面记录一次真实的 AI 协作开发流程。任务是把 Android 车机的“驾驶视觉”页改成车载大屏的一页布局，让视频或检测画面占据主要区域，场景、画面源和状态操作集中在紧凑控制栏中。
+
+### 任务提出和认领
+
+1. 新建 Issue [#21 驾驶视觉页车载大屏单页布局优化](https://github.com/IA3001/STM32/issues/21)。
+2. 在 Issue 中写明背景、范围、不包含内容、验收标准和完成定义。
+3. 由开发者或 AI 认领 Issue，并在讨论中留下认领记录。
+4. 从最新 `main` 创建 `codex/issue-21-vision-one-page` 分支。
+
+### 实现
+
+本次改动集中在 `2-HMI/android/app/src/main/java/com/miningtruck/experiment/hmi/VehicleDashboard.kt`：
+
+- “驾驶视觉”页使用独立的一页布局，不再沿用其它标签页的纵向滚动列。
+- 左侧保留主视频或检测画面，右侧放置告警、场景、模型、画面源和状态信息。
+- 场景切换、CameraX 权限、样本回放、检测框、告警和事件上报继续调用原有逻辑。
+- 其它标签页保留原有滚动行为，避免扩大改动范围。
+
+### 验证和修复
+
+在 Android 模块目录执行：
+
+```powershell
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+```
+
+第一次运行发现新增 `BoxWithConstraints` 未使用约束，Lint 报 `UnusedBoxWithConstraintsScope`。移除不必要的 `BoxWithConstraints` 后重新运行，单元测试、Debug 构建和 Lint 全部通过。
+
+### PR 和审查
+
+1. 提交包含实现、测试结果和布局策略的 Draft PR，并关联 `Fixes #21`。
+2. AI 按 PR 模板检查组件边界、视觉逻辑是否保持、布局溢出风险、测试证据和回滚难度。
+3. 人工审查重点是横向车载屏的实际显示、触控尺寸、相机预览和样本模式。
+4. 审查通过后将 Draft PR 标记为 Ready，合并到 `main`，再关闭 Issue。
+
+这个示例展示了推荐的最小闭环。后续各组可以替换 Issue 内容和模块目录，复用同一套流程。
+
+## 12. 负责人和沟通
 
 模块负责人负责评审接口和共享文件，功能开发仍由 Issue 认领人完成。当前模块责任可以按下面的默认分工理解：
 
