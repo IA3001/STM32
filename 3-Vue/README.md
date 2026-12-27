@@ -74,7 +74,7 @@ Vite 开发和预览服务器把 `/api/v1`（含 `/api/v1/ws`）代理到 `http:
 | --- | --- | --- |
 | `/` | [`src/world/`](src/world/) | `WorldPage.vue` 管界面，`viewport.ts` 管键盘、渲染和镜头，`simulation.ts` 管步行、驾驶、上下车和碰撞。场景、矿卡与作业员模型分别在 `mine.ts`、`truck.ts` 和 `worker.ts`。 |
 | `/telemetry.html` | [`src/telemetry/`](src/telemetry/) | 在线时每 1.5 秒轮询车队快照。断线时切回两条原有车况样例。 |
-| `/can.html` | [`src/can/`](src/can/) | 同一套 Vue 构建里的独立台架页面。实际联调时从 Python 服务地址打开，页面请求同源的 `GET /api/can/status` 和 `POST /api/can/ambient`。 [台架网页](../1-STM32/can-simulator/README.md#网页) |
+| `/can.html` | [`src/can/`](src/can/) | 独立台架页面。从 Python 台架服务地址打开，通过同源 `/api/can/` 查询状态、单发氛围灯/动力/执行器三帧并查看回执。孪生服务的 `/api/v1` 同源代理保持独立。 [台架网页](../1-STM32/can-simulator/README.md#网页) |
 
 ## 电子围栏、双车和调度
 
@@ -92,4 +92,4 @@ Vite 开发和预览服务器把 `/api/v1`（含 `/api/v1/ws`）代理到 `http:
 3. 在任务运行期间点击「模拟未戴安全帽（CRITICAL）」，核对告警时间轴、场景标点和 `SAFETY_HOLD` 停车。点击「安全解除」，确认现场风险解除后点击「确认解除联锁」。核对任务恢复到原阶段、`SafetyHold=false` 且动力仍锁定。模拟告警按钮仅在 Mock 中提供。Android 联调时由车机上报同一契约的事件。
 4. 打开「实时车况」，确认两车来源和时间更新。关闭孪生服务，检查离线样例切换和场景巡航。接管作业员，走近车门、上车驾驶、刹车下车，并检查四视角、双镜头和失焦停车。
 
-- 台架有改动时从 Python 服务入口跑一遍虚拟开关，用日志或 CLI 的 JSON 结果确认。实板验收再核对串口回执与灯效。 [CAN 台架验收](../1-STM32/can-simulator/README.md#验收记录)
+- 台架有改动时从 Python 服务打开 `/can.html`，在虚拟设备依次验证氛围灯、解锁/运动、装卸/限速、ALARM 联锁及切出后重新解锁。核对日志的帧 ID、载荷和「虚拟执行」状态。实板验收需另核对串口及实物，不能把适配器受理当作执行。 [CAN 台架验收](../1-STM32/can-simulator/README.md#验收记录)

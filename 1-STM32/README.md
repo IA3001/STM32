@@ -132,11 +132,11 @@ USART3 中断发送队列中的固定长度缓存，TX 超时为 110 ms，主循
 
 使用 v0.1 氛围灯固件验收时断开电机动力供电，该固件不驱动电机；v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-contract.md)。将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。默认构建使用静默监听，由总线上另一个正常模式节点给发送端提供 ACK。台架只有适配器和 STM32 时，配置一个独立构建目录并加上 `-DMINING_TRUCK_BENCH_CAN_ACK=ON`，烧录后由 STM32 提供 ACK。复位时串口会显示 `can listen: 500 kbit/s bench ACK`。
 
-发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。未知 ID、标准帧、远程帧、错误长度和非法载荷只计入 `can_rx`。有效 `1ABCDE02`、`1ABCDE03` 分别进入动力和执行器逻辑，不在 #3 驱动新硬件。 [CAN 台架 CLI 和网页](can-simulator/README.md)
+发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。未知 ID、标准帧、远程帧、错误长度和非法载荷只计入 `can_rx`。有效 `1ABCDE02`、`1ABCDE03` 通过已接入 HAL 的 `TruckCore` 执行动力、动作和限速，与 MQTT 共用状态机和安全联锁。 [CAN 台架 CLI 和网页](can-simulator/README.md)
 
 每个外设的非阻塞驱动在主循环内推进：DHT11 2000 ms 周期、光敏每约 100 ms 取一次原始样本并聚合 10 次、蜂鸣器按核心 200/300 ms 脉冲、语音串口发送队列逐字节送出。主循环不使用 `HAL_Delay()`。
 
-每秒同时输出两行：旧台架使用原格式 `heartbeat can_rx=… ambient_cmds=… last_ambient=…`；契约行另含 `motor_cmds`、`actuator_cmds` 和 `last_frame`，供后续台架使用。`ambient_cmds` 统计被执行的氛围灯命令。`last_ambient` 记录最近一次有效命令的 ID 和数据，例如 `1ABCDE01#00`。如果 `can_rx` 有变化而 `ambient_cmds` 没变化，核对帧格式、ID、DLC 和数据。适配器受理和总线 ACK 各自只能证明该层接收，业务成功看串口回执和实物。
+每秒同时输出两行：旧台架使用原格式 `heartbeat can_rx=… ambient_cmds=… last_ambient=…`；契约行另含 `motor_cmds`、`actuator_cmds` 和 `last_frame`，供 v0.2 台架比对执行计数和最近执行帧。`ambient_cmds` 统计被执行的氛围灯命令。`last_ambient` 记录最近一次有效命令的 ID 和数据，例如 `1ABCDE01#00`。如果 `can_rx` 有变化而 `ambient_cmds` 没变化，核对帧格式、ID、DLC 和数据。适配器受理和总线 ACK 各自只能证明该层接收，业务成功看串口回执和实物。
 
 ## 实板验证
 

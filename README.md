@@ -13,7 +13,7 @@
 | [1-STM32](1-STM32/README.md) | 战舰板、灯效、CAN 收帧和 IoTDA 设备侧接入 | 先[安装本机工具链](1-STM32/README.md#安装工具链)，再运行 `build.bat`、`flash.bat`。复位后查看 USART1 启动日志和心跳。 |
 | [2-HMI](2-HMI/README.md) | Android 车机、车况、车辆控制和后续的平板相机识别 | 在 Android Studio 打开 `2-HMI/android/`，用 JDK 17 构建运行。先在「车况」切换两条样例。 |
 | [3-Vue](3-Vue/README.md) | 开放矿区仿真，以及后续的实车数字孪生与调度界面 | 在目录里运行 `start.ps1` 或 `start.bat`。按终端地址打开首页，接管作业员并试驾。 |
-| [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器复现氛围灯命令并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |
+| [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器发送氛围灯、动力、装卸/告警与限速帧并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |
 | [跨端协议契约](docs/smartmine-contract.md) | IoTDA 物模型、CAN 三条扩展帧、孪生服务 REST 与 WebSocket、引脚分配和错误码的唯一事实来源 | 接 #3–#9 的任务前先读[按任务取用](docs/smartmine-contract.md#13-按任务取用)。改完契约运行 `python tools/check_contract.py`。 |
 
 ## 课程资料与联调记录
