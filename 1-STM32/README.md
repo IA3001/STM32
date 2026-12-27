@@ -76,9 +76,9 @@ cmake --build build-host
 ctest --test-dir build-host --output-on-failure
 ```
 
-CTest 默认运行八个目标。`safety_lock`、`edge_rules`、`mqtt_commands`、`property_report` 和 `can_frames` 从硬件端口验证核心状态及报文。`device_sync` 覆盖传感器换算和输出映射。`motor_drive` 和 `light_sensor` 用宿主 HAL 模型执行生产驱动，覆盖 TIM4 启动失败、PWM 实际撤除与逐轮换向、SysTick 到期停机、ADC 超时和恢复。
+CTest 默认运行九个目标。`safety_lock`、`edge_rules`、`mqtt_commands`、`property_report` 和 `can_frames` 从硬件端口验证核心状态及报文。`device_sync` 覆盖传感器换算和输出映射。`motor_drive`、`light_sensor` 和 `dht11_sensor` 用宿主 HAL 模型执行生产驱动，覆盖 TIM4 启动失败、PWM 实际撤除与逐轮换向、SysTick 到期停机、ADC 超时和恢复，以及 DHT11 跨周期计数器回绕的帧解码与超时。
 
-完整验收再用固件构建已准备好的 Paho 源加入第九个目标 `iotda_link`，从模拟串口注入真实 MQTT 报文并断言输出。测试覆盖忙时停机、PUBACK 与原 `request_id` 回执的次序、队列满或超时后的重连和 keepalive。配置命令如下，在 `1-STM32/` 执行后重跑构建和 CTest。
+完整验收再用固件构建已准备好的 Paho 源加入第十个目标 `iotda_link`，从模拟串口注入真实 MQTT 报文并断言输出。测试覆盖忙时停机、PUBACK 与原 `request_id` 回执的次序、队列满或超时后的重连和 keepalive。配置命令如下，在 `1-STM32/` 执行后重跑构建和 CTest。
 
 ```powershell
 cmake -S tests -B build-host -G "MinGW Makefiles" -DSMARTMINE_TEST_PAHO_SOURCE_DIR="$PWD/build/_deps/paho_packet-src"

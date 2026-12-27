@@ -42,7 +42,7 @@ private:
     Stage stage_ = Stage::Idle;
     uint32_t startLowAtMs_ = 0;
     uint32_t lastStartMs_ = 0;
-    uint32_t responseStartedUs_ = 0;
+    uint32_t responseStartedCycles_ = 0;
     uint32_t cyclesPerUs_ = 1;
 
     // ISR 捕获状态：

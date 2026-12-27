@@ -68,3 +68,21 @@ uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef *);
 #define __HAL_ADC_CLEAR_FLAG(handle, flag) ((handle)->Instance->SR &= ~(flag))
 #define SET_BIT(reg, mask) ((reg) |= (mask))
 #define CLEAR_BIT(reg, mask) ((reg) &= ~(mask))
+
+struct DWT_Type { uint32_t CYCCNT = 0, CTRL = 0; };
+struct CoreDebug_Type { uint32_t DEMCR = 0; };
+struct EXTI_TypeDef { uint32_t IMR = 0, FTSR = 0, RTSR = 0, PR = 0; };
+extern DWT_Type *const DWT;
+extern CoreDebug_Type *const CoreDebug;
+extern EXTI_TypeDef *const EXTI;
+extern GPIO_TypeDef *const GPIOG;
+extern uint32_t SystemCoreClock;
+inline constexpr unsigned GPIO_PIN_11 = 1u << 11, GPIO_MODE_INPUT = 3,
+    GPIO_MODE_IT_RISING_FALLING = 4, GPIO_PULLUP = 1, EXTI15_10_IRQn = 40,
+    CoreDebug_DEMCR_TRCENA_Msk = 1u << 24, DWT_CTRL_CYCCNTENA_Msk = 1u;
+inline void __HAL_RCC_GPIOG_CLK_ENABLE() {}
+inline void __HAL_RCC_AFIO_CLK_ENABLE() {}
+inline void HAL_NVIC_SetPriority(int, unsigned, unsigned) {}
+inline void HAL_NVIC_EnableIRQ(int) {}
+inline void __HAL_GPIO_EXTI_CLEAR_IT(unsigned pin) { EXTI->PR &= ~pin; }
+GPIO_PinState HAL_GPIO_ReadPin(GPIO_TypeDef *, uint16_t);

@@ -61,6 +61,11 @@ target_link_libraries(test_light_sensor PRIVATE smartmine_test_main smartmine_de
 target_compile_options(test_light_sensor PRIVATE ${core_options})
 add_test(NAME light_sensor COMMAND test_light_sensor)
 
+add_executable(test_dht11_sensor test_dht11_sensor.cpp ../src/dht11_sensor.cpp)
+target_link_libraries(test_dht11_sensor PRIVATE smartmine_test_main smartmine_device_logic)
+target_compile_options(test_dht11_sensor PRIVATE ${core_options})
+add_test(NAME dht11_sensor COMMAND test_dht11_sensor)
+
 enable_testing()
 
 # 用已取得的固件 Paho 源跑真实报文及异步串口测试。宿主机配置不会联网。

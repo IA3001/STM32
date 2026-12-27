@@ -7,11 +7,6 @@ namespace {
 constexpr uint16_t kDhtPin = GPIO_PIN_11;
 constexpr uint32_t kMicrosPerSecond = 1000000u;
 
-uint32_t micros()
-{
-    return DWT->CYCCNT / (SystemCoreClock / kMicrosPerSecond);
-}
-
 bool elapsedMs(uint32_t now, uint32_t since, uint32_t period)
 {
     return static_cast<uint32_t>(now - since) >= period;
@@ -127,7 +122,7 @@ void Dht11Sensor::tick(uint32_t nowMs)
             // 释放总线，等待传感器应答的 80 us 低电平与 80 us 高电平。
             edgeIndex_ = 0;
             highStartCycles_ = 0;
-            responseStartedUs_ = micros();
+            responseStartedCycles_ = DWT->CYCCNT;
             stage_ = Stage::WaitResponse;
             pinInputWithInterrupt();
         }
@@ -143,8 +138,12 @@ void Dht11Sensor::tick(uint32_t nowMs)
             }
             device::dht11BitsToBytes(highPulseUs_, bytes_);
             finish(true, bytes_);
-        } else if (micros() - responseStartedUs_ > kResponseTimeoutUs) {
-            finish(false, bytes_);
+        } else {
+            // 先取 32 位周期数的模差，不能对已经换算成微秒的计数值做减法。
+            const uint32_t elapsedCycles = DWT->CYCCNT - responseStartedCycles_;
+            if (elapsedCycles / cyclesPerUs_ > kResponseTimeoutUs) {
+                finish(false, bytes_);
+            }
         }
     }
 }
