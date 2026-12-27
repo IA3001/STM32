@@ -7,6 +7,8 @@ namespace {
 
 ADC_HandleTypeDef sensor{};
 constexpr uint32_t kConversionTimeoutMs = 5;
+// 重新上电后至少跨过一个完整毫秒，覆盖 F103 ADC 的稳定时间。
+constexpr uint32_t kPowerUpTicks = 2;
 
 }  // 匿名命名空间
 
@@ -63,11 +65,14 @@ void LightSensor::tick(uint32_t nowMs)
         if (static_cast<int32_t>(nowMs - nextSampleAtMs_) < 0) {
             return;
         }
-        __HAL_ADC_CLEAR_FLAG(&sensor, ADC_FLAG_EOC);
-        if (HAL_ADC_Start(&sensor) != HAL_OK) {
-            nextSampleAtMs_ = nowMs + kSampleIntervalMs;
+        if ((ADC3->CR2 & ADC_CR2_ADON) == 0) {
+            SET_BIT(ADC3->CR2, ADC_CR2_ADON);
+            nextSampleAtMs_ = nowMs + kPowerUpTicks;
             return;
         }
+        __HAL_ADC_CLEAR_FLAG(&sensor, ADC_FLAG_EOC);
+        // ADC3 独占且已校准。与 HAL 的 F1 软件触发相同，运行期不等待 ADON。
+        SET_BIT(ADC3->CR2, ADC_CR2_SWSTART | ADC_CR2_EXTTRIG);
         converting_ = true;
         conversionStartedMs_ = nowMs;
         return;
@@ -76,7 +81,6 @@ void LightSensor::tick(uint32_t nowMs)
     // 非阻塞读取 EOC：转换未完成时不忙等，下一轮主循环再查。
     if (__HAL_ADC_GET_FLAG(&sensor, ADC_FLAG_EOC) != RESET) {
         const uint16_t value = static_cast<uint16_t>(HAL_ADC_GetValue(&sensor));
-        HAL_ADC_Stop(&sensor);
         converting_ = false;
         nextSampleAtMs_ = nowMs + kSampleIntervalMs;
 
@@ -90,7 +94,8 @@ void LightSensor::tick(uint32_t nowMs)
     }
 
     if (static_cast<uint32_t>(nowMs - conversionStartedMs_) > kConversionTimeoutMs) {
-        HAL_ADC_Stop(&sensor);
+        // 中止本次转换，下一次采样跨轮重新上电，不把迟到的 EOC 当成新样本。
+        CLEAR_BIT(ADC3->CR2, ADC_CR2_ADON | ADC_CR2_EXTTRIG | ADC_CR2_SWSTART);
         converting_ = false;
         nextSampleAtMs_ = nowMs + kSampleIntervalMs;
     }

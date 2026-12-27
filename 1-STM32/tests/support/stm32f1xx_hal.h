@@ -39,3 +39,32 @@ inline void __DSB() {}
 inline uint32_t __get_PRIMASK() { return 0; }
 inline void __disable_irq() {}
 inline void __set_PRIMASK(uint32_t) {}
+
+struct ADC_TypeDef { uint32_t CR2 = 0, SR = 0, DR = 0; };
+struct ADC_HandleTypeDef {
+    ADC_TypeDef *Instance;
+    struct {
+        uint32_t DataAlign, ScanConvMode, ContinuousConvMode, NbrOfConversion,
+                 DiscontinuousConvMode, NbrOfDiscConversion, ExternalTrigConv;
+    } Init;
+};
+struct ADC_ChannelConfTypeDef { uint32_t Channel, Rank, SamplingTime; };
+extern ADC_TypeDef *const ADC3;
+extern GPIO_TypeDef *const GPIOF;
+inline constexpr unsigned RESET = 0, DISABLE = 0, GPIO_PIN_8 = 1u << 8, GPIO_MODE_ANALOG = 2,
+    RCC_ADCPCLK2_DIV2 = 0, ADC_DATAALIGN_RIGHT = 0, ADC_SCAN_DISABLE = 0, ADC_SOFTWARE_START = 0,
+    ADC_CHANNEL_6 = 6, ADC_REGULAR_RANK_1 = 1, ADC_SAMPLETIME_239CYCLES_5 = 0,
+    ADC_CR2_ADON = 1u, ADC_CR2_EXTTRIG = 1u << 20, ADC_CR2_SWSTART = 1u << 22, ADC_FLAG_EOC = 1u << 1;
+inline void __HAL_RCC_GPIOF_CLK_ENABLE() {}
+inline void __HAL_RCC_ADC3_CLK_ENABLE() {}
+inline void __HAL_RCC_ADC_CONFIG(unsigned) {}
+inline HAL_StatusTypeDef HAL_ADC_Init(ADC_HandleTypeDef *) { return HAL_OK; }
+inline HAL_StatusTypeDef HAL_ADC_ConfigChannel(ADC_HandleTypeDef *, ADC_ChannelConfTypeDef *) { return HAL_OK; }
+HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *);
+HAL_StatusTypeDef HAL_ADC_Start(ADC_HandleTypeDef *);
+HAL_StatusTypeDef HAL_ADC_Stop(ADC_HandleTypeDef *);
+uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef *);
+#define __HAL_ADC_GET_FLAG(handle, flag) ((handle)->Instance->SR & (flag))
+#define __HAL_ADC_CLEAR_FLAG(handle, flag) ((handle)->Instance->SR &= ~(flag))
+#define SET_BIT(reg, mask) ((reg) |= (mask))
+#define CLEAR_BIT(reg, mask) ((reg) &= ~(mask))

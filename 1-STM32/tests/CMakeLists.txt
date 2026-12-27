@@ -56,6 +56,11 @@ target_link_libraries(test_motor_drive PRIVATE smartmine_test_main smartmine_dev
 target_compile_options(test_motor_drive PRIVATE ${core_options})
 add_test(NAME motor_drive COMMAND test_motor_drive)
 
+add_executable(test_light_sensor test_light_sensor.cpp ../src/light_sensor.cpp)
+target_link_libraries(test_light_sensor PRIVATE smartmine_test_main smartmine_device_logic)
+target_compile_options(test_light_sensor PRIVATE ${core_options})
+add_test(NAME light_sensor COMMAND test_light_sensor)
+
 enable_testing()
 
 # 用已取得的固件 Paho 源跑真实报文及异步串口测试。宿主机配置不会联网。
