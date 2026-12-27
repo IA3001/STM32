@@ -1,0 +1,29 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { formatFirmwareReceipt, sendCanCommand } from '../benchApi'
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('sends all three controls through their same-origin JSON endpoints', async () => {
+  const fetch = vi.fn(async () => new Response(JSON.stringify({ frame: {} })))
+  vi.stubGlobal('fetch', fetch)
+  await sendCanCommand('virtual', { kind: 'ambient', state: 'off' })
+  await sendCanCommand('virtual', { kind: 'motion', armed: false, throttle: 0, steer: 0, ttl_100ms: 1 })
+  await sendCanCommand('hardware', { kind: 'actuator', actuator_mode: 'ALARM', alarm: true, speed_limit_pct: 40 })
+  for (const [index, kind, body] of [
+    [1, 'ambient', { mode: 'virtual', state: 'off' }],
+    [2, 'motion', { mode: 'virtual', armed: false, throttle: 0, steer: 0, ttl_100ms: 1 }],
+    [3, 'actuator', { mode: 'hardware', actuator_mode: 'ALARM', alarm: true, speed_limit_pct: 40 }],
+  ] as const) {
+    expect(fetch).toHaveBeenNthCalledWith(index, `/api/can/${kind}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })
+  }
+})
+
+it('keeps extended and legacy receipt fields distinct from adapter acceptance', () => {
+  expect(formatFirmwareReceipt(null)).toBe('')
+  expect(formatFirmwareReceipt({ can_rx: 2, ambient_cmds: 1, last_ambient: '1ABCDE01#00' }))
+    .toBe('RX 2 · 氛围灯 1 · 1ABCDE01#00')
+  expect(formatFirmwareReceipt({ can_rx: 3, ambient_cmds: 1, motor_cmds: 1, actuator_cmds: 1, last_frame: '1ABCDE03#030128' }))
+    .toBe('RX 3 · 氛围灯 1 · 动力 1 · 执行器 1 · 1ABCDE03#030128')
+})
