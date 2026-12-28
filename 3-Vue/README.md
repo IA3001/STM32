@@ -30,7 +30,7 @@ npm run dev
 .\tools\start_dashboard.ps1
 ```
 
-浏览器打开 `http://127.0.0.1:5173/dashboard.html`。不自动打开浏览器时使用 `-NoBrowser`。结束本地服务：
+大屏约定使用网页端口 `5678`，本地编排 API 使用 `5679`，因此不会占用 Vue 独立开发默认的 `5173`。浏览器打开 `http://127.0.0.1:5678/dashboard.html`。不自动打开浏览器时使用 `-NoBrowser`。结束本地服务：
 
 ```powershell
 .\tools\stop_dashboard.ps1
@@ -56,7 +56,7 @@ Copy-Item .env.example .env.local
 
 | 配置项 | 填写内容 |
 | --- | --- |
-| `VUE_DEV_PORT` | Vite 开发端口，默认 `5173`。Windows 启停脚本依次读取 `-Port`、当前终端的 `VUE_DEV_PORT`、`.env.local`。 |
+| `VUE_DEV_PORT` | Vite 独立开发端口，默认 `5173`。Windows 启停脚本依次读取 `-Port`、当前终端的 `VUE_DEV_PORT`、`.env.local`。统一管理大屏通过 `tools/start_dashboard.ps1` 固定使用 `5678`。 |
 | `VITE_CAN_BENCH_URL` | 首页导航的 CAN 台架地址，例如 `http://127.0.0.1:8765/can.html`。留空隐藏入口。台架使用自己的[启动脚本](../1-STM32/can-simulator/README.md#网页)。 |
 
 Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `stop.ps1 -Port <旧端口>` 停止，再按新配置启动。静态部署需重新构建才能更新导航链接。`VITE_*` 是浏览器可见的配置，只填写可公开的信息。IoTDA 凭据仅在孪生服务的本机配置中填写。 [华为云控制台取值指南](../docs/iotda-console-guide.md) · [Vite 环境变量文档](https://vite.dev/guide/env-and-mode)

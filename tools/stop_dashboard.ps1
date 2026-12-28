@@ -1,7 +1,7 @@
 ﻿[CmdletBinding(SupportsShouldProcess)]
 param(
     [ValidateRange(1, 65535)]
-    [int]$WebPort = 5173
+    [int]$WebPort = 5678
 )
 
 $ErrorActionPreference = 'Stop'

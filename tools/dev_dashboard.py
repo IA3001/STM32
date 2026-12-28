@@ -368,7 +368,7 @@ def serve(host: str, port: int) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--port", type=int, default=5679)
     args = parser.parse_args()
     serve(args.host, args.port)
     return 0
