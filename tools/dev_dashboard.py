@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""Local orchestration backend for the unified development dashboard.
+
+The server binds to loopback only. It exposes a small interface for reading
+module status, starting and stopping local services, and reading their logs.
+Module-specific commands stay behind the service registry so the browser does
+not need to know PowerShell, uv, Gradle, or device details.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, field
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import socket
+import subprocess
+import threading
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from time import time
+from typing import Any
+from urllib.parse import urlparse
+
+
+ROOT = Path(__file__).resolve().parents[1]
+LOG_ROOT = ROOT / "1-STM32" / "artifacts" / "dashboard"
+MAX_BODY_BYTES = 4096
+
+
+def _command(name: str) -> str:
+    return shutil.which(name) or name
+
+
+def _powershell_script(path: Path, *arguments: str) -> list[str]:
+    return [
+        _command("powershell.exe"),
+        "-NoLogo",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(path),
+        *arguments,
+    ]
+
+
+@dataclass(frozen=True)
+class ServiceSpec:
+    service_id: str
+    label: str
+    category: str
+    port: int | None = None
+    working_dir: Path | None = None
+    start_command: tuple[str, ...] = ()
+    stop_command: tuple[str, ...] = ()
+    required_paths: tuple[Path, ...] = ()
+    required_commands: tuple[str, ...] = ()
+    capabilities: tuple[str, ...] = ()
+
+    def available(self) -> tuple[bool, str | None]:
+        for required in self.required_paths:
+            if not required.exists():
+                return False, f"缺少 {required}"
+        for command in self.required_commands:
+            if shutil.which(command) is None:
+                return False, f"找不到 {command}"
+        if not self.capabilities:
+            return False, "适配器尚未接入"
+        return True, None
+
+
+@dataclass
+class ManagedProcess:
+    process: subprocess.Popen[str]
+    log_file: Any
+    started_at: float
+
+
+@dataclass
+class DashboardRuntime:
+    specs: dict[str, ServiceSpec]
+    processes: dict[str, ManagedProcess] = field(default_factory=dict)
+    last_results: dict[str, dict[str, Any]] = field(default_factory=dict)
+    lock: threading.RLock = field(default_factory=threading.RLock)
+
+    def _spec(self, service_id: str) -> ServiceSpec:
+        try:
+            return self.specs[service_id]
+        except KeyError as error:
+            raise ValueError(f"未知模块：{service_id}") from error
+
+    def _log_path(self, service_id: str) -> Path:
+        LOG_ROOT.mkdir(parents=True, exist_ok=True)
+        return LOG_ROOT / f"{service_id}.log"
+
+    def _port_open(self, port: int | None) -> bool:
+        if port is None:
+            return False
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.2)
+            return sock.connect_ex(("127.0.0.1", port)) == 0
+
+    def _managed_process(self, service_id: str) -> ManagedProcess | None:
+        managed = self.processes.get(service_id)
+        if managed and managed.process.poll() is not None:
+            managed.log_file.close()
+            self.processes.pop(service_id, None)
+            return None
+        return managed
+
+    def _status(self, spec: ServiceSpec) -> str:
+        if self._managed_process(spec.service_id) is not None:
+            return "running"
+        if spec.port and self._port_open(spec.port):
+            return "running"
+        return "stopped"
+
+    def status(self) -> dict[str, Any]:
+        with self.lock:
+            services = []
+            for spec in self.specs.values():
+                available, reason = spec.available()
+                managed = self._managed_process(spec.service_id)
+                result = self.last_results.get(spec.service_id, {})
+                services.append({
+                    "id": spec.service_id,
+                    "label": spec.label,
+                    "category": spec.category,
+                    "status": self._status(spec),
+                    "available": available,
+                    "availability_reason": reason,
+                    "capabilities": list(spec.capabilities),
+                    "port": spec.port,
+                    "pid": managed.process.pid if managed else None,
+                    "started_at": managed.started_at if managed else None,
+                    "last_action": result.get("action"),
+                    "last_exit_code": result.get("exit_code"),
+                    "last_error": result.get("error"),
+                    "log_path": str(self._log_path(spec.service_id)),
+                })
+            return {"generated_at": time(), "services": services}
+
+    def _ensure_action(self, spec: ServiceSpec, action: str) -> None:
+        if action not in spec.capabilities:
+            raise ValueError(f"{spec.label} 暂未支持 {action} 操作")
+        available, reason = spec.available()
+        if not available:
+            raise RuntimeError(f"{spec.label} 不可用：{reason}")
+
+    def _write_result(self, service_id: str, action: str, exit_code: int, error: str | None = None) -> None:
+        self.last_results[service_id] = {
+            "action": action,
+            "exit_code": exit_code,
+            "error": error,
+            "recorded_at": time(),
+        }
+
+    def _run_script(self, spec: ServiceSpec, action: str, command: tuple[str, ...]) -> dict[str, Any]:
+        log_path = self._log_path(spec.service_id)
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(f"\n--- {action} ---\n")
+            completed = subprocess.run(
+                list(command),
+                cwd=spec.working_dir,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=45,
+                check=False,
+            )
+        error = None if completed.returncode == 0 else f"退出码 {completed.returncode}"
+        self._write_result(spec.service_id, action, completed.returncode, error)
+        if error:
+            raise RuntimeError(f"{spec.label} {action} 失败，{error}")
+        return {"service": spec.service_id, "action": action, "exit_code": 0}
+
+    def start(self, service_id: str) -> dict[str, Any]:
+        with self.lock:
+            spec = self._spec(service_id)
+            self._ensure_action(spec, "start")
+            if self._status(spec) == "running":
+                return {"service": service_id, "action": "start", "already_running": True}
+            if spec.service_id == "vue":
+                return self._run_script(spec, "start", spec.start_command)
+
+            log_path = self._log_path(spec.service_id)
+            log = log_path.open("a", encoding="utf-8")
+            log.write(f"\n--- start ---\n")
+            log.flush()
+            creation_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            process = subprocess.Popen(
+                list(spec.start_command),
+                cwd=spec.working_dir,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                text=True,
+                creationflags=creation_flags,
+            )
+            self.processes[service_id] = ManagedProcess(process, log, time())
+            self._write_result(service_id, "start", 0)
+            return {"service": service_id, "action": "start", "pid": process.pid}
+
+    def stop(self, service_id: str) -> dict[str, Any]:
+        with self.lock:
+            spec = self._spec(service_id)
+            self._ensure_action(spec, "stop")
+            managed = self._managed_process(service_id)
+            if spec.service_id == "vue":
+                return self._run_script(spec, "stop", spec.stop_command)
+            if managed is None:
+                return {"service": service_id, "action": "stop", "already_stopped": True}
+            process = managed.process
+            if os.name == "nt":
+                completed = subprocess.run(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                exit_code = completed.returncode
+            else:
+                process.send_signal(signal.SIGTERM)
+                exit_code = 0
+            process.wait(timeout=10)
+            managed.log_file.close()
+            self.processes.pop(service_id, None)
+            error = None if exit_code == 0 else f"退出码 {exit_code}"
+            self._write_result(service_id, "stop", exit_code, error)
+            if error:
+                raise RuntimeError(f"{spec.label} 停止失败，{error}")
+            return {"service": service_id, "action": "stop", "exit_code": 0}
+
+    def logs(self, service_id: str, limit: int = 120) -> dict[str, Any]:
+        spec = self._spec(service_id)
+        path = self._log_path(spec.service_id)
+        if not path.exists():
+            return {"service": service_id, "lines": [], "path": str(path)}
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return {"service": service_id, "lines": lines[-limit:], "path": str(path)}
+
+    def close(self) -> None:
+        with self.lock:
+            for service_id in list(self.processes):
+                try:
+                    self.stop(service_id)
+                except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+                    pass
+
+
+def build_specs() -> dict[str, ServiceSpec]:
+    vue_root = ROOT / "3-Vue"
+    twin_root = vue_root / "twin-server"
+    can_root = ROOT / "1-STM32" / "can-simulator"
+    powershell = _command("powershell.exe")
+    uv = _command("uv")
+    return {
+        "stm32": ServiceSpec("stm32", "STM32 固件", "embedded"),
+        "can": ServiceSpec(
+            "can", "CAN 模拟器", "embedded", 8765, can_root,
+            (uv, "run", "--locked", "python", "-E", "src/can_tool.py", "serve", "--port", "8765"),
+            required_paths=(can_root / "src" / "can_tool.py", vue_root / "dist" / "can.html"),
+            required_commands=("uv",), capabilities=("start", "stop"),
+        ),
+        "su03t": ServiceSpec("su03t", "SU-03T 语音板", "embedded"),
+        "android": ServiceSpec("android", "Android 车机", "mobile"),
+        "vue": ServiceSpec(
+            "vue", "Vue 大屏", "web", 5173, vue_root,
+            tuple(_powershell_script(vue_root / "start.ps1", "-Port", "5173")),
+            tuple(_powershell_script(vue_root / "stop.ps1", "-Port", "5173")),
+            required_paths=(vue_root / "start.ps1", vue_root / "stop.ps1"),
+            required_commands=("powershell.exe",), capabilities=("start", "stop"),
+        ),
+        "twin": ServiceSpec(
+            "twin", "孪生服务", "web", 8000, twin_root,
+            (uv, "run", "--locked", "twin-server", "--mode", "mock", "--host", "127.0.0.1", "--port", "8000"),
+            required_paths=(twin_root / "pyproject.toml",),
+            required_commands=("uv",), capabilities=("start", "stop"),
+        ),
+    }
+
+
+class DashboardHandler(BaseHTTPRequestHandler):
+    runtime: DashboardRuntime
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+    def _json(self, status: int, body: dict[str, Any]) -> None:
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _local_origin(self) -> bool:
+        origin = self.headers.get("Origin")
+        return not origin or origin.startswith("http://127.0.0.1:") or origin.startswith("http://localhost:")
+
+    def _body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > MAX_BODY_BYTES:
+            raise ValueError("请求体必须是 1 到 4096 字节的 JSON")
+        if self.headers.get_content_type() != "application/json":
+            raise ValueError("请求必须使用 application/json")
+        body = json.loads(self.rfile.read(length))
+        if not isinstance(body, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        return body
+
+    def do_GET(self) -> None:
+        path = urlparse(self.path).path
+        try:
+            if path == "/api/dashboard/status":
+                self._json(HTTPStatus.OK, self.runtime.status())
+            elif path.startswith("/api/dashboard/logs/"):
+                self._json(HTTPStatus.OK, self.runtime.logs(path.rsplit("/", 1)[-1]))
+            else:
+                self._json(HTTPStatus.NOT_FOUND, {"error": "未知路径"})
+        except (ValueError, RuntimeError) as error:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+
+    def do_POST(self) -> None:
+        if not self._local_origin():
+            self._json(HTTPStatus.FORBIDDEN, {"error": "只允许本机页面调用"})
+            return
+        if self.path != "/api/dashboard/actions":
+            self._json(HTTPStatus.NOT_FOUND, {"error": "未知路径"})
+            return
+        try:
+            body = self._body()
+            service_id = body.get("service")
+            action = body.get("action")
+            if not isinstance(service_id, str) or not isinstance(action, str):
+                raise ValueError("service 和 action 必须是字符串")
+            if action == "start":
+                result = self.runtime.start(service_id)
+            elif action == "stop":
+                result = self.runtime.stop(service_id)
+            else:
+                raise ValueError("action 只能是 start 或 stop")
+            self._json(HTTPStatus.OK, result)
+        except ValueError as error:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+        except RuntimeError as error:
+            self._json(HTTPStatus.CONFLICT, {"error": str(error)})
+
+
+def serve(host: str, port: int) -> None:
+    runtime = DashboardRuntime(build_specs())
+    handler = type("BoundDashboardHandler", (DashboardHandler,), {"runtime": runtime})
+    server = ThreadingHTTPServer((host, port), handler)
+    print(f"Local dashboard API http://{host}:{port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        runtime.close()
+        server.server_close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8787)
+    args = parser.parse_args()
+    serve(args.host, args.port)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -3,7 +3,10 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
-const proxy = { '/api/v1': { target: 'http://127.0.0.1:8000', ws: true } }
+const proxy = {
+  '/api/v1': { target: 'http://127.0.0.1:8000', ws: true },
+  '/api/dashboard': { target: 'http://127.0.0.1:8787' },
+}
 
 function developmentServer(mode: string) {
   const root = fileURLToPath(new URL('.', import.meta.url))
@@ -28,6 +31,7 @@ export default defineConfig(({ command, isPreview, mode }) => ({
         world: fileURLToPath(new URL('./index.html', import.meta.url)),
         telemetry: fileURLToPath(new URL('./telemetry.html', import.meta.url)),
         can: fileURLToPath(new URL('./can.html', import.meta.url)),
+        dashboard: fileURLToPath(new URL('./dashboard.html', import.meta.url)),
       },
       output: {
         codeSplitting: {

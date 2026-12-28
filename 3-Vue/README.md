@@ -20,6 +20,24 @@ npm ci
 npm run dev
 ```
 
+## 本地开发管理大屏
+
+项目提供一个统一的本地控制入口。它会启动 Vue 页面和本地编排服务，在一个页面中显示 STM32、CAN、SU-03T、Android、Vue 和孪生服务的接入状态。当前第一版可以从页面启停 Vue、孪生 Mock 和 CAN 虚拟服务，其余模块显示依赖状态和待接入提示。
+
+在仓库根目录运行：
+
+```powershell
+.\tools\start_dashboard.ps1
+```
+
+浏览器打开 `http://127.0.0.1:5173/dashboard.html`。不自动打开浏览器时使用 `-NoBrowser`。结束本地服务：
+
+```powershell
+.\tools\stop_dashboard.ps1
+```
+
+编排日志写入 `1-STM32/artifacts/dashboard/`。管理页面只绑定本机回环地址，不能替代真实设备的烧录确认和现场验收。
+
 离线仿真只需启动 Vite。在线演示先在 `3-Vue/twin-server/` 执行 `uv run --locked twin-server --mode mock`，再在 `3-Vue/` 执行 `npm ci` 和 `npm run dev`，打开 `http://127.0.0.1:5173/`。需要台架时，另行启动 [`1-STM32/can-simulator`](../1-STM32/can-simulator/README.md#网页) 的 Python 服务，再打开台架脚本给出的地址。
 
 ## 北采区演练
