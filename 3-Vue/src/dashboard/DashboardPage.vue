@@ -47,11 +47,15 @@ function buttonHint(service: DashboardService, actionId: string) {
     case 'restart':
       return '停止并重新启动 CAN 模拟器服务。'
     case 'build-debug':
-      return '调用 Android Gradle wrapper 构建 Debug APK，不连接平板。'
-    case 'run':
-      return '构建 Debug APK，安装到唯一已连接的 Android 设备并启动车机应用。'
+      return service.id === 'android'
+        ? '调用 Android Gradle wrapper 构建 Debug APK，不连接平板。'
+        : '构建 SU-03T Debug 固件，生成语音板升级文件。'
+    case 'debug-logcat':
+      return '持续监听唯一已连接 Android 设备的 adb logcat，并把输出写入日志面板。'
     case 'stop-app':
       return '通过 adb 停止已连接 Android 设备上的车机应用。'
+    case 'stop-logcat':
+      return '停止管理大屏后台运行的 adb logcat 监听进程。'
     default: {
       const label = service.actions.find(item => item.id === actionId)?.label ?? actionId
       return `执行${service.label}的“${label}”操作。`
