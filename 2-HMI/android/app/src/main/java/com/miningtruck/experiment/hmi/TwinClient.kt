@@ -37,6 +37,8 @@ internal data class DispatchTask(
 internal data class HeartbeatPayload(
     val scenario: String? = null,
     val frameSource: String? = null,
+    val sceneMode: String? = null,
+    val cameraFacing: String? = null,
     val batteryPct: Int? = null,
 )
 
@@ -64,6 +66,8 @@ internal data class DetectionEvent(
     val bbox: List<Double>?,
     val frameSource: String?,
     val frameId: String?,
+    val sceneMode: String? = null,
+    val cameraFacing: String? = null,
     val occurredAt: String,
     val debounce: DebounceInfo,
 )
@@ -119,6 +123,8 @@ internal class TwinClient(
                 put("ts", timeFormatter.format(Instant.ofEpochMilli(clock())))
                 if (payload.scenario != null) put("scenario", payload.scenario) else putNull("scenario")
                 if (payload.frameSource != null) put("frame_source", payload.frameSource) else putNull("frame_source")
+                if (payload.sceneMode != null) put("scene_mode", payload.sceneMode) else putNull("scene_mode")
+                if (payload.cameraFacing != null) put("camera_facing", payload.cameraFacing) else putNull("camera_facing")
                 put("app_version", APP_VERSION)
                 if (payload.batteryPct != null) put("battery_pct", payload.batteryPct)
             }
@@ -149,6 +155,8 @@ internal class TwinClient(
                 }
                 event.frameSource?.let { put("frame_source", it) } ?: putNull("frame_source")
                 event.frameId?.let { put("frame_id", it) } ?: putNull("frame_id")
+                event.sceneMode?.let { put("scene_mode", it) } ?: putNull("scene_mode")
+                event.cameraFacing?.let { put("camera_facing", it) } ?: putNull("camera_facing")
                 put("occurred_at", event.occurredAt)
                 putObject("debounce").apply {
                     put("confirm_frames", event.debounce.confirmFrames)

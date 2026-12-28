@@ -1,9 +1,12 @@
 import type {
   ActuatorMode,
   AlertRecord,
+  CameraFacing,
   EventType,
   FleetSnapshot,
+  FrameSource,
   Scenario,
+  SceneMode,
   Severity,
   Task,
   TaskStatus,
@@ -121,6 +124,47 @@ const scenarioLabels: Record<Scenario, string> = {
 
 export function scenarioLabel(scenario: Scenario): string {
   return scenarioLabels[scenario] ?? scenario
+}
+
+const frameSourceLabels: Record<FrameSource, string> = {
+  camera: '相机',
+  sample: '样例回放',
+  twin: '孪生画面',
+}
+
+export function frameSourceLabel(source: FrameSource | null | undefined): string {
+  return source ? (frameSourceLabels[source] ?? source) : '未知来源'
+}
+
+const sceneModeLabels: Record<SceneMode, string> = {
+  reality: '现实',
+  twin: '孪生',
+}
+
+export function sceneModeLabel(mode: SceneMode | null | undefined): string {
+  return mode ? (sceneModeLabels[mode] ?? mode) : '未上报'
+}
+
+const cameraFacingLabels: Record<CameraFacing, string> = {
+  front: '前摄',
+  rear: '后摄',
+}
+
+export function cameraFacingLabel(facing: CameraFacing | null | undefined): string {
+  return facing ? (cameraFacingLabels[facing] ?? facing) : '未上报'
+}
+
+/** 车机当前画面来源的组合标签；旧客户端未上报时退回 frame_source。 */
+export function tabletSourceLabel(tablet: {
+  frame_source: FrameSource | null
+  scene_mode?: SceneMode | null
+  camera_facing?: CameraFacing | null
+}): string {
+  const parts: string[] = []
+  if (tablet.scene_mode) parts.push(sceneModeLabel(tablet.scene_mode))
+  if (tablet.camera_facing) parts.push(cameraFacingLabel(tablet.camera_facing))
+  if (parts.length) return parts.join(' · ')
+  return frameSourceLabel(tablet.frame_source)
 }
 
 const eventTypeLabels: Record<EventType, string> = {

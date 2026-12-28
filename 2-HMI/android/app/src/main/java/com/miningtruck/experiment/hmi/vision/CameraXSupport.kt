@@ -14,14 +14,14 @@ import java.util.concurrent.Executors
 
 /**
  * CameraX 实时取流绑定：PreviewView 预览 + ImageAnalysis（RGBA_8888，KEEP_ONLY_LATEST）。
- * 分析线程把帧按显示方向旋转后推入 [CameraFrameSource]；无可用相机时回调 onError。
+ * 分析线程把帧按显示方向旋转后推入 [CameraFrameSource]；只绑定显式选择的朝向，无可用相机时回调 onError。
  */
 internal class CameraXFrameBinder(
     private val context: Context,
     private val lifecycleOwner: LifecycleOwner,
     private val previewView: PreviewView,
     private val frameSource: CameraFrameSource,
-    private val scenario: VisionScenario,
+    private val facing: CameraFacing,
     private val onError: (String) -> Unit,
 ) {
     private val analysisExecutor = Executors.newSingleThreadExecutor()
@@ -49,15 +49,15 @@ internal class CameraXFrameBinder(
                     this.provider = provider
                     previewUseCase = preview
                     analysisUseCase = analysis
-                    val bound = bindScenarioCamera(
-                        scenario,
-                        hasCamera = { facing -> provider.hasCamera(facing.selector()) },
-                        bind = { facing -> provider.bindToLifecycle(lifecycleOwner, facing.selector(), preview, analysis) },
+                    val bound = bindRequestedCamera(
+                        facing,
+                        hasCamera = { target -> provider.hasCamera(target.selector()) },
+                        bind = { target -> provider.bindToLifecycle(lifecycleOwner, target.selector(), preview, analysis) },
                     )
-                    if (!bound) onError("未找到可用摄像头，请使用测试图回放")
+                    if (!bound) onError("未找到可用摄像头")
                 } catch (error: Exception) {
                     Log.w(TAG, "相机启动失败", error)
-                    onError("相机启动失败，请使用测试图回放")
+                    onError("相机启动失败")
                 }
             },
             ContextCompat.getMainExecutor(context),
@@ -133,27 +133,20 @@ internal fun rotateRawImage(image: RawImage, degrees: Int): RawImage {
     return RawImage(dstW, dstH, dst)
 }
 
-internal enum class CameraFacing { FRONT, BACK }
-
 private fun CameraFacing.selector(): CameraSelector = when (this) {
     CameraFacing.FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
-    CameraFacing.BACK -> CameraSelector.DEFAULT_BACK_CAMERA
+    CameraFacing.REAR -> CameraSelector.DEFAULT_BACK_CAMERA
 }
 
-internal fun bindScenarioCamera(
-    scenario: VisionScenario,
+/**
+ * 按用户显式选择的朝向绑定相机；首选不可用时直接失败，不回退到另一枚镜头。
+ */
+internal fun bindRequestedCamera(
+    facing: CameraFacing,
     hasCamera: (CameraFacing) -> Boolean,
     bind: (CameraFacing) -> Unit,
 ): Boolean {
-    val (preferred, fallback) = when (scenario) {
-        VisionScenario.DMS -> CameraFacing.FRONT to CameraFacing.BACK
-        VisionScenario.ADAS, VisionScenario.HELMET -> CameraFacing.BACK to CameraFacing.FRONT
-    }
-    val facing = when {
-        hasCamera(preferred) -> preferred
-        hasCamera(fallback) -> fallback
-        else -> return false
-    }
+    if (!hasCamera(facing)) return false
     bind(facing)
     return true
 }

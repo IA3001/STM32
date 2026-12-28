@@ -21,7 +21,9 @@ export type ActuatorMode = 'IDLE' | 'LOAD' | 'DUMP' | 'ALARM'
 export type Scenario = 'ADAS' | 'DMS' | 'HELMET'
 export type EventType = 'ADAS_COLLISION_RISK' | 'DMS_DRIVER_ALERT' | 'NO_HELMET'
 export type Severity = 'HIGH' | 'CRITICAL'
-export type FrameSource = 'camera' | 'sample'
+export type FrameSource = 'camera' | 'sample' | 'twin'
+export type SceneMode = 'reality' | 'twin'
+export type CameraFacing = 'front' | 'rear'
 export type CommandName =
   | 'AmbientStrip'
   | 'CarEnable'
@@ -61,6 +63,8 @@ export interface TabletState {
   last_heartbeat_at: string | null
   scenario: Scenario | null
   frame_source: FrameSource | null
+  scene_mode?: SceneMode | null
+  camera_facing?: CameraFacing | null
 }
 
 export interface TaskHistoryEntry {
@@ -92,6 +96,8 @@ export interface DetectionEvent {
   distance_m?: number | null
   bbox?: [number, number, number, number] | null
   frame_source?: FrameSource | null
+  scene_mode?: SceneMode | null
+  camera_facing?: CameraFacing | null
   frame_id?: string | null
   occurred_at: string
   debounce?: {

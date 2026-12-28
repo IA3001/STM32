@@ -85,6 +85,11 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         private set
     var frameSource by mutableStateOf<String?>(null)
         private set
+    /** 当前 2×2 画面源选择的模式与朝向；测试图回放时为 null。 */
+    var sceneMode by mutableStateOf<String?>(null)
+        private set
+    var cameraFacing by mutableStateOf<String?>(null)
+        private set
 
     /** 驾驶视觉页的预警横幅文字，由视觉流水线写入。 */
     var visionAlert by mutableStateOf<String?>(null)
@@ -287,6 +292,13 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         requestHeartbeat()
     }
 
+    fun selectVisionSource(mode: String?, facing: String?) {
+        if (sceneMode == mode && cameraFacing == facing) return
+        sceneMode = mode
+        cameraFacing = facing
+        requestHeartbeat()
+    }
+
     fun selectFrameSource(source: String?, isFresh: (() -> Boolean)? = null) {
         frameSourceFresh = isFresh
         if (frameSource == source && isFresh == null) return
@@ -416,6 +428,8 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         val payload = HeartbeatPayload(
             scenario = visionScenario,
             frameSource = frameSource.takeIf { frameSourceFresh?.invoke() != false },
+            sceneMode = sceneMode,
+            cameraFacing = cameraFacing,
             batteryPct = currentBatteryPct(),
         )
         when (val result = activeTwin.sendHeartbeat(payload)) {

@@ -122,6 +122,8 @@ class TabletState:
     last_heartbeat_at: datetime | None = None
     scenario: str | None = None
     frame_source: str | None = None
+    scene_mode: str | None = None
+    camera_facing: str | None = None
 
 
 @dataclass
@@ -577,6 +579,8 @@ class Service:
             truck.tablet.last_heartbeat_at = now
             truck.tablet.scenario = payload.get("scenario")
             truck.tablet.frame_source = payload.get("frame_source")
+            truck.tablet.scene_mode = payload.get("scene_mode")
+            truck.tablet.camera_facing = payload.get("camera_facing")
             return {
                 "server_time": format_iso(now),
                 "truck_id": truck_id,
@@ -638,6 +642,8 @@ class Service:
                 ),
                 "scenario": tablet.scenario,
                 "frame_source": tablet.frame_source,
+                "scene_mode": tablet.scene_mode,
+                "camera_facing": tablet.camera_facing,
             },
             "task": truck.task.to_dict() if truck.task is not None else None,
             "last_alert": truck.last_alert,

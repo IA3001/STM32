@@ -15,7 +15,7 @@
 | Android ↔ IoTDA | 通过华为云应用侧 Java SDK 的 `ShowDeviceShadow` 读取 `SmartCockpit` 影子 10 个属性，通过 `CreateCommand` 下发五条命令并按 `result_code` 与 `paras` 回显判定设备回执。 |
 | IoTDA ↔ 本车 STM32 | 由固件组通过 ESP8266、MQTT 和 UART 实现。Android 使用同一完整设备 ID。 |
 | 平板 ↔ 本车 STM32 | 直连是后续车内通信方案。先验证平板 USB Host、转接器兼容性和同时供电，再约定板端标识、心跳和状态接口。 |
-| 平板 ↔ Vue 仿真 | 演示模式计划使用同一辆虚拟矿卡的驾驶舱和前方道路两路画面；Android 侧已提供 `FrameSource` 抽象与 `VirtualDualFrameSource` 双路占位，跨设备实时取流仍待大屏组接入。实车模式对应平板前摄和后摄。 |
+| 平板 ↔ Vue 仿真 | 驾驶视觉页已提供现实/孪生 × 前摄/后摄 2×2 画面源选择；孪生前摄对应驾驶舱 CAB、后摄对应前方道路 ROAD（`VirtualDualFrameSource`），跨设备实时取流仍待大屏组按 #12/#16 接入。现实模式使用平板前摄和后摄。 |
 | 平板 ↔ 数字孪生服务 | `TwinClient` 每 5 秒向 `TWIN_SERVER_URL` 提交心跳并取回当前调度任务，向 `/api/v1/trucks/{truck_id}/events` 上报 `DetectionEvent`；服务运行模式由 `/api/v1/health` 读取。 |
 
 ## 小组融合
@@ -35,7 +35,7 @@
 | `DMS` 驾驶 | `assets/dms6_best.onnx` | `Open Eye/Closed Eye/Cigarette/Phone/Seatbelt`；`Phone` `CRITICAL`，`Closed Eye`/`Cigarette` 及“有眼部框但未见 `Seatbelt`” `HIGH` | `DMS_DRIVER_ALERT`，`HIGH`/`CRITICAL` |
 
 - 场景判定后经 `VisionDebouncer` 按契约 [9] 语义做连续帧确认（`HELMET=3`、`ADAS=5`、`DMS=5`）与冷却抑制（`3000/5000/4000 ms`），`occurred_at` 取连续命中第一帧，事件 `event_id` 为 UUID v4；`suppressed_count` 为该次事件前被冷却抑制的次数。满足确认且冷却结束的 `HIGH`/`CRITICAL` 事件由 `VisionController` 触发本地蜂鸣/震动（`ToneGenerator` + `Vibrator`，需 `VIBRATE` 权限），并通过 `VehicleCloudViewModel.submitDetectionEvent` 调用 `TwinClient` 上报孪生服务（触发 `SAFETY_HOLD`）；写入 `visionAlert` 横幅。
-- `FrameSource` 抽象：`SampleFrameSource` 回放内置样本图（`assets/samples/`），`CameraFrameSource` 接收 CameraX `ImageAnalysis` 实时帧（`RGBA_8888`、KEEP_ONLY_LATEST，页面按需请求 `CAMERA` 权限），`VirtualDualFrameSource` 预留大屏双路虚拟帧（`ROAD` 优先 / `CAB`）扩展接口。无相机权限或模拟器时样本回放可完整演示检测框、告警横幅与事件上报。
+- `FrameSource` 抽象：`SampleFrameSource` 回放内置样本图（`assets/samples/`），`CameraFrameSource` 接收 CameraX `ImageAnalysis` 实时帧（`RGBA_8888`、KEEP_ONLY_LATEST，页面按需请求 `CAMERA` 权限并只绑定显式选择的朝向），`VirtualDualFrameSource` 按当前选择的 CAB/ROAD 车道消费孪生帧，标记 `frame_source=twin`。驾驶视觉页提供现实/孪生 × 前摄/后摄 2×2 控件，切换不改变场景、模型开关、车辆和任务；无可用画面时显示具体来源状态，不静默回退。测试图回放是显式离线入口，可完整演示检测框、告警横幅与事件上报。
 - 模型与样本：七份 ONNX 随应用资产以 `ZIP_STORED` 打包，内置样本含原有插画及第二组合成回放图，不是现场照片或模型精度评估数据。来源与回放方式见 [Android README](android/README.md#驾驶视觉与视觉模型)，本轮软件证据及真机待测项见 [#10 回归记录](../docs/t9-regression.txt)。
 
 ## 车机组接下来做什么

@@ -118,7 +118,13 @@ class TwinClientTest {
                 val client = TwinClient(server.baseUrl, "DEMO-01") { 0L }
 
                 val result = client.sendHeartbeat(
-                    HeartbeatPayload(scenario = "HELMET", frameSource = "camera", batteryPct = 78),
+                    HeartbeatPayload(
+                        scenario = "HELMET",
+                        frameSource = "camera",
+                        sceneMode = "reality",
+                        cameraFacing = "front",
+                        batteryPct = 78,
+                    ),
                 )
 
                 val ack = (result as TwinResult.Success).value
@@ -136,6 +142,8 @@ class TwinClientTest {
                 assertEquals("1970-01-01T00:00:00.000Z", sent["ts"].asText())
                 assertEquals("HELMET", sent["scenario"].asText())
                 assertEquals("camera", sent["frame_source"].asText())
+                assertEquals("reality", sent["scene_mode"].asText())
+                assertEquals("front", sent["camera_facing"].asText())
                 assertEquals("0.2.0", sent["app_version"].asText())
                 assertEquals(78, sent["battery_pct"].asInt())
             }
@@ -158,6 +166,8 @@ class TwinClientTest {
                 assertTrue(sent.has("ts"))
                 assertTrue(sent["scenario"].isNull)
                 assertTrue(sent["frame_source"].isNull)
+                assertTrue(sent["scene_mode"].isNull)
+                assertTrue(sent["camera_facing"].isNull)
                 assertEquals("0.2.0", sent["app_version"].asText())
                 assertTrue(!sent.has("battery_pct") || sent["battery_pct"].isNull)
             }
@@ -183,6 +193,8 @@ class TwinClientTest {
                     bbox = listOf(0.41, 0.22, 0.58, 0.61),
                     frameSource = "camera",
                     frameId = "road-000173",
+                    sceneMode = "reality",
+                    cameraFacing = "rear",
                     occurredAt = "2026-12-26T12:03:10.123Z",
                     debounce = DebounceInfo(confirmFrames = 3, cooldownMs = 3000, suppressedCount = 2),
                 )
@@ -209,6 +221,8 @@ class TwinClientTest {
                 assertEquals(0.41, sent["bbox"][0].asDouble(), 0.0)
                 assertEquals("camera", sent["frame_source"].asText())
                 assertEquals("road-000173", sent["frame_id"].asText())
+                assertEquals("reality", sent["scene_mode"].asText())
+                assertEquals("rear", sent["camera_facing"].asText())
                 assertEquals("2026-12-26T12:03:10.123Z", sent["occurred_at"].asText())
                 assertEquals(3, sent["debounce"]["confirm_frames"].asInt())
                 assertEquals(3000, sent["debounce"]["cooldown_ms"].asInt())

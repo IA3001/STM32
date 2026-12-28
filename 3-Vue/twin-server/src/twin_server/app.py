@@ -170,8 +170,14 @@ def create_app(
         if scenario is not None and scenario not in ("ADAS", "DMS", "HELMET"):
             raise validation_error("scenario", "必须是 ADAS、DMS、HELMET 或 null")
         frame_source = body.get("frame_source")
-        if frame_source is not None and frame_source not in ("camera", "sample"):
-            raise validation_error("frame_source", "必须是 camera、sample 或 null")
+        if frame_source is not None and frame_source not in ("camera", "sample", "twin"):
+            raise validation_error("frame_source", "必须是 camera、sample、twin 或 null")
+        scene_mode = body.get("scene_mode")
+        if scene_mode is not None and scene_mode not in ("reality", "twin"):
+            raise validation_error("scene_mode", "必须是 reality、twin 或 null")
+        camera_facing = body.get("camera_facing")
+        if camera_facing is not None and camera_facing not in ("front", "rear"):
+            raise validation_error("camera_facing", "必须是 front、rear 或 null")
         app_version = body.get("app_version")
         if app_version is not None and not isinstance(app_version, str):
             raise validation_error("app_version", "必须是字符串")
@@ -182,6 +188,8 @@ def create_app(
         payload = dict(body)
         payload["scenario"] = scenario
         payload["frame_source"] = frame_source
+        payload["scene_mode"] = scene_mode
+        payload["camera_facing"] = camera_facing
         return await asyncio.to_thread(service.heartbeat, truck_id, payload, ts)
 
     @app.post("/api/v1/trucks/{truck_id}/events")

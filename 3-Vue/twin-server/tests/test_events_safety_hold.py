@@ -188,6 +188,15 @@ def test_validation_rejects_unpaired_scenario_event_type_and_helmet_non_critical
     bad_bbox = copy.deepcopy(ADAS_EVENT)
     bad_bbox["bbox"] = [0.1, 0.2, 1.5, 0.9]
     cases.append(bad_bbox)
+    bad_source = copy.deepcopy(ADAS_EVENT)
+    bad_source["frame_source"] = "tape"
+    cases.append(bad_source)
+    bad_mode = copy.deepcopy(ADAS_EVENT)
+    bad_mode["scene_mode"] = "virtual"
+    cases.append(bad_mode)
+    bad_facing = copy.deepcopy(ADAS_EVENT)
+    bad_facing["camera_facing"] = "back"
+    cases.append(bad_facing)
     for payload in cases:
         response = _post_event(twin, payload)
         assert response.status_code == 400, payload
@@ -197,6 +206,20 @@ def test_validation_rejects_unpaired_scenario_event_type_and_helmet_non_critical
     response = twin.post("/api/v1/trucks/DEMO-01/events", json=mismatched_truck)
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_event_accepts_optional_source_mode_and_facing_fields(twin):
+    event = copy.deepcopy(ADAS_EVENT)
+    event["event_id"] = "a7c9f5df-58b6-4bf1-9e99-1d6e0c4b5e52"
+    event["frame_source"] = "twin"
+    event["scene_mode"] = "twin"
+    event["camera_facing"] = "front"
+    response = _post_event(twin, event)
+    assert response.status_code == 202
+    stored = twin.get("/api/v1/trucks/DEMO-01/events").json()["events"][0]
+    assert stored["frame_source"] == "twin"
+    assert stored["scene_mode"] == "twin"
+    assert stored["camera_facing"] == "front"
 
 
 def test_event_timeline_returns_newest_first_with_server_fields(twin):

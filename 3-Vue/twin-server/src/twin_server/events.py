@@ -12,7 +12,9 @@ SCENARIO_EVENT_TYPES = {
     "HELMET": "NO_HELMET",
 }
 SEVERITIES = ("HIGH", "CRITICAL")
-FRAME_SOURCES = ("camera", "sample")
+FRAME_SOURCES = ("camera", "sample", "twin")
+SCENE_MODES = ("reality", "twin")
+CAMERA_FACINGS = ("front", "rear")
 
 
 def _is_int(value: object) -> bool:
@@ -71,7 +73,13 @@ def validate_detection_event(payload: dict[str, Any], *, truck_id: str) -> dict[
             raise validation_error("bbox", "必须是 4 个 0..1 的数字")
     frame_source = payload.get("frame_source")
     if frame_source is not None and frame_source not in FRAME_SOURCES:
-        raise validation_error("frame_source", "必须是 camera、sample 或 null")
+        raise validation_error("frame_source", "必须是 camera、sample、twin 或 null")
+    scene_mode = payload.get("scene_mode")
+    if scene_mode is not None and scene_mode not in SCENE_MODES:
+        raise validation_error("scene_mode", "必须是 reality、twin 或 null")
+    camera_facing = payload.get("camera_facing")
+    if camera_facing is not None and camera_facing not in CAMERA_FACINGS:
+        raise validation_error("camera_facing", "必须是 front、rear 或 null")
     frame_id = payload.get("frame_id")
     if frame_id is not None and not isinstance(frame_id, str):
         raise validation_error("frame_id", "必须是字符串或 null")
@@ -103,6 +111,8 @@ def validate_detection_event(payload: dict[str, Any], *, truck_id: str) -> dict[
         "distance_m": distance_m,
         "bbox": bbox,
         "frame_source": frame_source,
+        "scene_mode": scene_mode,
+        "camera_facing": camera_facing,
         "frame_id": frame_id,
         "occurred_at": occurred_at,
         "debounce": normalized_debounce,

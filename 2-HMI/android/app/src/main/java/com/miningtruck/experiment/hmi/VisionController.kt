@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.camera.view.PreviewView
 import androidx.lifecycle.LifecycleOwner
 import com.miningtruck.experiment.hmi.vision.AndroidAssetLoader
+import com.miningtruck.experiment.hmi.vision.CameraFacing
 import com.miningtruck.experiment.hmi.vision.CameraFrameSource
 import com.miningtruck.experiment.hmi.vision.CameraXFrameBinder
 import com.miningtruck.experiment.hmi.vision.FrameOutcome
@@ -17,10 +18,19 @@ import com.miningtruck.experiment.hmi.vision.FrameSource
 import com.miningtruck.experiment.hmi.vision.LocalAlarmAlert
 import com.miningtruck.experiment.hmi.vision.OnnxYoloSession
 import com.miningtruck.experiment.hmi.vision.OverlayBox
+import com.miningtruck.experiment.hmi.vision.RawImage
 import com.miningtruck.experiment.hmi.vision.SampleFrameSource
 import com.miningtruck.experiment.hmi.vision.SamplePlayback
+import com.miningtruck.experiment.hmi.vision.SceneMode
+import com.miningtruck.experiment.hmi.vision.SourceSelection
+import com.miningtruck.experiment.hmi.vision.VirtualDualFrameSource
+import com.miningtruck.experiment.hmi.vision.VirtualLane
+import com.miningtruck.experiment.hmi.vision.VisionFrame
 import com.miningtruck.experiment.hmi.vision.VisionPipeline
 import com.miningtruck.experiment.hmi.vision.VisionScenario
+import com.miningtruck.experiment.hmi.vision.VisionSourceKind
+import com.miningtruck.experiment.hmi.vision.VisionSourceState
+import com.miningtruck.experiment.hmi.vision.toBitmap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -31,9 +41,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 驾驶视觉页的 Android 编排层：管理样本/相机帧源、单引擎 ONNX 会话、后台推理循环、
- * 声光提示、预览位图与告警横幅状态，并把满足防抖冷却的 HIGH/CRITICAL 事件经
+ * 驾驶视觉页的 Android 编排层：管理 2×2 画面源（现实相机 / 孪生双路 / 测试图回放）、单引擎 ONNX 会话、
+ * 后台推理循环、声光提示、预览位图与告警横幅状态，并把满足防抖冷却的 HIGH/CRITICAL 事件经
  * [VehicleCloudViewModel.submitDetectionEvent] 上报孪生服务。
+ *
+ * 画面源选择与识别配置分离：切换模式或摄像头朝向不会重置当前场景、模型开关、车辆和任务上下文；
+ * 所选来源无帧时只显示具体来源状态，不静默回退到其他来源。
  */
 internal class VisionController(
     application: Context,
@@ -45,6 +58,7 @@ internal class VisionController(
     private val alarm = LocalAlarmAlert(appContext)
     private val playback = SamplePlayback()
     private val sampleSource = SampleFrameSource(playback) { sample -> assetLoader.sampleImage(sample.assetPath) }
+    private val virtualSource = VirtualDualFrameSource()
     private var cameraSource: CameraFrameSource? = null
     private var cameraPreview: Pair<LifecycleOwner, PreviewView>? = null
     private var running = false
@@ -52,6 +66,7 @@ internal class VisionController(
     private val worker = Executors.newSingleThreadExecutor()
     private val workerDispatcher = worker.asCoroutineDispatcher()
     private var previewKey: String? = null
+    private var previewFromTwin = false
 
     // Model sessions and frame selection are confined to the inference worker.
     private val pipeline = VisionPipeline(
@@ -64,21 +79,23 @@ internal class VisionController(
     private var loopJob: Job? = null
     private var cameraBinder: CameraXFrameBinder? = null
 
-    var scenario by mutableStateOf(VisionScenario.ADAS)
+    var state by mutableStateOf(VisionSourceState())
         private set
-    private var enhanced by mutableStateOf(setOf(VisionScenario.HELMET))
-    val usesYolo11: Boolean get() = scenario in enhanced
+    val scenario: VisionScenario get() = state.scenario
+    val usesYolo11: Boolean get() = state.usesYolo11
+    val sourceKind: String get() = state.sourceKind.wire
+    val selection: SourceSelection get() = state.selection
+    val usingSample: Boolean get() = state.usingSample
+    val currentSourceLabel: String get() = state.currentSourceLabel
+
+    var cameraPermissionGranted by mutableStateOf(false)
+        private set
     var review by mutableStateOf<String?>(null)
         private set
 
-    fun toggleModel() {
-        enhanced = if (usesYolo11) enhanced - scenario else enhanced + scenario
-        restartLoop()
-    }
-
-    var sourceKind by mutableStateOf(FRAME_SOURCE_SAMPLE)
-        private set
     var loading by mutableStateOf(false)
+        private set
+    var sourceStatus by mutableStateOf<String?>(null)
         private set
     var statusText by mutableStateOf<String?>(null)
         private set
@@ -100,31 +117,65 @@ internal class VisionController(
     var frameId by mutableStateOf<String?>(null)
         private set
 
+    fun toggleModel() {
+        state = state.toggleModel()
+        restartLoop()
+    }
+
     fun selectScenario(next: VisionScenario) {
         if (scenario == next) return
-        scenario = next
+        state = state.selectScenario(next)
         sampleIndex = 0
-        stopCameraStream()
-        startCameraStream()
         cloud.selectScenario(next.name)
         restartLoop()
     }
 
-    fun selectFrameSource(kind: String) {
-        if (sourceKind == kind) return
-        sourceKind = kind
-        stopCameraStream()
-        startCameraStream()
-        restartLoop()
+    fun selectMode(mode: SceneMode) {
+        if (!usingSample && selection.mode == mode) return
+        state = state.selectMode(mode)
+        onSourceChanged()
+    }
+
+    fun selectFacing(facing: CameraFacing) {
+        if (!usingSample && selection.facing == facing) return
+        state = state.selectFacing(facing)
+        onSourceChanged()
+    }
+
+    fun selectCell(mode: SceneMode, facing: CameraFacing) {
+        if (!usingSample && selection == SourceSelection(mode, facing)) return
+        state = state.selectCell(mode, facing)
+        onSourceChanged()
+    }
+
+    fun selectSample() {
+        if (usingSample) return
+        state = state.selectSample()
+        sampleIndex = 0
+        onSourceChanged()
+    }
+
+    fun updateCameraPermission(granted: Boolean) {
+        if (cameraPermissionGranted == granted) {
+            if (granted && sourceKind == FRAME_SOURCE_CAMERA) startCameraStream()
+            return
+        }
+        cameraPermissionGranted = granted
+        if (sourceKind == FRAME_SOURCE_CAMERA) {
+            if (granted) startCameraStream()
+            restartLoop()
+        }
+    }
+
+    /** 供孪生演示链路（#12）或测试注入当前车道帧；帧自动标记 `frame_source=twin`。 */
+    fun submitTwinFrame(lane: VirtualLane, image: RawImage, frameId: String? = null) {
+        virtualSource.submitFrame(lane, VisionFrame(image, VisionSourceKind.TWIN.wire, frameId))
     }
 
     fun nextSample() {
+        if (!usingSample) return
         sampleIndex++
         restartLoop()
-    }
-
-    fun onCameraError(message: String) {
-        statusText = message
     }
 
     fun attachCamera(owner: LifecycleOwner, previewView: PreviewView) {
@@ -141,16 +192,24 @@ internal class VisionController(
         if (sourceKind == FRAME_SOURCE_CAMERA) restartLoop()
     }
 
+    private fun onSourceChanged() {
+        stopCameraStream()
+        startCameraStream()
+        restartLoop()
+    }
+
     private fun startCameraStream() {
         val (owner, view) = cameraPreview ?: return
         if (!running || sourceKind != FRAME_SOURCE_CAMERA || cameraBinder != null) return
-        val source = CameraFrameSource()
+        if (!cameraPermissionGranted) return
+        val facing = selection.facing
+        val source = CameraFrameSource(facing.wire)
         cameraSource = source
-        cameraBinder = CameraXFrameBinder(appContext, owner, view, source, scenario) { message ->
+        cameraBinder = CameraXFrameBinder(appContext, owner, view, source, facing) { message ->
             if (cameraSource === source) {
                 stopCameraStream()
                 restartLoop()
-                onCameraError(message)
+                sourceStatus = "$currentSourceLabel：$message"
             }
         }.also { it.start() }
     }
@@ -183,12 +242,31 @@ internal class VisionController(
         alarm.stopVoice()
         review = null
         previewKey = null
+        previewFromTwin = false
         preview = null
         frameId = null
         frameWidth = 0
         frameHeight = 0
         fps = 0f
         cloud.showVisionAlert(null)
+    }
+
+    private fun waitingStatus(): String? = when (state.sourceKind) {
+        VisionSourceKind.SAMPLE -> null
+        VisionSourceKind.CAMERA -> state.sourceProblem(cameraPermissionGranted)
+        VisionSourceKind.TWIN -> state.sourceProblem(true)
+    }
+
+    private fun sourceFor(kind: VisionSourceKind): FrameSource? = when (kind) {
+        VisionSourceKind.CAMERA -> if (cameraPermissionGranted) cameraSource else null
+        VisionSourceKind.TWIN -> virtualSource
+        VisionSourceKind.SAMPLE -> sampleSource
+    }
+
+    private fun isSourceStreaming(source: FrameSource, lane: VirtualLane, epoch: Long): Boolean = when (source) {
+        is CameraFrameSource -> source.isStreaming(epoch)
+        is VirtualDualFrameSource -> source.isStreaming(lane, epoch)
+        else -> true
     }
 
     private fun restartLoop() {
@@ -199,13 +277,30 @@ internal class VisionController(
         clearFrame()
         statusText = null
         loading = false
-        if (!running) return
-        val camera = cameraSource
-        val usingCamera = sourceKind == FRAME_SOURCE_CAMERA
-        val source: FrameSource = (if (usingCamera) camera else sampleSource) ?: return
-        val activeModel = usesYolo11
+        if (!running) {
+            sourceStatus = null
+            return
+        }
+        val kind = state.sourceKind
+        val lane = state.selection.virtualLane
+        if (kind == VisionSourceKind.SAMPLE) {
+            cloud.selectVisionSource(null, null)
+        } else {
+            cloud.selectVisionSource(state.selection.mode.wire, state.selection.facing.wire)
+        }
+        if (kind == VisionSourceKind.TWIN) {
+            virtualSource.selectLane(lane)
+            virtualSource.reset()
+        }
+        val source = sourceFor(kind)
+        if (source == null) {
+            sourceStatus = waitingStatus()
+            return
+        }
+        sourceStatus = waitingStatus()
         val activeScenario = scenario
-        loading = !usingCamera && activeScenario !in renderedScenarios
+        val activeModel = usesYolo11
+        loading = kind == VisionSourceKind.SAMPLE && activeScenario !in renderedScenarios
         val activeSampleIndex = sampleIndex
         loopJob = scope.launch {
             withContext(workerDispatcher) {
@@ -216,11 +311,12 @@ internal class VisionController(
                 pipeline.useYolo11(activeModel)
                 pipeline.selectSource(source)
                 pipeline.resetConfirmation()
-                if (!usingCamera) sampleSource.selectIndex(activeSampleIndex)
+                if (kind == VisionSourceKind.SAMPLE) sampleSource.selectIndex(activeSampleIndex)
             }
             var windowStart = System.currentTimeMillis()
             var framesInWindow = 0
             var reportedEpoch: Long? = null
+            var reportedSource: String? = null
             while (true) {
                 val requestGeneration = cloud.configurationGeneration
                 val truckId = cloud.truckId
@@ -240,15 +336,21 @@ internal class VisionController(
                     statusText = "视觉推理失败：${error.message ?: error.javaClass.simpleName}"
                     null
                 }
-                if (outcome != null && (camera == null || camera.isStreaming(outcome.streamEpoch))) {
-                    if (reportedEpoch != outcome.streamEpoch) {
+                if (outcome != null && isSourceStreaming(source, lane, outcome.streamEpoch)) {
+                    if (reportedEpoch != outcome.streamEpoch || reportedSource != outcome.frameSource) {
                         if (reportedEpoch != null) cloud.clearVisionReportStatus()
                         reportedEpoch = outcome.streamEpoch
-                        cloud.selectFrameSource(
-                            outcome.frameSource,
-                            camera?.let { source -> { source.isStreaming(outcome.streamEpoch) } },
-                        )
+                        reportedSource = outcome.frameSource
+                        val epoch = outcome.streamEpoch
+                        val freshness: (() -> Boolean)? = when (source) {
+                            is CameraFrameSource, is VirtualDualFrameSource -> {
+                                { isSourceStreaming(source, lane, epoch) }
+                            }
+                            else -> null
+                        }
+                        cloud.selectFrameSource(outcome.frameSource, freshness)
                     }
+                    sourceStatus = null
                     statusText = null
                     loading = false
                     renderedScenarios += activeScenario
@@ -260,13 +362,15 @@ internal class VisionController(
                         windowStart = now
                     }
                     applyOutcome(outcome, requestGeneration)
-                } else if (reportedEpoch != null && camera?.isStreaming(reportedEpoch) != true) {
+                } else if (reportedEpoch != null && !isSourceStreaming(source, lane, reportedEpoch)) {
                     reportedEpoch = null
+                    reportedSource = null
                     cloud.selectFrameSource(null)
                     cloud.clearVisionReportStatus()
                     clearFrame()
+                    sourceStatus = state.disconnectedMessage
                 }
-                delay(if (usingCamera) CAMERA_POLL_MS else SAMPLE_INTERVAL_MS)
+                delay(if (kind == VisionSourceKind.SAMPLE) SAMPLE_INTERVAL_MS else CAMERA_POLL_MS)
             }
         }
     }
@@ -277,10 +381,32 @@ internal class VisionController(
         frameWidth = outcome.image.width
         frameHeight = outcome.image.height
         val key = outcome.frameKey
-        if (key != null && key.startsWith("samples/")) {
-            if (previewKey != key) {
-                preview = decodeAssetBitmap(key)
+        when {
+            key != null && key.startsWith("samples/") -> {
+                if (previewKey != key) {
+                    previewFromTwin = false
+                    preview = decodeAssetBitmap(key)
+                    previewKey = key
+                }
+            }
+            outcome.frameSource == VisionSourceKind.TWIN.wire -> {
+                val next = outcome.image.toBitmap()
+                val previous = preview
+                preview = next
                 previewKey = key
+                if (previewFromTwin && previous != null && previous !== next) {
+                    // 孪生帧每帧刷新，回收上一张显示位图，避免长时间演示累积内存。
+                    runCatching { previous.recycle() }
+                }
+                previewFromTwin = true
+            }
+            else -> {
+                if (previewFromTwin) {
+                    runCatching { preview?.recycle() }
+                    preview = null
+                }
+                previewKey = null
+                previewFromTwin = false
             }
         }
         review = outcome.review
@@ -328,6 +454,7 @@ internal class VisionController(
     companion object {
         const val FRAME_SOURCE_SAMPLE = "sample"
         const val FRAME_SOURCE_CAMERA = "camera"
+        const val FRAME_SOURCE_TWIN = "twin"
         private const val SAMPLE_INTERVAL_MS = 700L
         private const val CAMERA_POLL_MS = 120L
         private const val TAG = "VisionController"
