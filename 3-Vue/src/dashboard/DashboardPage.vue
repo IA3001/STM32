@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { clearLogs, readLogs, readStatus, runAction } from './dashboardApi'
-import type { DashboardService } from './dashboardApi'
-import { emptyModuleLog, reduceEvents } from './dashboardState'
+import { clearLogs, readLogs, readStatus, runAction, subscribeEvents } from './dashboardApi'
+import type { DashboardEvent, DashboardService } from './dashboardApi'
+import { emptyModuleLog, reduceEvents, reduceModuleLog } from './dashboardState'
 import type { ModuleLogState } from './dashboardState'
 
 const services = ref<DashboardService[]>([])
@@ -17,6 +17,8 @@ const autoScroll = ref(true)
 const logQuery = ref('')
 const logStream = ref<'all' | 'stdout' | 'stderr'>('all')
 const logView = ref<HTMLElement | null>(null)
+let unsubscribe: (() => void) | undefined
+let reconnectTimer: number | undefined
 let statusPollTimer: number | undefined
 let logPollTimer: number | undefined
 
@@ -43,6 +45,7 @@ function statusText(service: DashboardService) {
 }
 function statusClass(service: DashboardService) { return !service.available ? 'pending' : statusText(service) === '运行中' ? 'running' : 'stopped' }
 function artifactName(path: string) { return path.split(/[\\/]/).pop() ?? path }
+function ensureLog(id: string) { if (!logs.value.has(id)) logs.value.set(id, emptyModuleLog()); return logs.value.get(id)! }
 function logStatusText() {
   if (selectedLog.value.running) return `正在执行${selectedLog.value.action ?? '动作'}…`
   if (selectedLog.value.status === 'success') return `完成 · 退出码 ${selectedLog.value.exitCode ?? 0}`
@@ -70,6 +73,20 @@ function linkifyLogText(text: string) {
   if (cursor < text.length) parts.push({ text: text.slice(cursor) })
   return parts.length ? parts : [{ text }]
 }
+function applyEvent(event: DashboardEvent) {
+  const previous = lastSeq.value.get(event.service) ?? 0
+  if (event.seq !== undefined && event.seq <= previous) return
+  if (event.seq !== undefined) lastSeq.value.set(event.service, event.seq)
+  logs.value.set(event.service, reduceModuleLog(ensureLog(event.service), event))
+  if (event.type === 'end') {
+    pendingActions.value.delete(event.service)
+    if (event.exitCode === 0) {
+      actionErrors.value.delete(event.service)
+    } else actionErrors.value.set(event.service, `动作失败（退出码 ${event.exitCode ?? -1}）`)
+    void refresh()
+  }
+  void scrollLog()
+}
 async function refresh() {
   try {
     const snapshot = await readStatus()
@@ -80,6 +97,20 @@ async function refresh() {
       window.localStorage.setItem('smartmine-dashboard-selected-module', selectedId.value)
     }
   } catch (cause) { statusError.value = cause instanceof Error ? cause.message : '无法连接本地启动器。' }
+}
+function connectEvents(after = 0) {
+  unsubscribe?.()
+  if (!selected.value) return
+  const serviceId = selected.value.id
+  unsubscribe = subscribeEvents(selected.value.id, after, applyEvent, () => {
+    unsubscribe?.()
+    pendingActions.value.delete(serviceId)
+    actionErrors.value.set(serviceId, '日志连接已断开，按钮已恢复。')
+    reconnectTimer = window.setTimeout(() => {
+      const latest = lastSeq.value.get(serviceId) ?? 0
+      if (selected.value?.id === serviceId) connectEvents(latest)
+    }, 1000)
+  })
 }
 async function loadService(service: DashboardService) {
   try {
@@ -94,6 +125,7 @@ async function loadService(service: DashboardService) {
       pendingActions.value.delete(service.id)
     }
     logError.value = ''
+    connectEvents(latest)
     await scrollLog()
   } catch (cause) { logError.value = cause instanceof Error ? cause.message : '无法读取日志。' }
 }
@@ -170,6 +202,8 @@ onMounted(async () => {
   logPollTimer = window.setInterval(() => { void pollSelectedLogs() }, 700)
 })
 onUnmounted(() => {
+  unsubscribe?.()
+  if (reconnectTimer) window.clearTimeout(reconnectTimer)
   if (statusPollTimer) window.clearInterval(statusPollTimer)
   if (logPollTimer) window.clearInterval(logPollTimer)
 })
