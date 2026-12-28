@@ -223,10 +223,6 @@ onUnmounted(() => {
         <span><strong>{{ services.length }}</strong><small>模块</small></span>
       </div>
     </header>
-    <div v-if="statusError || logError" class="floating-messages" aria-live="polite">
-      <p v-if="statusError" class="banner error" role="alert">状态刷新失败：{{ statusError }}</p>
-      <p v-if="logError" class="banner error" role="alert">日志操作失败：{{ logError }}</p>
-    </div>
     <nav class="module-tabs" aria-label="部署模块">
       <button v-for="service in services" :key="service.id" type="button" class="module-tab" :class="{ active: selected?.id === service.id }" :aria-current="selected?.id === service.id ? 'page' : undefined" @click="selectService(service)">
         <span class="tab-dot" :class="statusClass(service)"></span><span>{{ tabLabel(service) }}</span><em>{{ statusText(service) }}</em>

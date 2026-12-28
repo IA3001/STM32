@@ -70,19 +70,6 @@ h1 {
 .summary span { display: inline-flex; gap: 4px; align-items: baseline; }
 .summary strong { color: #f1f5fb; font-size: 14px; }
 .summary small { font-size: 11px; }
-.floating-messages {
-  position: fixed;
-  z-index: 20;
-  right: 18px;
-  bottom: 18px;
-  display: grid;
-  gap: 6px;
-  width: min(420px, calc(100vw - 36px));
-  pointer-events: none;
-}
-.banner { margin: 0; padding: 7px 10px; border: 1px solid transparent; border-radius: 6px; font-size: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .28); }
-.banner.error { color: #ffc4c4; background: #321c23; }
-
 .module-tabs {
   display: flex;
   flex: none;
