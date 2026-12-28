@@ -112,10 +112,10 @@ class DashboardRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(service["capabilities"], ["start"])
 
-    def test_android_start_uses_existing_apk_without_rebuilding(self) -> None:
+    def test_android_start_builds_apk_before_installing(self) -> None:
         spec = build_specs()["android"]
-        self.assertIn("-SkipBuild", spec.start_command)
-        self.assertEqual(spec.start_command[-1], "-SkipBuild")
+        self.assertIn(str(Path("2-HMI/android/run.ps1")), " ".join(spec.start_command))
+        self.assertNotIn("-SkipBuild", spec.start_command)
 
     def test_background_action_can_be_stopped(self) -> None:
         background_spec = ServiceSpec(
@@ -174,6 +174,23 @@ class DashboardRuntimeTests(unittest.TestCase):
             self.assertEqual(result[0]["exit_code"], 0)
         finally:
             runtime.close()
+
+    def test_failed_script_keeps_output_in_last_error_and_log(self) -> None:
+        spec = ServiceSpec("failing", "失败动作", "test")
+        self.runtime.specs[spec.service_id] = spec
+        command = (
+            sys.executable,
+            "-c",
+            "import sys; print('adb: no devices found', file=sys.stderr); sys.exit(1)",
+        )
+        with self.assertRaisesRegex(RuntimeError, "adb: no devices found"):
+            self.runtime._run_script(spec, "start", command)
+
+        service = next(item for item in self.runtime.status()["services"] if item["id"] == "failing")
+        self.assertEqual(service["last_exit_code"], 1)
+        self.assertIn("退出码 1：adb: no devices found", service["last_error"])
+        log = self.runtime.logs("failing")
+        self.assertIn("adb: no devices found", "\n".join(log["lines"]))
 
     def test_logs_return_only_the_tail(self) -> None:
         path = self.log_root / "vue.log"

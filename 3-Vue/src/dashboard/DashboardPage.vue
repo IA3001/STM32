@@ -175,6 +175,7 @@ onUnmounted(() => {
           <span>能证明到：{{ service.verification_label }}</span>
           <span v-if="pendingActions.has(service.id)" role="status">正在{{ pendingActions.get(service.id) }}…</span>
           <span v-if="actionErrors.has(service.id)" class="action-error" role="alert">{{ actionErrors.get(service.id) }}</span>
+          <span v-else-if="service.last_error" class="action-error" role="alert">上次操作失败：{{ service.last_error }}</span>
         </p>
         <div v-if="service.artifacts.length" class="service-artifacts">
           <div

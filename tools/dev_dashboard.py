@@ -337,11 +337,17 @@ class DashboardRuntime:
             output_file.seek(0)
             output = output_file.read()
             try:
-                log.write(output.decode("utf-8"))
+                decoded_output = output.decode("utf-8")
             except UnicodeDecodeError:
                 fallback_encoding = "mbcs" if os.name == "nt" else "utf-8"
-                log.write(output.decode(fallback_encoding, errors="replace"))
+                decoded_output = output.decode(fallback_encoding, errors="replace")
+            log.write(decoded_output)
+        detail = decoded_output.strip()
+        if len(detail) > 1200:
+            detail = detail[-1200:]
         error = None if completed.returncode == 0 else f"退出码 {completed.returncode}"
+        if error and detail:
+            error = f"{error}：{detail}"
         self._write_result(spec.service_id, action, completed.returncode, error)
         if error:
             raise RuntimeError(f"{spec.label} {action} 失败，{error}")
@@ -618,7 +624,7 @@ def build_specs() -> dict[str, ServiceSpec]:
         ),
         "android": ServiceSpec(
             "android", "Android 车机", "mobile",
-            start_command=tuple(_powershell_script(android_run_script, "-SkipBuild")),
+            start_command=tuple(_powershell_script(android_run_script)),
             required_paths=(
                 android_build_script,
                 android_run_script,
