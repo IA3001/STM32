@@ -5,7 +5,8 @@ param(
     [switch]$SkipBuild,
     [switch]$NoLaunch,
     [switch]$NoCameraPermission,
-    [switch]$Stop
+    [switch]$Stop,
+    [switch]$Logcat
 )
 
 $ErrorActionPreference = 'Stop'
@@ -109,6 +110,15 @@ if ($Stop) {
         throw "App stop failed: $($stopResult.Trim())"
     }
     Write-Host 'Stopped.'
+    exit 0
+}
+
+if ($Logcat) {
+    Write-Host "Listening to logcat on $serial..."
+    & $adb -s $serial logcat -v time
+    if ($LASTEXITCODE -ne 0) {
+        throw "adb logcat failed (exit $LASTEXITCODE)."
+    }
     exit 0
 }
 

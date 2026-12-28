@@ -55,6 +55,8 @@ class ActionSpec:
     label: str
     command: tuple[str, ...] = ()
     timeout_seconds: int = 45
+    background: bool = False
+    stop_background: bool = False
 
 
 @dataclass(frozen=True)
@@ -262,29 +264,60 @@ class DashboardRuntime:
                 return self._run_script(spec, "stop", spec.stop_command)
             if managed is None:
                 return {"service": service_id, "action": "stop", "already_stopped": True}
-            process = managed.process
-            if os.name == "nt":
-                completed = subprocess.run(
-                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                exit_code = completed.returncode
-            else:
-                process.send_signal(signal.SIGTERM)
-                exit_code = 0
-            process.wait(timeout=10)
-            managed.log_file.close()
-            self.processes.pop(service_id, None)
-            error = None if exit_code == 0 else f"退出码 {exit_code}"
-            self._write_result(service_id, "stop", exit_code, error)
-            if error:
-                raise RuntimeError(f"{spec.label} 停止失败，{error}")
-            return {"service": service_id, "action": "stop", "exit_code": 0}
+            return self._terminate_managed(spec, "stop")
+
+    def _terminate_managed(self, spec: ServiceSpec, action: str) -> dict[str, Any]:
+        managed = self._managed_process(spec.service_id)
+        if managed is None:
+            return {"service": spec.service_id, "action": action, "already_stopped": True}
+        process = managed.process
+        if os.name == "nt":
+            completed = subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            exit_code = completed.returncode
+        else:
+            process.send_signal(signal.SIGTERM)
+            exit_code = 0
+        process.wait(timeout=10)
+        managed.log_file.close()
+        self.processes.pop(spec.service_id, None)
+        error = None if exit_code == 0 else f"退出码 {exit_code}"
+        self._write_result(spec.service_id, action, exit_code, error)
+        if error:
+            raise RuntimeError(f"{spec.label} 停止失败，{error}")
+        return {"service": spec.service_id, "action": action, "exit_code": 0}
+
+    def _start_background(self, spec: ServiceSpec, action: ActionSpec) -> dict[str, Any]:
+        if self._managed_process(spec.service_id) is not None:
+            return {"service": spec.service_id, "action": action.action_id, "already_running": True}
+        log_path = self._log_path(spec.service_id)
+        log = log_path.open("a", encoding="utf-8")
+        log.write(f"\n--- {action.action_id} ---\n")
+        log.flush()
+        creation_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        process = subprocess.Popen(
+            list(action.command),
+            cwd=spec.working_dir,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            text=True,
+            creationflags=creation_flags,
+        )
+        self.processes[spec.service_id] = ManagedProcess(process, log, time())
+        self._write_result(spec.service_id, action.action_id, 0)
+        return {"service": spec.service_id, "action": action.action_id, "pid": process.pid}
 
     def action(self, service_id: str, action_id: str) -> dict[str, Any]:
         if action_id == "start":
+            with self.lock:
+                spec = self._spec(service_id)
+                if spec.service_id == "android":
+                    self._ensure_action(spec, "start")
+                    return self._run_script(spec, "start", spec.start_command, timeout_seconds=1200)
             return self.start(service_id)
         if action_id == "stop":
             return self.stop(service_id)
@@ -297,6 +330,10 @@ class DashboardRuntime:
             available, reason = spec.available()
             if not available:
                 raise RuntimeError(f"{spec.label} 不可用：{reason}")
+            if action.background:
+                return self._start_background(spec, action)
+            if action.stop_background:
+                return self._terminate_managed(spec, action.action_id)
             if action_id == "restart":
                 self.stop(service_id)
                 result = self.start(service_id)
@@ -321,7 +358,7 @@ class DashboardRuntime:
         with self.lock:
             for service_id in list(self.processes):
                 try:
-                    self.stop(service_id)
+                    self._terminate_managed(self._spec(service_id), "close")
                 except (RuntimeError, ValueError, subprocess.TimeoutExpired):
                     pass
 
@@ -437,6 +474,7 @@ def build_specs() -> dict[str, ServiceSpec]:
                 android_run_script,
                 android_root / "gradlew.bat",
             ),
+            capabilities=("start",),
             required_commands=("powershell.exe",),
             actions=(
                 ActionSpec(
@@ -446,16 +484,22 @@ def build_specs() -> dict[str, ServiceSpec]:
                     timeout_seconds=1200,
                 ),
                 ActionSpec(
-                    "run",
-                    "构建、安装并启动",
-                    tuple(_powershell_script(android_run_script)),
-                    timeout_seconds=1200,
+                    "debug-logcat",
+                    "调试日志",
+                    tuple(_powershell_script(android_run_script, "-Logcat")),
+                    timeout_seconds=45,
+                    background=True,
                 ),
                 ActionSpec(
                     "stop-app",
                     "停止车机应用",
                     tuple(_powershell_script(android_run_script, "-Stop")),
                     timeout_seconds=120,
+                ),
+                ActionSpec(
+                    "stop-logcat",
+                    "停止调试",
+                    stop_background=True,
                 ),
             ),
             artifact_paths=(android_apk,),

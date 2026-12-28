@@ -49,6 +49,7 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 | `-NoLaunch` | 只安装，不启动应用 |
 | `-NoCameraPermission` | 不自动授予相机权限 |
 | `-Stop` | 停止已连接设备上的车机应用，不构建或安装 |
+| `-Logcat` | 持续监听已连接设备的 `adb logcat` 输出 |
 
 示例：
 
@@ -56,6 +57,7 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 .\run.ps1 -Serial 6c000c89b24088d1c18
 .\run.ps1 -SkipBuild
 .\run.ps1 -Stop -Serial 6c000c89b24088d1c18
+.\run.ps1 -Logcat -Serial 6c000c89b24088d1c18
 ```
 
 `run.bat` 与 `run.ps1` 等价。首次使用需在平板打开 USB 调试并允许电脑调试授权；多设备且未指定 `-Serial`、设备未解锁或构建失败时，脚本会给出明确提示并以非零退出。脚本不写入或提交任何 IoTDA 配置，凭据仍由平板本地导入。
