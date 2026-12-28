@@ -59,6 +59,11 @@ class DashboardRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(service["capabilities"], ["start"])
 
+    def test_android_start_uses_existing_apk_without_rebuilding(self) -> None:
+        spec = build_specs()["android"]
+        self.assertIn("-SkipBuild", spec.start_command)
+        self.assertEqual(spec.start_command[-1], "-SkipBuild")
+
     def test_background_action_can_be_stopped(self) -> None:
         background_spec = ServiceSpec(
             "test-background",
