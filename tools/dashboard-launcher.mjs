@@ -163,6 +163,7 @@ function buildServices() {
 const services = buildServices()
 const serviceMap = new Map(services.map(service => [service.id, service]))
 const states = new Map(services.map(service => [service.id, { child: null, action: null, running: false, events: [], clients: new Set(), last: {} }]))
+const powershellWorkers = new Map()
 
 function availability(service) {
   const missingPath = service.requiredPaths.find(item => !existsSync(item))
@@ -206,7 +207,8 @@ function flushChunk(serviceId, stream) {
   if (state.partial) state.partial[stream] = ''
 }
 function closeChild(serviceId, signal = 'SIGTERM') {
-  const child = states.get(serviceId).child
+  const state = states.get(serviceId)
+  const child = state?.child ?? state?.worker
   if (!child) return false
   child.kill(signal)
   return true
@@ -412,6 +414,8 @@ async function runAction(serviceId, actionId) {
   }
   const command = commandFor(service, spec, actionId)
   if (!command.length) throw new Error(`${service.label} 的动作命令为空。`)
+  const persistentResult = await runPersistentPowerShellAction(serviceId, service, { ...spec, command }, actionId)
+  if (persistentResult) return persistentResult
   const [executable, ...args] = command
   const child = spawn(executable, args, { cwd: service.workingDir ?? ROOT, windowsHide: true })
   state.child = child
@@ -453,6 +457,104 @@ function clearLog(serviceId) {
   if (!state) throw new Error(`未知模块：${serviceId}`)
   state.events = []
   publish(serviceId, { type: 'clear' })
+}
+
+function powershellLiteral(value) {
+  return `'${String(value).replaceAll("'", "''")}'`
+}
+
+function powershellFileCommand(command) {
+  if (command[0] !== powershell) return null
+  const fileIndex = command.indexOf('-File')
+  if (fileIndex < 0 || !command[fileIndex + 1]) return null
+  const script = command[fileIndex + 1]
+  const args = command.slice(fileIndex + 2).map(item => /^-[A-Za-z]/.test(String(item)) ? String(item) : powershellLiteral(item)).join(' ')
+  return `& ${powershellLiteral(script)}${args ? ` ${args}` : ''}\n$__dashboardExit = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }\nWrite-Output "__DASHBOARD_DONE__:$__dashboardExit"\n`
+}
+
+function finishPersistentAction(serviceId, code, signal = null) {
+  const state = states.get(serviceId)
+  if (!state?.action) return
+  if (state.timeout) clearTimeout(state.timeout)
+  const intentionallyStopped = state.stopRequested && !state.timedOut
+  const exitCode = intentionallyStopped ? 0 : (state.timedOut ? -1 : (code ?? -1))
+  const failed = exitCode !== 0
+  state.last = { action: intentionallyStopped ? 'stop' : state.action, exitCode, error: failed ? `${state.timedOut ? '超时' : `退出码 ${exitCode}`}${signal ? `（${signal}）` : ''}` : null }
+  state.timedOut = false
+  state.child = null
+  state.action = null
+  state.running = !failed && state.running && !state.stopRequested
+  state.stopRequested = false
+  publish(serviceId, { type: 'end', action: state.last.action, exitCode, signal, status: failed ? 'failed' : state.running ? 'running' : 'stopped' })
+}
+
+function createPowerShellWorker(serviceId, service) {
+  const current = powershellWorkers.get(serviceId)
+  if (current && !current.closed) return current
+  const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', '-'], { cwd: service.workingDir ?? ROOT, windowsHide: true })
+  const worker = { child, closed: false, ready: false, readyResolve: null, stdout: '', stderr: '', currentServiceId: serviceId }
+  worker.readyPromise = new Promise(resolve => { worker.readyResolve = resolve })
+  const consume = (stream, chunk) => {
+    worker[stream] += chunk.toString('utf8')
+    const lines = worker[stream].split(/\r?\n/)
+    worker[stream] = lines.pop() ?? ''
+    for (const text of lines) {
+      if (stream === 'stdout' && text === '__DASHBOARD_READY__') {
+        worker.ready = true
+        worker.readyResolve?.()
+        continue
+      }
+      if (stream === 'stdout') {
+        const done = text.match(/^__DASHBOARD_DONE__:(-?\d+)$/)
+        if (done) {
+          finishPersistentAction(serviceId, Number(done[1]))
+          continue
+        }
+      }
+      publish(serviceId, { type: 'line', stream, text })
+    }
+  }
+  child.stdout?.on('data', chunk => consume('stdout', chunk))
+  child.stderr?.on('data', chunk => consume('stderr', chunk))
+  child.on('error', error => publish(serviceId, { type: 'line', stream: 'stderr', text: error.message }))
+  child.on('close', (code, signal) => {
+    worker.closed = true
+    if (worker.stdout) consume('stdout', '\n')
+    if (worker.stderr) consume('stderr', '\n')
+    if (worker.readyResolve) worker.readyResolve()
+    if (states.get(serviceId)?.child === child) finishPersistentAction(serviceId, code, signal)
+    powershellWorkers.delete(serviceId)
+  })
+  powershellWorkers.set(serviceId, worker)
+  child.stdin.write('$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()\nWrite-Output "__DASHBOARD_READY__"\n')
+  return worker
+}
+
+async function runPersistentPowerShellAction(serviceId, service, spec, actionId) {
+  const command = powershellFileCommand(spec.command)
+  if (!command) return null
+  const worker = createPowerShellWorker(serviceId, service)
+  await worker.readyPromise
+  const state = states.get(serviceId)
+  state.worker = worker.child
+  state.child = worker.child
+  state.action = actionId
+  state.stopRequested = actionId === 'stop'
+  state.running = spec.background || (service.port !== null && ['start', 'restart'].includes(actionId))
+  state.startedAt = Date.now()
+  state.timedOut = false
+  publish(serviceId, { type: 'start', action: actionId, pid: worker.child.pid, status: 'running' })
+  const longLived = spec.background || (service.port !== null && ['start', 'restart'].includes(actionId))
+  if (longLived) publish(serviceId, { type: 'end', action: actionId, exitCode: 0, status: 'running' })
+  if (spec.timeoutMs > 0 && !longLived) {
+    state.timeout = setTimeout(() => {
+      publish(serviceId, { type: 'line', stream: 'stderr', text: `动作超时（${Math.round(spec.timeoutMs / 1000)} 秒）。` })
+      state.timedOut = true
+      worker.child.kill('SIGTERM')
+    }, spec.timeoutMs)
+  }
+  worker.child.stdin.write(command)
+  return { service: serviceId, action: actionId, pid: worker.child.pid, persistent: true }
 }
 
 function json(res, status, body) {
