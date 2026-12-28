@@ -9,7 +9,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File tools/smartmine-config.ps1
 ```
 
-脚本会读取平板中已有的非敏感连接配置，只提示输入新的 `X-Subject-Token`，自动申请 12 小时临时凭据并推送到 `Download/deployment.local.properties`。平板中仍需手动选择「设置与连接 → 导入配置」。
+脚本会读取平板中已有的非敏感连接配置，交互式输入华为云账号名、IAM 用户名和 IAM 密码，自动获取 `X-Subject-Token`、申请 12 小时临时凭据并推送到 `Download/deployment.local.properties`。你不需要手动打开 API Explorer 或复制 Token。平板中仍需手动选择「设置与连接 → 导入配置」。
 
 常用参数：
 
