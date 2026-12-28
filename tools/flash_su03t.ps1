@@ -266,9 +266,9 @@ try {
     $Port = $Port.ToUpperInvariant()
     $portNumber = [int]($Port -replace '^COM', '')
 
-    New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
+    [System.IO.Directory]::CreateDirectory($LogDirectory) | Out-Null
     $logPath = Join-Path $LogDirectory ("su03t-flash-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    New-Item -ItemType File -Path $logPath -Force | Out-Null
+    [System.IO.File]::WriteAllText($logPath, '', (New-Object System.Text.UTF8Encoding($false)))
 
     Write-FlashLog "固件：$resolvedFirmware"
     Write-FlashLog "大小：$($firmwareInfo.Length) bytes"
@@ -276,11 +276,13 @@ try {
     Write-FlashLog "端口：$Port"
     Write-FlashLog "官方工具：$toolPath"
 
-    $pnp = Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match "\($([regex]::Escape($Port))\)" } |
-        Select-Object -First 1
-    if ($pnp) {
-        Write-FlashLog "串口设备：$($pnp.Name)"
+    if (-not $WhatIfPreference) {
+        $pnp = Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match "\($([regex]::Escape($Port))\)" } |
+            Select-Object -First 1
+        if ($pnp) {
+            Write-FlashLog "串口设备：$($pnp.Name)"
+        }
     }
 
     if (-not $PSCmdlet.ShouldProcess("$Port / $firmwareName", '启动 SU-03T 官方 UART 升级')) {
