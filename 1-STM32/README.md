@@ -65,6 +65,34 @@ cmake --build build
 
 移动工作树或工具链后，用新构建目录重新生成 CMake 缓存。如果工具链打不开含中文的路径，把仓库放到全英文路径再编译。
 
+## SU-03T 本地 SDK 工具链与烧录
+
+SU-03T 使用独立的 Andes NDS32 工具链和通用 SDK。工具链放在本目录的 `toolchains/Andestech/`，由 Git 忽略，不提交二进制文件。
+
+准备 WSL、Python 2、32 位运行库和 Andes 工具链：
+
+```powershell
+.\setup-nds32-toolchain.ps1
+```
+
+本地编译语音板固件：
+
+```powershell
+Set-Location ..
+.\tools\build_su03t_local.ps1 -WhatIf
+.\tools\build_su03t_local.ps1
+```
+
+默认只编译 release UART update 固件，并保留中间目标文件供后续增量编译。需要从头编译时加上 `-Clean`，需要同时生成 release 和 debug 时使用 `-Configuration Both`。编译产物位于 `local/uni_hb_m_solution/unione_lite_app_hb_m/output/uni_app_release_update.bin`。使用本目录的语音板烧录入口：
+
+```powershell
+Set-Location 1-STM32
+.\flash_su03t.ps1 -WhatIf
+.\flash_su03t.ps1
+```
+
+`flash.ps1` 仍然用于 STM32 战舰板的 ST-Link 烧录，`flash_su03t.ps1` 用于 SU-03T 的 UART 升级。
+
 ## 宿主测试
 
 在 `1-STM32/` 用本机 C++17 编译器运行 `test.bat` 或 `test.ps1`，无需 Arm 工具链、下载依赖、真实串口或云配置。MinGW 手动命令：

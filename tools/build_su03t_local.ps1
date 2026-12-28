@@ -10,10 +10,20 @@ param(
     [string]$WslDistribution = 'Ubuntu-22.04',
 
     [Parameter()]
-    [string]$ToolchainPrefix = '/opt/Andestech/BSPv422/toolchains/nds32le-elf-mculib-v3s/bin/nds32le-elf-',
+    [string]$ToolchainRoot = (Join-Path $PSScriptRoot '..\1-STM32\toolchains\Andestech'),
+
+    [Parameter()]
+    [string]$ToolchainPrefix,
 
     [Parameter()]
     [switch]$Flash,
+
+    [Parameter()]
+    [ValidateSet('Release', 'Debug', 'Both')]
+    [string]$Configuration = 'Release',
+
+    [Parameter()]
+    [switch]$Clean,
 
     [Parameter()]
     [Alias('ComPort')]
@@ -36,6 +46,25 @@ function ConvertTo-WslPath {
     }
     $wslPath = $Matches.path.Replace('\', '/')
     return "/mnt/$($Matches.drive.ToLowerInvariant())/$wslPath"
+}
+
+function Resolve-ToolchainPrefix {
+    param(
+        [string]$Root,
+        [string]$ExplicitPrefix
+    )
+
+    if ($ExplicitPrefix) {
+        return $ExplicitPrefix
+    }
+
+    $windowsPrefix = Join-Path $Root 'BSPv422\toolchains\nds32le-elf-mculib-v3s\bin\nds32le-elf-'
+    $windowsGcc = "${windowsPrefix}gcc"
+    if (Test-Path -LiteralPath $windowsGcc -PathType Leaf) {
+        return ConvertTo-WslPath -WindowsPath $windowsPrefix
+    }
+
+    return '/opt/Andestech/BSPv422/toolchains/nds32le-elf-mculib-v3s/bin/nds32le-elf-'
 }
 
 function Invoke-WslCommand {
@@ -74,6 +103,7 @@ try {
     }
 
     $sdkWslPath = ConvertTo-WslPath -WindowsPath $resolvedSdkPath
+    $ToolchainPrefix = Resolve-ToolchainPrefix -Root $ToolchainRoot -ExplicitPrefix $ToolchainPrefix
     $toolchainGcc = "${ToolchainPrefix}gcc"
     $toolchainObjcopy = "${ToolchainPrefix}objcopy"
     $preflight = "set -e; test -x '$toolchainGcc'; test -x '$toolchainObjcopy'; command -v python >/dev/null; python -c 'import sys; raise SystemExit(0 if sys.version_info[0] == 2 else 1)'; command -v bash >/dev/null; command -v make >/dev/null"
@@ -88,15 +118,26 @@ try {
         throw "构建依赖不完整。WSL 需要 bash、make、Python 2，以及 Andes NDS32 工具链：$ToolchainPrefix"
     }
 
-    if (-not $PSCmdlet.ShouldProcess($resolvedSdkPath, '使用通用 SU-03T SDK 编译 release/debug UART update 固件')) {
+    $configurationName = $Configuration.ToLowerInvariant()
+    $buildDescription = "使用通用 SU-03T SDK 编译 $Configuration UART update 固件"
+    if ($Configuration -eq 'Both') {
+        $buildDescription = '使用通用 SU-03T SDK 编译 release/debug UART update 固件'
+    }
+    if (-not $PSCmdlet.ShouldProcess($resolvedSdkPath, $buildDescription)) {
         Write-Host 'WhatIf 预检查完成，未修改 SDK，未编译固件，未烧录设备。'
         return
     }
 
-    $buildCommand = "set -e; cd '$sdkWslPath'; export CROSS_COMPILE='$ToolchainPrefix'; bash build.sh update"
+    if ($Configuration -eq 'Both') {
+        $buildCommand = "set -e; cd '$sdkWslPath'; export CROSS_COMPILE='$ToolchainPrefix'; if [ -f makefile.init ]; then bash build.sh update; else printf '%s\\n' '.DEFAULT_GOAL := all' > makefile.init; trap 'rm -f makefile.init' EXIT; bash build.sh update; fi"
+    } else {
+        $cleanCommand = if ($Clean) { 'make -C build clean OTA_UPDATE=TRUE;' } else { '' }
+        $buildCommand = "set -e; cd '$sdkWslPath'; export CROSS_COMPILE='$ToolchainPrefix'; if [ -f makefile.init ]; then :; else printf '%s\\n' '.DEFAULT_GOAL := all' > makefile.init; trap 'rm -f makefile.init' EXIT; fi; rm -f output/uni_app_${configurationName}_update.bin; cp tools/scripts/config_${configurationName}.bin tools/scripts/config.bin; cp tools/scripts/aik_${configurationName}.json tools/scripts/aik.json; cd tools/scripts; python res_build_tool.py manual; cd -; $cleanCommand make -C build all OTA_UPDATE=TRUE; mv -f output/uni_app.bin output/uni_app_${configurationName}.bin; dd if=output/uni_app_${configurationName}.bin of=output/uni_app_${configurationName}_update.bin bs=1k skip=64"
+    }
     Invoke-WslCommand -Command $buildCommand
 
-    $artifact = Join-Path $resolvedSdkPath 'output\uni_app_release_update.bin'
+    $artifactConfiguration = if ($Configuration -eq 'Both') { 'release' } else { $configurationName }
+    $artifact = Join-Path $resolvedSdkPath "output\uni_app_${artifactConfiguration}_update.bin"
     if (-not (Test-Path -LiteralPath $artifact -PathType Leaf)) {
         throw "SDK 构建完成但没有找到产物：$artifact"
     }
@@ -109,16 +150,17 @@ try {
     Write-Host "固件大小：$($artifactInfo.Length) bytes"
 
     if ($Flash) {
-        $flashArgs = @('-Firmware', $artifact)
+        $flashParameters = @{ Firmware = $artifact }
         if ($Port) {
-            $flashArgs += @('-Port', $Port)
+            $flashParameters.Port = $Port
         }
         if ($WhatIfPreference) {
-            $flashArgs += '-WhatIf'
+            $flashParameters.WhatIf = $true
         }
-        & $FlasherPath @flashArgs
-        if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
-            throw "烧录脚本失败，退出码：$LASTEXITCODE"
+        & $FlasherPath @flashParameters
+        $exitCode = if (Test-Path variable:LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+        if ($exitCode -ne 0) {
+            throw "烧录脚本失败，退出码：$exitCode"
         }
     }
 }

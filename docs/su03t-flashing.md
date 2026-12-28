@@ -28,7 +28,7 @@ C:\Users\N\.codex\worktrees\abd1\STM32\tools\flash_su03t.ps1
 
 这个 SDK 是通用工程，不是一个产品对应一个 SDK。产品差异放在 SDK 内的 `tools/scripts/custom_config.json`、资源文件和 `user/` 代码中。当前 SDK 的配置已经包含“欢迎使用智慧矿卡”。
 
-仓库提供本地构建入口。它会检查 SDK 结构、读取启动语音配置，在 WSL 中调用 SDK 的 `build.sh update`，最后定位 UART 升级产物：
+仓库提供本地构建入口。它会检查 SDK 结构、读取启动语音配置，在 WSL 中调用 SDK 的构建规则，最后定位 UART 升级产物：
 
 ```text
 output/uni_app_release.bin
@@ -71,13 +71,21 @@ export CROSS_COMPILE=/opt/Andestech/BSPv422/toolchains/nds32le-elf-mculib-v3s/bi
 bash build.sh update
 ```
 
-本地环境需要 WSL 发行版、bash、make、Python 2 和 Andes NDS32 交叉编译器。脚本默认检查：
+本地环境需要 WSL 发行版、bash、make、Python 2 和 Andes NDS32 交叉编译器。仓库提供工具链准备脚本：
 
-```text
-/opt/Andestech/BSPv422/toolchains/nds32le-elf-mculib-v3s/bin/nds32le-elf-gcc
+```powershell
+Set-Location D:\Code\STM32\1-STM32
+.\setup-nds32-toolchain.ps1
 ```
 
-当前机器已确认 SDK、bash 和 make 存在，但 WSL 中没有 Python 2 和 Andes NDS32 工具链。因此当前可以完成自动预检查，安装这两个依赖后即可执行本地编译。现有 `D:\Code\STM32\local\jx_firm\jx_su_03t_release_update.bin` 仍是厂家基础固件，不能替代本地构建产物。
+脚本把工具链放到 `1-STM32/toolchains/Andestech/`，在 WSL 中保留符号链接和可执行权限，并安装 Python 2、32 位运行库。构建脚本会优先使用这个目录中的工具链。现有 `D:\Code\STM32\local\jx_firm\jx_su_03t_release_update.bin` 仍是厂家基础固件，不能替代本地构建产物。
+
+默认只编译 release UART update 固件，并保留中间目标文件供下次增量编译。首次构建或修改底层编译选项后使用 `-Clean`，需要同时生成 release 和 debug 时使用 `-Configuration Both`：
+
+```powershell
+.\tools\build_su03t_local.ps1 -Clean
+.\tools\build_su03t_local.ps1 -Configuration Both
+```
 
 编译产物可以直接交给烧录脚本：
 
