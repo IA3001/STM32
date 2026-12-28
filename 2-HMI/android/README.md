@@ -48,15 +48,19 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 | `-SkipBuild` | 跳过 Gradle 构建，直接安装现有 Debug APK |
 | `-NoLaunch` | 只安装，不启动应用 |
 | `-NoCameraPermission` | 不自动授予相机权限 |
+| `-Stop` | 停止已连接设备上的车机应用，不构建或安装 |
 
 示例：
 
 ```powershell
 .\run.ps1 -Serial 6c000c89b24088d1c18
 .\run.ps1 -SkipBuild
+.\run.ps1 -Stop -Serial 6c000c89b24088d1c18
 ```
 
 `run.bat` 与 `run.ps1` 等价。首次使用需在平板打开 USB 调试并允许电脑调试授权；多设备且未指定 `-Serial`、设备未解锁或构建失败时，脚本会给出明确提示并以非零退出。脚本不写入或提交任何 IoTDA 配置，凭据仍由平板本地导入。
+
+统一管理大屏使用 `tools/build_android.ps1` 调用同一个 Gradle wrapper 只构建 Debug APK，不连接平板。它会按 `-SdkDir`、`local.properties`、`ANDROID_HOME`/`ANDROID_SDK_ROOT`、PATH 中的 `adb.exe` 和默认 SDK 目录顺序寻找 Android SDK。
 
 - 在「车况总览」点「切换样例」，确认 `demo-truck-01` 的温度从 `23.4 °C` 变为 `24.1 °C`，光照、车速、风扇、装卸模式、功能灯掩码和采样时间同步改变。
 - 切换到「车辆控制」，离线样例模式下点「开灯」「解锁动力」「前进」「装料」「声光告警」等按钮，确认回执显示「车辆已确认」，并回「车况总览」看到对应属性与功能灯掩码变化；未解锁时点「前进」显示「车辆拒绝执行（result_code=2）」。

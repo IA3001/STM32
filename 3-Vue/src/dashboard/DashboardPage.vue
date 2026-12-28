@@ -46,6 +46,12 @@ function buttonHint(service: DashboardService, actionId: string) {
       return '检查烧录命令和参数，不会实际烧录设备。'
     case 'restart':
       return '停止并重新启动 CAN 模拟器服务。'
+    case 'build-debug':
+      return '调用 Android Gradle wrapper 构建 Debug APK，不连接平板。'
+    case 'run':
+      return '构建 Debug APK，安装到唯一已连接的 Android 设备并启动车机应用。'
+    case 'stop-app':
+      return '通过 adb 停止已连接 Android 设备上的车机应用。'
     default: {
       const label = service.actions.find(item => item.id === actionId)?.label ?? actionId
       return `执行${service.label}的“${label}”操作。`

@@ -49,6 +49,13 @@ class DashboardRuntimeTests(unittest.TestCase):
             ["build-release", "build-debug", "flash-whatif"],
         )
 
+    def test_android_actions_expose_build_run_and_stop_entries(self) -> None:
+        service = next(item for item in self.runtime.status()["services"] if item["id"] == "android")
+        self.assertEqual(
+            [action["id"] for action in service["actions"]],
+            ["build-debug", "run", "stop-app"],
+        )
+
     def test_logs_return_only_the_tail(self) -> None:
         path = self.log_root / "vue.log"
         path.write_text("\n".join(f"line-{index}" for index in range(5)), encoding="utf-8")

@@ -336,6 +336,10 @@ def build_specs() -> dict[str, ServiceSpec]:
     su03t_output = su03t_sdk_root / "output"
     su03t_build_script = ROOT / "tools" / "build_su03t_local.ps1"
     su03t_flash_script = ROOT / "tools" / "flash_su03t.ps1"
+    android_root = ROOT / "2-HMI" / "android"
+    android_build_script = ROOT / "tools" / "build_android.ps1"
+    android_run_script = android_root / "run.ps1"
+    android_apk = android_root / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
     powershell = _command("powershell.exe")
     uv = _command("uv")
     return {
@@ -426,7 +430,36 @@ def build_specs() -> dict[str, ServiceSpec]:
                 su03t_output / "uni_app_debug_update.bin",
             ),
         ),
-        "android": ServiceSpec("android", "Android 车机", "mobile"),
+        "android": ServiceSpec(
+            "android", "Android 车机", "mobile",
+            required_paths=(
+                android_build_script,
+                android_run_script,
+                android_root / "gradlew.bat",
+            ),
+            required_commands=("powershell.exe",),
+            actions=(
+                ActionSpec(
+                    "build-debug",
+                    "构建 Debug APK",
+                    tuple(_powershell_script(android_build_script)),
+                    timeout_seconds=1200,
+                ),
+                ActionSpec(
+                    "run",
+                    "构建、安装并启动",
+                    tuple(_powershell_script(android_run_script)),
+                    timeout_seconds=1200,
+                ),
+                ActionSpec(
+                    "stop-app",
+                    "停止车机应用",
+                    tuple(_powershell_script(android_run_script, "-Stop")),
+                    timeout_seconds=120,
+                ),
+            ),
+            artifact_paths=(android_apk,),
+        ),
         "vue": ServiceSpec(
             "vue", "Vue 大屏", "web", 5173, vue_root,
             tuple(_powershell_script(vue_root / "start.ps1", "-Port", "5173", "-BypassLock")),
