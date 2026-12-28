@@ -66,8 +66,9 @@ function Find-Adb([string]$sdk) {
 }
 
 function Get-AndroidDevice([string]$adbPath, [string]$wantedSerial) {
-    $lines = & $adbPath devices 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "adb devices failed (exit $LASTEXITCODE): $lines" }
+    # ADB reports daemon startup on stderr even when device discovery succeeds.
+    $lines = & $adbPath devices
+    if ($LASTEXITCODE -ne 0) { throw "adb devices failed (exit $LASTEXITCODE)." }
     $devices = @()
     foreach ($line in $lines) {
         if ($line -match '^([^\s]+)\s+(device|unauthorized|offline|authorizing|recovery|sideload)$') {
@@ -99,9 +100,10 @@ if ($sdk) {
     Write-Host "Android SDK: $sdk"
 }
 $adb = Find-Adb $sdk
+Write-Host "adb: $adb"
 $device = Get-AndroidDevice $adb $Serial
 $serial = $device.Serial
-Write-Host "Device: $serial"
+Write-Host "Device: $serial ($($device.State))"
 
 if ($Stop) {
     Write-Host "Stopping $appId..."
@@ -139,15 +141,23 @@ if (!$SkipBuild) {
 if (!(Test-Path -LiteralPath $apk -PathType Leaf)) {
     throw "Debug APK not found: $apk. Run without -SkipBuild or build the app first."
 }
+$apkInfo = Get-Item -LiteralPath $apk
+Write-Host "APK: $($apkInfo.FullName) ($($apkInfo.Length) bytes)"
+
+$state = (& $adb -s $serial get-state 2>&1 | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $state -ne 'device') {
+    throw "Android device is not ready. adb get-state returned: $state"
+}
 
 $model = (& $adb -s $serial shell getprop ro.product.model 2>&1 | Out-String).Trim()
 $release = (& $adb -s $serial shell getprop ro.build.version.release 2>&1 | Out-String).Trim()
 Write-Host "Installing $apk to $model (Android $release)..."
 $install = & $adb -s $serial install -r $apk 2>&1 | Out-String
-if ($LASTEXITCODE -ne 0 -or $install -notmatch 'Success') {
-    throw "APK install failed: $($install.Trim())"
+$installOutput = $install.Trim()
+if ($LASTEXITCODE -ne 0 -or $installOutput -notmatch 'Success') {
+    throw "APK install failed (exit $LASTEXITCODE): $installOutput"
 }
-Write-Host 'Installed.'
+Write-Host "Installed: $installOutput"
 
 if (!$NoCameraPermission) {
     $grant = & $adb -s $serial shell pm grant $appId android.permission.CAMERA 2>&1 | Out-String
@@ -159,12 +169,14 @@ if (!$NoCameraPermission) {
 }
 
 if (!$NoLaunch) {
-    Write-Host 'Launching...'
-    $start = & $adb -s $serial shell am start -n $activity 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0 -or $start -match 'Error|Exception') {
-        throw "App launch failed: $($start.Trim())"
+    Write-Host "Launching $activity..."
+    $start = & $adb -s $serial shell am start -W -n $activity 2>&1 | Out-String
+    $startExitCode = $LASTEXITCODE
+    $startOutput = $start.Trim()
+    if ($startExitCode -ne 0 -or $startOutput -match '(?i)Error|Exception|SecurityException') {
+        throw "App launch failed (exit $startExitCode) for $activity`: $startOutput"
     }
-    Write-Host 'Launched.'
+    Write-Host "Launched: $startOutput"
 } else {
     Write-Host 'Skipped launch (-NoLaunch).'
 }

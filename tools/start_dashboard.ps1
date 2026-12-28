@@ -1,74 +1,54 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateRange(1, 65535)]
-    [int]$WebPort = 5678,
-
-    [ValidateRange(1, 65535)]
-    [int]$ApiPort = 5679,
-
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [switch]$ForceBuild
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$runtimeDir = Join-Path $repoRoot '1-STM32\artifacts\dashboard'
-$null = New-Item -ItemType Directory -Path $runtimeDir -Force
-$pidFile = Join-Path $runtimeDir 'dashboard-api.pid'
-$python = (Get-Command python.exe -CommandType Application -TotalCount 1).Source
-
-if ($WebPort -eq $ApiPort) {
-    throw "大屏网页端口和 API 端口不能相同：$WebPort"
+$vueRoot = Join-Path $repoRoot '3-Vue'
+$launcher = Join-Path $PSScriptRoot 'dashboard-launcher.mjs'
+$node = (Get-Command node.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+$npm = (Get-Command npm -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+if (!(Test-Path -LiteralPath $launcher -PathType Leaf)) { throw "找不到项目部署大屏启动器：$launcher" }
+if (!(Test-Path -LiteralPath (Join-Path $vueRoot 'node_modules/.bin/vite.cmd') -PathType Leaf)) {
+    Write-Host '正在安装 Vue 依赖…'
+    & $npm --prefix $vueRoot ci
+    if ($LASTEXITCODE -ne 0) { throw "安装 Vue 依赖失败（退出码 $LASTEXITCODE）。" }
 }
-
-function Test-LocalPortInUse {
-    param([int]$Port)
-
-    $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
-        Where-Object { $_.LocalAddress -in '127.0.0.1', '0.0.0.0', '::' } |
-        Select-Object -First 1
-    return $null -ne $listener
-}
-
-if (Test-LocalPortInUse $ApiPort) {
-    throw "大屏 API 端口 $ApiPort 已被占用。大屏约定使用网页 $WebPort、API $ApiPort，请先停止占用该端口的进程。"
-}
-if (Test-LocalPortInUse $WebPort) {
-    throw "大屏网页端口 $WebPort 已被占用。大屏约定使用网页 $WebPort、API $ApiPort，请先停止占用该端口的进程。"
-}
-
-if (Test-Path -LiteralPath $pidFile) {
-    $oldPid = [int](Get-Content -LiteralPath $pidFile -Raw).Trim()
-    $oldProcess = Get-Process -Id $oldPid -ErrorAction SilentlyContinue
-    if ($oldProcess) {
-        throw "本地编排服务已经运行，PID $oldPid。先执行 .\tools\stop_dashboard.ps1。"
+$dashboardEntry = Join-Path $vueRoot 'dist/dashboard.html'
+$inputs = @(
+    (Join-Path $vueRoot 'src'),
+    (Join-Path $vueRoot 'public'),
+    (Join-Path $vueRoot 'package.json'),
+    (Join-Path $vueRoot 'package-lock.json'),
+    (Join-Path $vueRoot 'vite.config.ts'),
+    (Join-Path $vueRoot 'tsconfig.json'),
+    (Join-Path $vueRoot 'tsconfig.app.json')
+)
+$newestInput = Get-Date '2000-01-01'
+foreach ($input in $inputs) {
+    if (!(Test-Path -LiteralPath $input)) { continue }
+    $item = Get-Item -LiteralPath $input
+    if ($item.PSIsContainer) {
+        $candidate = Get-ChildItem -LiteralPath $input -Recurse -File -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($candidate -and $candidate.LastWriteTime -gt $newestInput) { $newestInput = $candidate.LastWriteTime }
+    } elseif ($item.LastWriteTime -gt $newestInput) {
+        $newestInput = $item.LastWriteTime
     }
-    Remove-Item -LiteralPath $pidFile -Force
 }
-
-$apiLog = Join-Path $runtimeDir 'dashboard-api.log'
-$apiErrorLog = Join-Path $runtimeDir 'dashboard-api.err.log'
-$api = Start-Process -FilePath $python -ArgumentList @(
-    (Join-Path $PSScriptRoot 'dev_dashboard.py'), '--host', '127.0.0.1', '--port', $ApiPort
-) -WorkingDirectory $repoRoot -WindowStyle Hidden -RedirectStandardOutput $apiLog -RedirectStandardError $apiErrorLog -PassThru
-$api.Id | Set-Content -LiteralPath $pidFile -Encoding ASCII
-
-try {
-    $previousDashboardApiPort = $env:DASHBOARD_API_PORT
-    try {
-        $env:DASHBOARD_API_PORT = "$ApiPort"
-        & (Join-Path $repoRoot '3-Vue\start.ps1') -Port $WebPort
-        if (!$?) { throw "Vue 启动失败" }
-    } finally {
-        $env:DASHBOARD_API_PORT = $previousDashboardApiPort
-    }
-} catch {
-    if (!$api.HasExited) { Stop-Process -Id $api.Id -Force }
-    Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
-    throw
+$needsBuild = $ForceBuild -or !(Test-Path -LiteralPath $dashboardEntry -PathType Leaf)
+if (!$needsBuild) { $needsBuild = (Get-Item -LiteralPath $dashboardEntry).LastWriteTime -lt $newestInput }
+if ($needsBuild) {
+    Write-Host '网页源码有变化，正在构建项目部署大屏…'
+    & $npm --prefix $vueRoot run build
+    if ($LASTEXITCODE -ne 0) { throw "构建网页失败（退出码 $LASTEXITCODE）。" }
+} else {
+    Write-Host '网页产物有效，跳过构建，直接启动。需要重建时加 -ForceBuild。'
 }
-
-$url = "http://127.0.0.1:$WebPort/dashboard.html"
-Write-Host "统一管理大屏已启动：$url"
-Write-Host "本地编排接口：http://127.0.0.1:$ApiPort"
-Write-Host "日志目录：$runtimeDir"
-if (!$NoBrowser) { Start-Process $url }
+$launcherArgs = @($launcher)
+if (!$NoBrowser) { $launcherArgs += '--open' }
+Write-Host '启动本地进程桥接器；管理页面端口由系统动态分配。'
+& $node @launcherArgs
+exit $LASTEXITCODE
