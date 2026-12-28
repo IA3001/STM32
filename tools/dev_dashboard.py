@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -49,6 +50,14 @@ def _powershell_script(path: Path, *arguments: str) -> list[str]:
 
 
 @dataclass(frozen=True)
+class ActionSpec:
+    action_id: str
+    label: str
+    command: tuple[str, ...] = ()
+    timeout_seconds: int = 45
+
+
+@dataclass(frozen=True)
 class ServiceSpec:
     service_id: str
     label: str
@@ -60,6 +69,8 @@ class ServiceSpec:
     required_paths: tuple[Path, ...] = ()
     required_commands: tuple[str, ...] = ()
     capabilities: tuple[str, ...] = ()
+    actions: tuple[ActionSpec, ...] = ()
+    artifact_paths: tuple[Path, ...] = ()
 
     def available(self) -> tuple[bool, str | None]:
         for required in self.required_paths:
@@ -68,7 +79,7 @@ class ServiceSpec:
         for command in self.required_commands:
             if shutil.which(command) is None:
                 return False, f"找不到 {command}"
-        if not self.capabilities:
+        if not self.capabilities and not self.actions:
             return False, "适配器尚未接入"
         return True, None
 
@@ -103,6 +114,23 @@ class DashboardRuntime:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(0.2)
             return sock.connect_ex(("127.0.0.1", port)) == 0
+
+    def _action_spec(self, spec: ServiceSpec, action_id: str) -> ActionSpec | None:
+        return next((action for action in spec.actions if action.action_id == action_id), None)
+
+    def _artifacts(self, spec: ServiceSpec) -> list[dict[str, Any]]:
+        artifacts: list[dict[str, Any]] = []
+        for path in spec.artifact_paths:
+            if not path.is_file():
+                continue
+            stat = path.stat()
+            artifacts.append({
+                "path": str(path),
+                "size": stat.st_size,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "modified_at": stat.st_mtime,
+            })
+        return artifacts
 
     def _managed_process(self, service_id: str) -> ManagedProcess | None:
         managed = self.processes.get(service_id)
@@ -141,6 +169,11 @@ class DashboardRuntime:
                     "last_exit_code": result.get("exit_code"),
                     "last_error": result.get("error"),
                     "log_path": str(self._log_path(spec.service_id)),
+                    "actions": [
+                        {"id": action.action_id, "label": action.label}
+                        for action in spec.actions
+                    ],
+                    "artifacts": self._artifacts(spec),
                 })
             return {"generated_at": time(), "services": services}
 
@@ -159,19 +192,35 @@ class DashboardRuntime:
             "recorded_at": time(),
         }
 
-    def _run_script(self, spec: ServiceSpec, action: str, command: tuple[str, ...]) -> dict[str, Any]:
+    def _run_script(
+        self,
+        spec: ServiceSpec,
+        action: str,
+        command: tuple[str, ...],
+        timeout_seconds: int = 45,
+    ) -> dict[str, Any]:
         log_path = self._log_path(spec.service_id)
         with log_path.open("a", encoding="utf-8") as log:
             log.write(f"\n--- {action} ---\n")
-            completed = subprocess.run(
-                list(command),
-                cwd=spec.working_dir,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                text=True,
-                timeout=45,
-                check=False,
-            )
+            try:
+                completed = subprocess.run(
+                    list(command),
+                    cwd=spec.working_dir,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    timeout=timeout_seconds,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                log.write(f"动作超时（{timeout_seconds} 秒）\n")
+                self._write_result(spec.service_id, action, -1, "超时")
+                raise RuntimeError(f"{spec.label} {action} 超时（{timeout_seconds} 秒）")
+            output = completed.stdout or b""
+            try:
+                log.write(output.decode("utf-8"))
+            except UnicodeDecodeError:
+                fallback_encoding = "mbcs" if os.name == "nt" else "utf-8"
+                log.write(output.decode(fallback_encoding, errors="replace"))
         error = None if completed.returncode == 0 else f"退出码 {completed.returncode}"
         self._write_result(spec.service_id, action, completed.returncode, error)
         if error:
@@ -234,6 +283,32 @@ class DashboardRuntime:
                 raise RuntimeError(f"{spec.label} 停止失败，{error}")
             return {"service": service_id, "action": "stop", "exit_code": 0}
 
+    def action(self, service_id: str, action_id: str) -> dict[str, Any]:
+        if action_id == "start":
+            return self.start(service_id)
+        if action_id == "stop":
+            return self.stop(service_id)
+
+        with self.lock:
+            spec = self._spec(service_id)
+            action = self._action_spec(spec, action_id)
+            if action is None:
+                raise ValueError(f"{spec.label} 不支持动作：{action_id}")
+            available, reason = spec.available()
+            if not available:
+                raise RuntimeError(f"{spec.label} 不可用：{reason}")
+            if action_id == "restart":
+                self.stop(service_id)
+                result = self.start(service_id)
+                result["action"] = "restart"
+                return result
+            return self._run_script(
+                spec,
+                action_id,
+                action.command,
+                action.timeout_seconds,
+            )
+
     def logs(self, service_id: str, limit: int = 120) -> dict[str, Any]:
         spec = self._spec(service_id)
         path = self._log_path(spec.service_id)
@@ -252,18 +327,59 @@ class DashboardRuntime:
 
 
 def build_specs() -> dict[str, ServiceSpec]:
+    stm32_root = ROOT / "1-STM32"
     vue_root = ROOT / "3-Vue"
     twin_root = vue_root / "twin-server"
     can_root = ROOT / "1-STM32" / "can-simulator"
     powershell = _command("powershell.exe")
     uv = _command("uv")
     return {
-        "stm32": ServiceSpec("stm32", "STM32 固件", "embedded"),
+        "stm32": ServiceSpec(
+            "stm32", "STM32 固件", "embedded",
+            required_paths=(
+                stm32_root / "test.ps1",
+                stm32_root / "build.ps1",
+                stm32_root / "flash.ps1",
+            ),
+            required_commands=("powershell.exe",),
+            actions=(
+                ActionSpec(
+                    "host-test",
+                    "宿主测试",
+                    tuple(_powershell_script(stm32_root / "test.ps1")),
+                    timeout_seconds=300,
+                ),
+                ActionSpec(
+                    "build",
+                    "普通构建",
+                    tuple(_powershell_script(stm32_root / "build.ps1")),
+                    timeout_seconds=600,
+                ),
+                ActionSpec(
+                    "build-bench",
+                    "台架构建",
+                    tuple(_powershell_script(stm32_root / "build.ps1", "-BenchCanAck")),
+                    timeout_seconds=600,
+                ),
+                ActionSpec(
+                    "flash-whatif",
+                    "烧录预检查",
+                    tuple(_powershell_script(stm32_root / "flash.ps1", "-WhatIf")),
+                    timeout_seconds=120,
+                ),
+            ),
+            artifact_paths=tuple(
+                stm32_root / build_dir / f"mining_truck.{extension}"
+                for build_dir in ("build", "build-bench")
+                for extension in ("elf", "hex", "map")
+            ),
+        ),
         "can": ServiceSpec(
             "can", "CAN 模拟器", "embedded", 8765, can_root,
             (uv, "run", "--locked", "python", "-E", "src/can_tool.py", "serve", "--port", "8765"),
             required_paths=(can_root / "src" / "can_tool.py", vue_root / "dist" / "can.html"),
             required_commands=("uv",), capabilities=("start", "stop"),
+            actions=(ActionSpec("restart", "重启"),),
         ),
         "su03t": ServiceSpec("su03t", "SU-03T 语音板", "embedded"),
         "android": ServiceSpec("android", "Android 车机", "mobile"),
@@ -338,12 +454,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             action = body.get("action")
             if not isinstance(service_id, str) or not isinstance(action, str):
                 raise ValueError("service 和 action 必须是字符串")
-            if action == "start":
-                result = self.runtime.start(service_id)
-            elif action == "stop":
-                result = self.runtime.stop(service_id)
-            else:
-                raise ValueError("action 只能是 start 或 stop")
+            result = self.runtime.action(service_id, action)
             self._json(HTTPStatus.OK, result)
         except ValueError as error:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})

@@ -1,5 +1,10 @@
 export type ServiceStatus = 'running' | 'stopped'
 
+export interface DashboardAction {
+  id: string
+  label: string
+}
+
 export interface DashboardService {
   id: string
   label: string
@@ -15,6 +20,15 @@ export interface DashboardService {
   last_exit_code: number | null
   last_error: string | null
   log_path: string
+  actions: DashboardAction[]
+  artifacts: DashboardArtifact[]
+}
+
+export interface DashboardArtifact {
+  path: string
+  size: number
+  sha256: string
+  modified_at: number
 }
 
 export interface DashboardStatus {
@@ -43,7 +57,7 @@ export function readLogs(service: string) {
   return request<DashboardLogs>(`/api/dashboard/logs/${encodeURIComponent(service)}`)
 }
 
-export function runAction(service: string, action: 'start' | 'stop') {
+export function runAction(service: string, action: string) {
   return request<{ service: string; action: string }>('/api/dashboard/actions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

@@ -26,6 +26,33 @@ function statusClass(service: DashboardService) {
   return service.status === 'running' ? 'running' : 'stopped'
 }
 
+function artifactName(path: string) {
+  return path.split(/[\\/]/).pop() ?? path
+}
+
+function buttonHint(service: DashboardService, actionId: string) {
+  switch (actionId) {
+    case 'start':
+      return `启动${service.label}。`
+    case 'stop':
+      return `停止${service.label}。`
+    case 'host-test':
+      return '运行 STM32 宿主机测试，不连接真实设备。'
+    case 'build':
+      return '构建 STM32 普通固件，生成 ELF、HEX 和 MAP 文件。'
+    case 'build-bench':
+      return '构建带台架 CAN ACK 的 STM32 固件。'
+    case 'flash-whatif':
+      return '检查烧录命令和参数，不会实际烧录设备。'
+    case 'restart':
+      return '停止并重新启动 CAN 模拟器服务。'
+    default: {
+      const label = service.actions.find(item => item.id === actionId)?.label ?? actionId
+      return `执行${service.label}的“${label}”操作。`
+    }
+  }
+}
+
 async function refresh() {
   try {
     const snapshot = await readStatus()
@@ -49,14 +76,20 @@ async function selectService(service: DashboardService) {
   }
 }
 
-async function action(service: DashboardService, next: 'start' | 'stop') {
-  if (!service.capabilities.includes(next) || busy.value) return
+async function action(service: DashboardService, next: string) {
+  const supported = service.capabilities.includes(next) || service.actions.some(item => item.id === next)
+  if (!supported || busy.value) return
   busy.value = service.id
   notice.value = ''
   error.value = ''
   try {
     await runAction(service.id, next)
-    notice.value = `${service.label}已${next === 'start' ? '启动' : '停止'}`
+    const label = next === 'start'
+      ? '启动'
+      : next === 'stop'
+        ? '停止'
+        : service.actions.find(item => item.id === next)?.label ?? next
+    notice.value = `${service.label}已${label}`
     await refresh()
     if (selected.value) await selectService(selected.value)
   } catch (cause) {
@@ -119,18 +152,49 @@ onUnmounted(() => {
           <span v-if="service.pid">PID {{ service.pid }}</span>
           <span v-if="!service.available">{{ service.availability_reason }}</span>
         </p>
+        <div v-if="service.artifacts.length" class="service-artifacts">
+          <div
+            v-for="artifact in service.artifacts"
+            :key="artifact.path"
+            class="artifact-row"
+            :title="artifact.path"
+          >
+            {{ artifactName(artifact.path) }} · {{ artifact.size }} bytes · {{ artifact.sha256.slice(0, 12) }}
+          </div>
+        </div>
         <div class="card-actions" @click.stop>
           <button
             type="button"
+            :title="buttonHint(service, 'start')"
+            :aria-label="buttonHint(service, 'start')"
             :disabled="busy !== null || !service.capabilities.includes('start') || service.status === 'running'"
             @click="action(service, 'start')"
           >启动</button>
           <button
             type="button"
+            :title="buttonHint(service, 'stop')"
+            :aria-label="buttonHint(service, 'stop')"
             :disabled="busy !== null || !service.capabilities.includes('stop') || service.status !== 'running'"
             @click="action(service, 'stop')"
           >停止</button>
-          <button v-if="service.port" type="button" class="quiet" @click="openService(service)">打开</button>
+          <button
+            v-for="item in service.actions"
+            :key="item.id"
+            type="button"
+            class="quiet"
+            :title="buttonHint(service, item.id)"
+            :aria-label="buttonHint(service, item.id)"
+            :disabled="busy !== null"
+            @click="action(service, item.id)"
+          >{{ item.label }}</button>
+          <button
+            v-if="service.port"
+            type="button"
+            class="quiet open-button"
+            :title="`打开${service.label}的本地页面（端口 ${service.port}）。`"
+            :aria-label="`打开${service.label}的本地页面（端口 ${service.port}）。`"
+            @click="openService(service)"
+          >打开</button>
         </div>
       </article>
     </section>
