@@ -2,15 +2,21 @@ package com.miningtruck.experiment.hmi
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -21,6 +27,9 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import com.miningtruck.experiment.hmi.vision.CameraFacing
 import com.miningtruck.experiment.hmi.vision.ModelLoadState
+import com.miningtruck.experiment.hmi.vision.OverlayLabelRect
+import com.miningtruck.experiment.hmi.vision.formatOverlayLabel
+import com.miningtruck.experiment.hmi.vision.placeOverlayLabel
 import com.miningtruck.experiment.hmi.vision.SceneMode
 import androidx.compose.foundation.layout.RowScope
 import com.miningtruck.experiment.hmi.vision.VisionScenario
@@ -61,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -603,25 +613,67 @@ private fun CameraPreview(
                 onRelease = vision::detachCamera,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (vision.frameWidth > 0 && vision.frameHeight > 0) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val sx = size.width / vision.frameWidth
-                    val sy = size.height / vision.frameHeight
-                    vision.overlays.forEach { box ->
-                        val left = box.x1 * sx
-                        val top = box.y1 * sy
-                        val color = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
-                        drawRect(
-                            color = color,
-                            topLeft = Offset(left, top),
-                            size = Size(
-                                maxOf(1f, (box.x2 - box.x1) * sx),
-                                maxOf(1f, (box.y2 - box.y1) * sy),
-                            ),
-                            style = Stroke(width = if (box.highlighted) 3f else 2f),
-                        )
-                    }
-                }
+            DetectionOverlayCanvas(vision, Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun DetectionOverlayCanvas(vision: VisionController, modifier: Modifier) {
+    val density = LocalDensity.current
+    val textSize = with(density) { 12.dp.toPx() }
+    val padding = with(density) { 4.dp.toPx() }
+    val corner = with(density) { 3.dp.toPx() }
+    Canvas(modifier) {
+        if (vision.frameWidth <= 0 || vision.frameHeight <= 0) return@Canvas
+        val sx = size.width / vision.frameWidth
+        val sy = size.height / vision.frameHeight
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.White.toArgb()
+            this.textSize = textSize
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val fontMetrics = paint.fontMetrics
+        val labelHeight = fontMetrics.descent - fontMetrics.ascent + padding * 2f
+        val placed = mutableListOf<OverlayLabelRect>()
+        vision.overlays.forEach { box ->
+            val left = minOf(box.x1, box.x2) * sx
+            val top = minOf(box.y1, box.y2) * sy
+            val right = maxOf(box.x1, box.x2) * sx
+            val bottom = maxOf(box.y1, box.y2) * sy
+            val strokeColor = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
+            drawRect(
+                color = strokeColor,
+                topLeft = Offset(left, top),
+                size = Size(maxOf(1f, right - left), maxOf(1f, bottom - top)),
+                style = Stroke(width = if (box.highlighted) 3f else 2f),
+            )
+            val text = formatOverlayLabel(box.label, box.confidence)
+            val textWidth = paint.measureText(text) + padding * 2f
+            val labelRect = placeOverlayLabel(
+                box = OverlayLabelRect(left, top, right, bottom),
+                labelWidth = textWidth,
+                labelHeight = labelHeight,
+                canvasWidth = size.width,
+                canvasHeight = size.height,
+                placed = placed,
+                gap = padding,
+            )
+            placed += labelRect
+            drawRoundRect(
+                color = if (box.highlighted) Color(0xCC7A1F1F) else Color(0xCC123B3D),
+                topLeft = Offset(labelRect.left, labelRect.top),
+                size = Size(labelRect.width, labelRect.height),
+                cornerRadius = CornerRadius(corner, corner),
+            )
+            drawIntoCanvas { canvas ->
+                paint.color = Color.White.toArgb()
+                canvas.nativeCanvas.drawText(
+                    text,
+                    labelRect.left + padding,
+                    labelRect.top + padding - fontMetrics.ascent,
+                    paint,
+                )
             }
         }
     }
@@ -662,23 +714,7 @@ private fun VisionCanvas(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
-            Canvas(Modifier.fillMaxSize()) {
-                val sx = size.width / width
-                val sy = size.height / height
-                vision.overlays.forEach { box ->
-                    val left = box.x1 * sx
-                    val top = box.y1 * sy
-                    val right = box.x2 * sx
-                    val bottom = box.y2 * sy
-                    val color = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
-                    drawRect(
-                        color = color,
-                        topLeft = Offset(left, top),
-                        size = Size(maxOf(1f, right - left), maxOf(1f, bottom - top)),
-                        style = Stroke(width = if (box.highlighted) 3f else 2f),
-                    )
-                }
-            }
+            DetectionOverlayCanvas(vision, Modifier.fillMaxSize())
         }
     }
 }
