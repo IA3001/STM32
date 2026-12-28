@@ -78,9 +78,9 @@ SU-03T 使用独立的 Andes NDS32 工具链和通用 SDK。工具链放在本�
 本地编译语音板固件：
 
 ```powershell
-Set-Location ..
-.\tools\build_su03t_local.ps1 -WhatIf
-.\tools\build_su03t_local.ps1
+Set-Location D:\Code\STM32\1-STM32
+.\build_su03t.ps1 -WhatIf
+.\build_su03t.ps1
 ```
 
 默认只编译 release UART update 固件，并保留中间目标文件供后续增量编译。需要从头编译时加上 `-Clean`，需要同时生成 release 和 debug 时使用 `-Configuration Both`。编译产物位于 `local/uni_hb_m_solution/unione_lite_app_hb_m/output/uni_app_release_update.bin`。使用本目录的语音板烧录入口：

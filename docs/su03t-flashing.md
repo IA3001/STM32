@@ -39,25 +39,25 @@ output/uni_app_release_update.bin
 
 ```powershell
 Set-Location D:\Code\STM32
-.\tools\build_su03t_local.ps1 -WhatIf
+.\1-STM32\build_su03t.ps1 -WhatIf
 ```
 
 依赖齐全后本地编译：
 
 ```powershell
-.\tools\build_su03t_local.ps1
+.\1-STM32\build_su03t.ps1
 ```
 
 编译并在编译完成后进入烧录流程：
 
 ```powershell
-.\tools\build_su03t_local.ps1 -Flash
+.\1-STM32\build_su03t.ps1 -Flash
 ```
 
 需要指定另一个通用 SDK 或配置文件时：
 
 ```powershell
-.\tools\build_su03t_local.ps1 `
+.\1-STM32\build_su03t.ps1 `
   -SdkPath 'D:\path\to\unione_lite_app_hb_m' `
   -ConfigPath 'D:\path\to\custom_config.json' `
   -Flash
@@ -83,8 +83,8 @@ Set-Location D:\Code\STM32\1-STM32
 默认只编译 release UART update 固件，并保留中间目标文件供下次增量编译。首次构建或修改底层编译选项后使用 `-Clean`，需要同时生成 release 和 debug 时使用 `-Configuration Both`：
 
 ```powershell
-.\tools\build_su03t_local.ps1 -Clean
-.\tools\build_su03t_local.ps1 -Configuration Both
+.\1-STM32\build_su03t.ps1 -Clean
+.\1-STM32\build_su03t.ps1 -Configuration Both
 ```
 
 编译产物可以直接交给烧录脚本：
