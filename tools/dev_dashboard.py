@@ -481,6 +481,7 @@ def build_specs() -> dict[str, ServiceSpec]:
         ),
         "android": ServiceSpec(
             "android", "Android 车机", "mobile",
+            start_command=tuple(_powershell_script(android_run_script, "-SkipBuild")),
             required_paths=(
                 android_build_script,
                 android_run_script,
