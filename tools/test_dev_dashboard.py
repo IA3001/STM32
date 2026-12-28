@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 
 sys.path.insert(0, str(Path(__file__).parent))
-from dev_dashboard import DashboardRuntime, build_specs  # noqa: E402
+from dev_dashboard import ActionSpec, DashboardRuntime, ServiceSpec, build_specs  # noqa: E402
 
 
 class DashboardRuntimeTests(unittest.TestCase):
@@ -48,6 +48,39 @@ class DashboardRuntimeTests(unittest.TestCase):
             [action["id"] for action in service["actions"]],
             ["build-release", "build-debug", "flash-whatif"],
         )
+
+    def test_android_actions_expose_start_build_and_logcat_entries(self) -> None:
+        service = next(item for item in self.runtime.status()["services"] if item["id"] == "android")
+        self.assertEqual(
+            [action["id"] for action in service["actions"]],
+            ["build-debug", "debug-logcat", "stop-app", "stop-logcat"],
+        )
+        self.assertEqual(service["capabilities"], ["start"])
+
+    def test_background_action_can_be_stopped(self) -> None:
+        background_spec = ServiceSpec(
+            "test-background",
+            "后台测试",
+            "test",
+            actions=(
+                ActionSpec(
+                    "debug",
+                    "开始后台测试",
+                    (sys.executable, "-c", "import time; time.sleep(30)"),
+                    background=True,
+                ),
+                ActionSpec("stop-debug", "停止后台测试", stop_background=True),
+            ),
+        )
+        runtime = DashboardRuntime({"test-background": background_spec})
+        try:
+            started = runtime.action("test-background", "debug")
+            self.assertGreater(started["pid"], 0)
+            self.assertEqual(runtime.status()["services"][0]["status"], "running")
+            stopped = runtime.action("test-background", "stop-debug")
+            self.assertEqual(stopped["exit_code"], 0)
+        finally:
+            runtime.close()
 
     def test_logs_return_only_the_tail(self) -> None:
         path = self.log_root / "vue.log"

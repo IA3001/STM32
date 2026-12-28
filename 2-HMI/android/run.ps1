@@ -4,7 +4,9 @@ param(
     [string]$SdkDir,
     [switch]$SkipBuild,
     [switch]$NoLaunch,
-    [switch]$NoCameraPermission
+    [switch]$NoCameraPermission,
+    [switch]$Stop,
+    [switch]$Logcat
 )
 
 $ErrorActionPreference = 'Stop'
@@ -100,6 +102,25 @@ $adb = Find-Adb $sdk
 $device = Get-AndroidDevice $adb $Serial
 $serial = $device.Serial
 Write-Host "Device: $serial"
+
+if ($Stop) {
+    Write-Host "Stopping $appId..."
+    $stopResult = & $adb -s $serial shell am force-stop $appId 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0 -or $stopResult -match 'Error|Exception') {
+        throw "App stop failed: $($stopResult.Trim())"
+    }
+    Write-Host 'Stopped.'
+    exit 0
+}
+
+if ($Logcat) {
+    Write-Host "Listening to logcat on $serial..."
+    & $adb -s $serial logcat -v time
+    if ($LASTEXITCODE -ne 0) {
+        throw "adb logcat failed (exit $LASTEXITCODE)."
+    }
+    exit 0
+}
 
 if (!$SkipBuild) {
     if (!$sdk) {
