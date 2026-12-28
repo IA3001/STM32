@@ -172,10 +172,11 @@ function availability(service) {
   return { available: true, reason: null }
 }
 
-function serviceStatus(service) {
+async function serviceStatus(service) {
   const state = states.get(service.id)
+  if (service.id === 'twin') await syncTwinStatus()
   const availabilityResult = availability(service)
-  return { id: service.id, label: service.label, category: service.category, status: state.running ? 'running' : 'stopped', available: availabilityResult.available, availability_reason: availabilityResult.reason, capabilities: service.capabilities, port: service.port, pid: state.child?.pid ?? null, last_action: state.last.action ?? null, last_exit_code: state.last.exitCode ?? null, last_error: state.last.error ?? null, mode: service.mode, mode_label: service.modeLabel, source_label: service.sourceLabel, verification_label: service.verificationLabel, actions: service.actions.map(item => ({ id: item.id, label: item.label })), artifacts: readArtifacts(service) }
+  return { id: service.id, label: service.label, category: service.category, status: state.running ? 'running' : 'stopped', available: availabilityResult.available, availability_reason: availabilityResult.reason, capabilities: service.capabilities, port: service.port, pid: state.child?.pid ?? state.portOwner?.pid ?? null, last_action: state.last.action ?? null, last_exit_code: state.last.exitCode ?? null, last_error: state.last.error ?? null, mode: service.mode, mode_label: service.modeLabel, source_label: service.sourceLabel, verification_label: service.verificationLabel, actions: service.actions.map(item => ({ id: item.id, label: item.label })), artifacts: readArtifacts(service) }
 }
 
 function eventPayload(serviceId, event) {
@@ -209,6 +210,103 @@ function closeChild(serviceId, signal = 'SIGTERM') {
   if (!child) return false
   child.kill(signal)
   return true
+}
+
+function portOwner(port) {
+  if (process.platform !== 'win32') return null
+  try {
+    const script = `$rows = Get-NetTCPConnection -LocalPort ${Number(port)} -State Listen -ErrorAction SilentlyContinue | Select-Object -Unique OwningProcess; $items = foreach ($row in $rows) { $process = Get-CimInstance Win32_Process -Filter \"ProcessId=$($row.OwningProcess)\" -ErrorAction SilentlyContinue; [pscustomobject]@{ pid = [int]$row.OwningProcess; name = $process.Name; commandLine = $process.CommandLine } }; @($items) | ConvertTo-Json -Compress`
+    const output = execFileSync(powershell, ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    if (!output) return null
+    const parsed = JSON.parse(output)
+    return Array.isArray(parsed) ? parsed[0] : parsed
+  } catch {
+    return null
+  }
+}
+
+async function probeHttp(port, path) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 700)
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, { signal: controller.signal, headers: { accept: 'application/json' } })
+    let payload = null
+    try { payload = await response.json() } catch { /* another process may own the port */ }
+    return { listening: true, status: response.status, payload }
+  } catch {
+    return { listening: false, status: null, payload: null }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function inspectTwinPort() {
+  const probe = await probeHttp(8000, '/api/v1/health')
+  const owner = portOwner(8000)
+  const healthy = probe.status === 200 && probe.payload?.status === 'ok' && typeof probe.payload?.mode === 'string'
+  return { listening: probe.listening || Boolean(owner), healthy, owner, probe }
+}
+
+function twinOwnerLabel(info) {
+  const owner = info.owner
+  if (!owner?.pid) return '未知进程'
+  return `PID ${owner.pid}${owner.name ? ` ${owner.name}` : ''}`
+}
+
+function isManagedTwinProcess(owner) {
+  if (!owner) return false
+  const commandLine = `${owner.name ?? ''} ${owner.commandLine ?? ''}`.toLowerCase()
+  return commandLine.includes('twin-server') || commandLine.includes('twin_server')
+}
+
+function managedTwinPids() {
+  if (process.platform !== 'win32') return []
+  try {
+    const script = `$items = Get-CimInstance Win32_Process | Where-Object { $_.Name -notmatch '^(powershell|pwsh)(\.exe)?$' -and $_.CommandLine -and ($_.CommandLine -match 'twin-server|twin_server|3-Vue\\\\twin-server') }; @($items | Select-Object -ExpandProperty ProcessId) | ConvertTo-Json -Compress`
+    const output = execFileSync(powershell, ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    if (!output) return []
+    const parsed = JSON.parse(output)
+    return (Array.isArray(parsed) ? parsed : [parsed]).map(Number).filter(pid => pid > 0 && pid !== process.pid)
+  } catch {
+    return []
+  }
+}
+
+function stopTwinOwner(owner) {
+  try {
+    const pids = new Set(managedTwinPids())
+    if (owner?.pid && isManagedTwinProcess(owner)) pids.add(Number(owner.pid))
+    if (!pids.size) return false
+    if (process.platform === 'win32') {
+      const script = `$items = Get-CimInstance Win32_Process | Where-Object { $_.Name -notmatch '^(powershell|pwsh)(\\.exe)?$' -and $_.CommandLine -and ($_.CommandLine -match 'twin-server|twin_server|3-Vue\\\\twin-server') }; foreach ($item in $items) { Stop-Process -Id $item.ProcessId -Force -ErrorAction SilentlyContinue }`
+      execFileSync(powershell, ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], { stdio: 'ignore' })
+    } else {
+      for (const pid of pids) process.kill(pid, 'SIGTERM')
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function syncTwinStatus() {
+  const state = states.get('twin')
+  if (!state) return null
+  const info = await inspectTwinPort()
+  state.portOwner = info.owner ?? null
+  if (info.healthy && !state.child) {
+    state.running = true
+    state.external = true
+    state.last = { ...state.last, error: null }
+  } else if (!info.listening && !state.child) {
+    state.running = false
+    state.external = false
+  } else if (info.listening && !info.healthy && !state.child) {
+    state.running = false
+    state.external = false
+    state.last = { ...state.last, error: `端口 8000 已被${twinOwnerLabel(info)}占用。` }
+  }
+  return info
 }
 
 function commandFor(service, spec, actionId) {
@@ -247,7 +345,7 @@ function runStopCommand(serviceId, service, spec) {
   return { service: serviceId, action: 'stop', pid: child.pid, stopping: true }
 }
 
-function runAction(serviceId, actionId) {
+async function runAction(serviceId, actionId) {
   const service = serviceMap.get(serviceId)
   const state = states.get(serviceId)
   if (!service) throw new Error(`未知模块：${serviceId}`)
@@ -255,6 +353,42 @@ function runAction(serviceId, actionId) {
   if (!spec) throw new Error(`${service.label} 不支持动作：${actionId}`)
   const availabilityResult = availability(service)
   if (!availabilityResult.available) throw new Error(`${service.label} 不可用：${availabilityResult.reason}`)
+  if (service.id === 'twin' && actionId === 'start') {
+    const info = await inspectTwinPort()
+    if (info.healthy) {
+      state.running = true
+      state.external = true
+      state.portOwner = info.owner ?? null
+      publish(serviceId, { type: 'line', stream: 'stdout', text: `孪生服务已在端口 8000 运行（${twinOwnerLabel(info)}），跳过重复启动。` })
+      return { service: serviceId, action: actionId, already_running: true, pid: info.owner?.pid ?? null }
+    }
+    if (info.listening) throw new Error(`孪生服务无法启动：端口 8000 已被${twinOwnerLabel(info)}占用。请先停止占用进程。`)
+  }
+  if (service.id === 'twin' && actionId === 'stop') {
+    const info = await inspectTwinPort()
+    if (state.child) {
+      state.action = actionId
+      state.stopRequested = true
+      publish(serviceId, { type: 'start', action: actionId, status: 'stopping' })
+      closeChild(serviceId)
+      if (info.healthy && (isManagedTwinProcess(info.owner) || managedTwinPids().length)) stopTwinOwner(info.owner)
+      return { service: serviceId, action: actionId, stopping: true }
+    }
+    if (!info.listening) {
+      state.running = false
+      state.external = false
+      publish(serviceId, { type: 'end', action: actionId, exitCode: 0, status: 'stopped' })
+      return { service: serviceId, action: actionId, already_stopped: true }
+    }
+    if (!info.healthy || (!isManagedTwinProcess(info.owner) && !managedTwinPids().length)) throw new Error(`端口 8000 已被${twinOwnerLabel(info)}占用，未确认是孪生服务，未强制结束。`)
+    if (!stopTwinOwner(info.owner)) throw new Error(`无法停止孪生服务（${twinOwnerLabel(info)}）。`)
+    state.running = false
+    state.external = false
+    state.portOwner = null
+    publish(serviceId, { type: 'line', stream: 'stdout', text: `已停止孪生服务（${twinOwnerLabel(info)}）。` })
+    publish(serviceId, { type: 'end', action: actionId, exitCode: 0, status: 'stopped' })
+    return { service: serviceId, action: actionId, stopped: true, pid: info.owner?.pid ?? null }
+  }
   if (actionId === 'stop' && spec.command.length && !spec.stopBackground) return runStopCommand(serviceId, service, spec)
   if (spec.stopBackground) {
     if (!state.child) {
@@ -265,7 +399,9 @@ function runAction(serviceId, actionId) {
     state.action = actionId
     state.stopRequested = true
     publish(serviceId, { type: 'start', action: actionId, status: 'stopping' })
+    const twinInfo = service.id === 'twin' ? await inspectTwinPort() : null
     closeChild(serviceId)
+      if (twinInfo?.healthy && (isManagedTwinProcess(twinInfo.owner) || managedTwinPids().length)) stopTwinOwner(twinInfo.owner)
     return { service: serviceId, action: actionId, stopping: true }
   }
   if (state.child) throw new Error(`${service.label} 正在执行“${state.action}”。`)
@@ -365,7 +501,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/api/dashboard/actions') {
       const requestBody = await body(req)
-      return json(res, 200, runAction(String(requestBody.service), String(requestBody.action)))
+      return json(res, 200, await runAction(String(requestBody.service), String(requestBody.action)))
     }
     if (req.method === 'POST' && url.pathname.startsWith('/api/dashboard/logs/') && url.pathname.endsWith('/clear')) {
       clearLog(decodeURIComponent(url.pathname.split('/')[4]))
@@ -379,6 +515,12 @@ const server = createServer(async (req, res) => {
 })
 
 function runCleanupScript(serviceId) {
+  if (serviceId === 'twin') {
+    return inspectTwinPort().then(info => {
+      if (info.healthy && (isManagedTwinProcess(info.owner) || managedTwinPids().length)) stopTwinOwner(info.owner)
+      else if (managedTwinPids().length) stopTwinOwner(info.owner)
+    }).catch(() => {})
+  }
   const service = serviceMap.get(serviceId)
   const stop = service?.actions.find(item => item.id === 'stop')
   if (!stop?.command.length) return Promise.resolve()
@@ -390,13 +532,19 @@ function runCleanupScript(serviceId) {
   })
 }
 async function shutdown() {
-  await Promise.all(['can', 'vue'].map(runCleanupScript))
+  await Promise.all(['can', 'vue', 'twin'].map(runCleanupScript))
   for (const serviceId of states.keys()) closeChild(serviceId)
   server.close(() => process.exit(0))
   setTimeout(() => process.exit(0), 2000).unref()
 }
 process.once('SIGINT', () => { void shutdown() })
 process.once('SIGTERM', () => { void shutdown() })
+process.once('exit', () => {
+  try {
+    const info = portOwner(8000)
+    if (info && (isManagedTwinProcess(info) || managedTwinPids().length)) stopTwinOwner(info)
+  } catch { /* process is already exiting */ }
+})
 await mkdir(DIST_ROOT, { recursive: true })
 server.listen(0, '127.0.0.1', () => {
   const address = server.address()

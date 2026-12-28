@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -40,6 +41,15 @@ function startLauncher() {
   return { child, url }
 }
 
+async function listenOnTwinPort(handler) {
+  const server = createServer(handler)
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(8000, '127.0.0.1', resolve)
+  })
+  return server
+}
+
 test('serves the deployment page on a dynamic port and preserves six modules', async t => {
   const instance = startLauncher()
   t.after(() => instance.child.kill())
@@ -61,4 +71,54 @@ test('exposes clear-log and event transport endpoints', async t => {
   assert.equal((await fetch(`${base}/api/dashboard/logs/stm32`)).status, 200)
   assert.equal((await fetch(`${base}/api/dashboard/logs/stm32/clear`, { method: 'POST' })).status, 200)
   assert.equal((await fetch(`${base}/api/dashboard/events/stm32`)).headers.get('content-type'), 'text/event-stream; charset=utf-8')
+})
+
+test('recognizes an already running twin service and skips duplicate start', async t => {
+  let portServer
+  try {
+    portServer = await listenOnTwinPort((req, res) => {
+      if (req.url !== '/api/v1/health') return res.writeHead(404).end()
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ status: 'ok', mode: 'mock', version: '0.2.0' }))
+    })
+  } catch (error) {
+    t.skip(`port 8000 is already in use: ${error.message}`)
+    return
+  }
+  t.after(() => portServer.close())
+  const instance = startLauncher()
+  t.after(() => instance.child.kill())
+  const page = await instance.url
+  const base = page.replace('/dashboard.html', '')
+  const response = await fetch(`${base}/api/dashboard/actions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ service: 'twin', action: 'start' }),
+  })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).already_running, true)
+  const status = await (await fetch(`${base}/api/dashboard/status`)).json()
+  assert.equal(status.services.find(service => service.id === 'twin').status, 'running')
+})
+
+test('reports an explicit error when another HTTP service owns the twin port', async t => {
+  let portServer
+  try {
+    portServer = await listenOnTwinPort((req, res) => res.writeHead(404).end())
+  } catch (error) {
+    t.skip(`port 8000 is already in use: ${error.message}`)
+    return
+  }
+  t.after(() => portServer.close())
+  const instance = startLauncher()
+  t.after(() => instance.child.kill())
+  const page = await instance.url
+  const base = page.replace('/dashboard.html', '')
+  const response = await fetch(`${base}/api/dashboard/actions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ service: 'twin', action: 'start' }),
+  })
+  assert.equal(response.status, 409)
+  assert.match((await response.json()).error, /端口 8000 已被/)
 })
