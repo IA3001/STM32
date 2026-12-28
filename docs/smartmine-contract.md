@@ -681,10 +681,10 @@ live 模式且本机已配置 IoTDA 凭据时：
 
 ### 6.4 车机心跳 `POST /api/v1/trucks/{truck_id}/heartbeat`
 
-Android 每 5 s 上报一次，服务端超过 15 s 没收到就把该车标记为车机离线。`scenario` 取 `ADAS`、`DMS`、`HELMET` 之一或 `null`，`frame_source` 取 `camera`（实时取流）、`sample`（测试图回放）或 `null`。响应带回该车当前任务，车机用它刷新顶部横幅，不用另外轮询。
+Android 每 5 s 上报一次，服务端超过 15 s 没收到就把该车标记为车机离线。`scenario` 取 `ADAS`、`DMS`、`HELMET` 之一或 `null`，`frame_source` 取 `camera`（实时取流）、`sample`（测试图回放）、`twin`（孪生画面）或 `null`。`scene_mode` 取 `reality`、`twin` 或 `null`，`camera_facing` 取 `front`、`rear` 或 `null`，两者都是可选字段，分别表示当前 2×2 画面源选择的模式和摄像头朝向；旧客户端不发送时服务端按 `null` 保存。响应带回该车当前任务，车机用它刷新顶部横幅，不用另外轮询。
 
 ```json
-{"ts":"2026-12-26T12:00:00.000Z","scenario":"HELMET","frame_source":"camera","app_version":"0.2.0","battery_pct":78}
+{"ts":"2026-12-26T12:00:00.000Z","scenario":"HELMET","frame_source":"camera","scene_mode":"reality","camera_facing":"rear","app_version":"0.2.0","battery_pct":78}
 ```
 
 ```json
@@ -730,6 +730,12 @@ Android 每 5 s 上报一次，服务端超过 15 s 没收到就把该车标记�
 ```
 
 同一个 `event_id` 重复上报返回 200 和第一次的结果，不再次触发联锁。`scenario` 与 `event_type` 不配对、`NO_HELMET` 的 `severity` 不是 `CRITICAL`、枚举值非法，都返回 400。
+
+孪生画面（#13）的事件同样走这个接口，新增可选字段 `scene_mode` 与 `camera_facing` 标识 2×2 画面源选择；`frame_source` 新增枚举值 `twin`：
+
+```json
+{"event_id":"7d9c1b6a-4f2e-4a8d-9c3b-5e1f0a2b4c6d","truck_id":"DEMO-01","scenario":"DMS","event_type":"DMS_DRIVER_ALERT","severity":"CRITICAL","label":"Phone","confidence":0.9,"distance_m":null,"bbox":[0.52,0.40,0.68,0.66],"frame_source":"twin","scene_mode":"twin","camera_facing":"front","frame_id":"twin/cab-000015","occurred_at":"2026-12-26T12:08:20.000Z","debounce":{"confirm_frames":5,"cooldown_ms":4000,"suppressed_count":0}}
+```
 
 ### 6.6 围栏事件上报 `POST /api/v1/trucks/{truck_id}/geofence-events`
 
@@ -853,7 +859,7 @@ Vue 判定车辆进入或离开围栏后上报，服务端按 [8](#8-电子围�
 ```
 ### 6.7 双路虚拟镜头关联占位 `POST /api/v1/trucks/{truck_id}/camera-links`
 
-v0.2 只在 Vue 与 Android 之间关联"同一辆车的驾驶舱与前方道路两路画面"的帧标识，不传输画面。服务端保存每辆车最新的一条关联，并通过 WebSocket 的 `camera.link` 转发。Android 上报检测事件时可以把 `road_frame_id` 填进 `frame_id`。
+v0.2 只在 Vue 与 Android 之间关联"同一辆车的驾驶舱与前方道路两路画面"的帧标识，不传输画面。服务端保存每辆车最新的一条关联，并通过 WebSocket 的 `camera.link` 转发。Android 上报检测事件时可以把 `road_frame_id` 填进 `frame_id`。Android 驾驶视觉页的 2×2 画面源选择用 `camera_facing=front` 对应驾驶舱（CAB），`rear` 对应前方道路（ROAD）；孪生画面的 `frame_id` 为 `twin/<lane>-<序号>`，`frame_source` 为 `twin`。
 
 ```json
 {"cab_frame_id":"cab-000173","road_frame_id":"road-000173","captured_at":"2026-12-26T12:03:10.000Z"}
@@ -1082,7 +1088,9 @@ Android 的风险判定器满足防抖条件后上报，一条事件对应一次
 | `confidence` | number | 否 | 置信度，0..1 |
 | `distance_m` | number 或 null | 否 | ADAS 按框高估算的单目距离（米），其他场景为 `null` |
 | `bbox` | array 或 null | 否 | 归一化目标框 `[x_min, y_min, x_max, y_max]`，各分量 0..1 |
-| `frame_source` | enum | 否 | `camera` 实时取流，`sample` 测试图回放 |
+| `frame_source` | enum | 否 | `camera` 实时取流，`sample` 测试图回放，`twin` 孪生画面 |
+| `scene_mode` | enum | 否 | `reality` 现实画面，`twin` 孪生画面；与 `camera_facing` 一起标识 2×2 来源选择 |
+| `camera_facing` | enum | 否 | `front` 前摄/驾驶舱，`rear` 后摄/前方道路 |
 | `frame_id` | string 或 null | 否 | 对应镜头关联里的 `road_frame_id` |
 | `occurred_at` | string | 是 | 连续命中的第一帧时刻 |
 | `debounce` | object | 是 | 防抖字段，见下表 |
@@ -1287,3 +1295,4 @@ Android 的风险判定器满足防抖条件后上报，一条事件对应一次
 | 版本 | 日期 | 内容 |
 | --- | --- | --- |
 | v0.2.0 | 2026-12-26 | 首版（#2）。IoTDA 物模型 10 个属性与 5 条命令、CAN 三条扩展帧、车端语义、引脚分配表、孪生服务 REST 与 WebSocket、任务状态机、电子围栏、`DetectionEvent`、错误码表、车号约定。 |
+| v0.2.1 | 2026-12-27 | #13 2×2 画面源选择：心跳与检测事件新增可选字段 `scene_mode`、`camera_facing`，`frame_source` 新增 `twin`；旧客户端不发送新增字段时保持兼容。 |

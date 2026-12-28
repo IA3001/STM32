@@ -45,6 +45,8 @@ def test_fleet_snapshot_lists_both_trucks_in_mock_mode(twin):
         "last_heartbeat_at": None,
         "scenario": None,
         "frame_source": None,
+        "scene_mode": None,
+        "camera_facing": None,
     }
     assert demo["task"] is None
     assert demo["last_alert"] is None

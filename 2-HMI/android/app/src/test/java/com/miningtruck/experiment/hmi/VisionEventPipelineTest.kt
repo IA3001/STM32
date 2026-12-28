@@ -2,15 +2,22 @@ package com.miningtruck.experiment.hmi
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.miningtruck.experiment.hmi.vision.CameraFacing
 import com.miningtruck.experiment.hmi.vision.CameraFrameSource
 import com.miningtruck.experiment.hmi.vision.FrameSource
 import com.miningtruck.experiment.hmi.vision.RawImage
 import com.miningtruck.experiment.hmi.vision.SampleFrameSource
 import com.miningtruck.experiment.hmi.vision.SamplePlayback
 import com.miningtruck.experiment.hmi.vision.VisionEventDelivery
+import com.miningtruck.experiment.hmi.vision.SceneMode
+import com.miningtruck.experiment.hmi.vision.SourceSelection
+import com.miningtruck.experiment.hmi.vision.VirtualDualFrameSource
+import com.miningtruck.experiment.hmi.vision.VirtualLane
 import com.miningtruck.experiment.hmi.vision.VisionFrame
 import com.miningtruck.experiment.hmi.vision.VisionPipeline
 import com.miningtruck.experiment.hmi.vision.VisionScenario
+import com.miningtruck.experiment.hmi.vision.VisionSourceKind
+import com.miningtruck.experiment.hmi.vision.VisionSourceState
 import com.miningtruck.experiment.hmi.vision.YoloSession
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -27,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -624,6 +632,134 @@ class VisionEventPipelineTest {
             assertTrue(TwinClient("http://127.0.0.1:1", "DEMO-01").reportEvent(event) is TwinResult.Failure)
             assertEquals(2, last.alarmLevel)
         }
+    }
+
+    @Test
+    fun `2x2 热切换保留识别配置且事件携带来源模式与朝向`() {
+        val out = zeroOutput(9)
+        setAnchorFor640x480(out, 0, 330f, 190f, 440f, 320f, classId = 3, confidence = 0.91f)
+        var time = 1_000L
+        val pipeline = VisionPipeline(
+            sessionFactory = { asset ->
+                if (asset == "dms6_best.onnx" || asset == "fatigue_yolo11_baseline_best.onnx") {
+                    FakeSession(out)
+                } else {
+                    error("unexpected $asset")
+                }
+            },
+            clock = { time },
+        )
+        var state = VisionSourceState()
+            .selectScenario(VisionScenario.DMS)
+        assertFalse(state.usesYolo11)
+        state = state.toggleModel() // DMS 打开 YOLO11 作为热切换后应保留的识别配置
+        assertTrue(state.usesYolo11)
+        assertTrue(state.scenario == VisionScenario.DMS)
+
+        val twinSource = VirtualDualFrameSource(frameTimeoutMs = 2_000L, elapsedMs = { time })
+        val image = RawImage(640, 480, IntArray(640 * 480))
+
+        // 孪生前摄（驾驶舱）
+        state = state.selectCell(SceneMode.TWIN, CameraFacing.FRONT)
+        pipeline.selectScenario(state.scenario)
+        pipeline.useYolo11(state.usesYolo11)
+        twinSource.selectLane(state.selection.virtualLane)
+        pipeline.selectSource(twinSource)
+        var event: DetectionEvent? = null
+        repeat(5) { index ->
+            time += 100L
+            twinSource.submitFrame(
+                state.selection.virtualLane,
+                VisionFrame(image, VisionSourceKind.TWIN.wire, "twin-cab-${index + 1}"),
+            )
+            event = pipeline.processNext()!!.emittedEvent
+        }
+        val cabEvent = requireNotNull(event)
+        assertEquals("twin", cabEvent.frameSource)
+        assertEquals("twin", cabEvent.sceneMode)
+        assertEquals("front", cabEvent.cameraFacing)
+        assertEquals("twin-cab-5", cabEvent.frameId)
+        assertEquals("DMS", cabEvent.scenario)
+
+        // 热切换到孪生后摄（前方道路），识别配置不变
+        state = state.selectCell(SceneMode.TWIN, CameraFacing.REAR)
+        assertEquals(VisionScenario.DMS, state.scenario)
+        assertTrue(state.usesYolo11)
+        assertEquals(VirtualLane.ROAD, state.selection.virtualLane)
+        // 旧车道残留帧不串入新车道
+        twinSource.submitFrame(VirtualLane.CAB, VisionFrame(image, "twin", "cab-stale"))
+        twinSource.selectLane(state.selection.virtualLane)
+        assertNull(pipeline.processNext())
+        event = null
+        repeat(5) { index ->
+            time += 100L
+            twinSource.submitFrame(
+                state.selection.virtualLane,
+                VisionFrame(image, VisionSourceKind.TWIN.wire, "twin-road-${index + 1}"),
+            )
+            event = pipeline.processNext()!!.emittedEvent
+        }
+        val roadEvent = requireNotNull(event)
+        assertEquals("twin", roadEvent.frameSource)
+        assertEquals("twin", roadEvent.sceneMode)
+        assertEquals("rear", roadEvent.cameraFacing)
+        assertEquals("twin-road-5", roadEvent.frameId)
+        assertEquals("DMS", roadEvent.scenario)
+
+        // 热切换到现实前摄，场景与模型开关保持不变
+        state = state.selectCell(SceneMode.REALITY, CameraFacing.FRONT)
+        assertEquals(VisionScenario.DMS, state.scenario)
+        assertTrue(state.usesYolo11)
+        val camera = CameraFrameSource(state.selection.facing.wire) { time }
+        pipeline.selectSource(camera)
+        event = null
+        repeat(5) { index ->
+            time += 100L
+            camera.submit(image)
+            event = pipeline.processNext()!!.emittedEvent
+        }
+        val cameraEvent = requireNotNull(event)
+        assertEquals("camera", cameraEvent.frameSource)
+        assertEquals("reality", cameraEvent.sceneMode)
+        assertEquals("front", cameraEvent.cameraFacing)
+        assertEquals("DMS", cameraEvent.scenario)
+    }
+
+    @Test
+    fun `孪生或相机暂时无帧时不静默回退且超时后能恢复新流`() {
+        val out = zeroOutput(9)
+        setAnchorFor640x480(out, 0, 330f, 190f, 440f, 320f, classId = 3, confidence = 0.91f)
+        var time = 1_000L
+        val pipeline = VisionPipeline(
+            sessionFactory = { asset -> if (asset == "dms6_best.onnx") FakeSession(out) else error("unexpected $asset") },
+            clock = { time },
+        )
+        val twinSource = VirtualDualFrameSource(frameTimeoutMs = 2_000L, elapsedMs = { time })
+        pipeline.selectScenario(VisionScenario.DMS)
+        pipeline.selectSource(twinSource)
+        twinSource.selectLane(VirtualLane.ROAD)
+        assertNull(pipeline.processNext())
+
+        val image = RawImage(640, 480, IntArray(640 * 480))
+        var event: DetectionEvent? = null
+        repeat(5) { index ->
+            time += 100L
+            twinSource.submitFrame(VirtualLane.ROAD, VisionFrame(image, "twin", "road-${index + 1}"))
+            event = pipeline.processNext()!!.emittedEvent
+        }
+        val beforeOutage = requireNotNull(event)
+        time += 2_500L
+        assertTrue(!twinSource.isStreaming(VirtualLane.ROAD))
+        assertNull(pipeline.processNext())
+        repeat(5) { index ->
+            time += 100L
+            twinSource.submitFrame(VirtualLane.ROAD, VisionFrame(image, "twin", "road-resumed-${index + 1}"))
+            event = pipeline.processNext()!!.emittedEvent
+        }
+        val resumed = requireNotNull(event)
+        assertEquals("road-resumed-5", resumed.frameId)
+        assertEquals(beforeOutage.scenario, resumed.scenario)
+        assertEquals("twin", resumed.frameSource)
     }
 
     private companion object {

@@ -27,6 +27,9 @@ internal class AndroidAssetLoader(private val context: Context) {
     }
 }
 
+/** [RawImage]（ARGB_8888 像素数组）→ Bitmap，供孪生画面等无预览视图的帧源显示。 */
+internal fun RawImage.toBitmap(): Bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+
 /** Bitmap（任意配置）→ [RawImage]（ARGB_8888 像素数组）。 */
 internal fun Bitmap.toRawImage(): RawImage {
     val argb = if (config == Bitmap.Config.ARGB_8888) this else copy(Bitmap.Config.ARGB_8888, false)

@@ -26,6 +26,8 @@ internal data class FrameOutcome(
     val frameSource: String,
     val frameId: String?,
     val frameKey: String?,
+    val sceneMode: String?,
+    val cameraFacing: String?,
     val streamEpoch: Long,
     val image: RawImage,
     val detections: List<Detection>,
@@ -55,7 +57,7 @@ internal class VisionPipeline(
     private var scenario: VisionScenario? = null
     private var source: FrameSource? = null
     private var debouncer: VisionDebouncer? = null
-    private var lastStream: Pair<String, Long>? = null
+    private var lastStream: Triple<String, String?, Long>? = null
 
     private var yolo11 = false
     private val road = ExteriorAlerts()
@@ -103,7 +105,7 @@ internal class VisionPipeline(
     fun processNext(truckId: String = VehicleConfig.DEFAULT_TRUCK_ID): FrameOutcome? {
         val current = scenario ?: return null
         val frame = source?.pollFrame() ?: return null
-        val stream = frame.frameSource to frame.streamEpoch
+        val stream = Triple(frame.frameSource, frame.cameraFacing, frame.streamEpoch)
         if (lastStream != stream) {
             resetConfirmation()
             lastStream = stream
@@ -216,6 +218,8 @@ internal class VisionPipeline(
             frameSource = frame.frameSource,
             frameId = frame.frameId,
             frameKey = frame.sourceKey,
+            sceneMode = frame.sceneMode,
+            cameraFacing = frame.cameraFacing,
             streamEpoch = frame.streamEpoch,
             image = frame.image,
             detections = visible,
@@ -255,6 +259,8 @@ internal class VisionPipeline(
         bbox = finding.bbox,
         frameSource = frame.frameSource,
         frameId = frame.frameId,
+        sceneMode = frame.sceneMode,
+        cameraFacing = frame.cameraFacing,
         occurredAt = TIME_FORMATTER.format(Instant.ofEpochMilli(emission.occurredAtMs)),
         debounce = DebounceInfo(
             confirmFrames = emission.confirmFrames,

@@ -4,7 +4,17 @@ import type { CommandName, TimelineEntry, TruckId } from '../contracts'
 import { TRUCK_IDS } from '../contracts'
 import { zoneById } from '../world/geofence'
 import { TwinApiError, type TwinApi } from './api'
-import { eventTypeLabel, sourceLabel, taskStatusLabel, taskTypeLabel, type DispatchState } from './model'
+import {
+  cameraFacingLabel,
+  eventTypeLabel,
+  frameSourceLabel,
+  sceneModeLabel,
+  sourceLabel,
+  tabletSourceLabel,
+  taskStatusLabel,
+  taskTypeLabel,
+  type DispatchState,
+} from './model'
 
 const props = defineProps<{ state: DispatchState; api: TwinApi; mappedHere: boolean }>()
 const emit = defineEmits<{ dispatched: []; locate: [event: TimelineEntry] }>()
@@ -119,6 +129,7 @@ function simulateHelmetAlert() {
       <article v-for="truck in state.trucks" :key="truck.truck_id" class="fleet-truck">
         <h3>{{ truck.truck_id }} <small>{{ truck.kind === 'real' ? '实车映射' : '仿真辅车' }}</small></h3>
         <p>{{ sourceLabel(truck.telemetry_source.kind) }} · {{ truck.online ? '在线' : '离线' }}</p>
+        <p class="keyboard">车机画面：{{ tabletSourceLabel(truck.tablet) }}{{ truck.tablet.scenario ? ` · ${truck.tablet.scenario}` : '' }}</p>
         <time :datetime="truck.telemetry_source.reported_at ?? truck.telemetry_source.observed_at">
           {{ truck.telemetry_source.reported_at ?? truck.telemetry_source.observed_at }}
         </time>
@@ -162,7 +173,7 @@ function simulateHelmetAlert() {
         <li v-for="entry in state.timeline.slice(0, 20)" :key="entry.event_id">
           <button type="button" @click="emit('locate', entry)">{{ entry.truck_id }} · {{ eventTypeLabel(entry.event_type) }} · {{ entry.severity }}</button>
           <time :datetime="entry.occurred_at">{{ entry.occurred_at }}</time>
-          <span>{{ entry.frame_source === 'sample' ? '样例回放' : entry.frame_source === 'camera' ? '相机' : entry.scenario }} · {{ entry.task_status ?? '无任务' }}</span>
+          <span>{{ frameSourceLabel(entry.frame_source) }}{{ entry.scene_mode ? ` · ${sceneModeLabel(entry.scene_mode)}` : '' }}{{ entry.camera_facing ? ` · ${cameraFacingLabel(entry.camera_facing)}` : '' }} · {{ entry.task_status ?? '无任务' }}</span>
           <small v-for="command in entry.commands" :key="command.command_name">{{ command.command_name }} · {{ command.status }} {{ command.error_code }}</small>
         </li>
       </ul>

@@ -19,6 +19,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import com.miningtruck.experiment.hmi.vision.CameraFacing
+import com.miningtruck.experiment.hmi.vision.SceneMode
+import androidx.compose.foundation.layout.RowScope
 import com.miningtruck.experiment.hmi.vision.VisionScenario
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -286,17 +289,27 @@ private fun VisionPanel(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var cameraPermissionDenied by rememberSaveable { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) {
-            cameraPermissionDenied = false
-            vision.selectFrameSource(VisionController.FRAME_SOURCE_CAMERA)
+        vision.updateCameraPermission(granted)
+    }
+    fun ensureCameraPermission() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            vision.updateCameraPermission(true)
         } else {
-            cameraPermissionDenied = true
-            vision.selectFrameSource(VisionController.FRAME_SOURCE_SAMPLE)
+            vision.updateCameraPermission(false)
+            permissionLauncher.launch(Manifest.permission.CAMERA)
         }
+    }
+    DisposableEffect(Unit) {
+        vision.updateCameraPermission(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+        onDispose { }
     }
 
     val idleText = stringResource(R.string.vision_no_alert)
@@ -328,17 +341,19 @@ private fun VisionPanel(
                 vision = vision,
                 bannerText = bannerText,
                 bannerColor = bannerColor,
-                cameraPermissionDenied = cameraPermissionDenied,
-                onCamera = {
-                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                        PackageManager.PERMISSION_GRANTED
-                    ) {
-                        vision.selectFrameSource(VisionController.FRAME_SOURCE_CAMERA)
-                    } else {
-                        permissionLauncher.launch(Manifest.permission.CAMERA)
-                    }
+                onSelectCell = { mode, facing ->
+                    vision.selectCell(mode, facing)
+                    if (mode == SceneMode.REALITY) ensureCameraPermission()
                 },
-                onSample = { vision.selectFrameSource(VisionController.FRAME_SOURCE_SAMPLE) },
+                onSelectMode = { mode ->
+                    vision.selectMode(mode)
+                    if (mode == SceneMode.REALITY) ensureCameraPermission()
+                },
+                onSelectFacing = { facing ->
+                    vision.selectFacing(facing)
+                    if (vision.selection.mode == SceneMode.REALITY) ensureCameraPermission()
+                },
+                onSample = vision::selectSample,
                 onNextSample = vision::nextSample,
                 modifier = Modifier.width(railWidth).fillMaxHeight(),
             )
@@ -371,6 +386,18 @@ private fun VisionStage(
             } else {
                 VisionCanvas(vision = vision, fitToBounds = true, modifier = Modifier.fillMaxSize())
             }
+            Surface(
+                modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+            ) {
+                Text(
+                    text = vision.currentSourceLabel,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
             if (vision.loading) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
@@ -394,8 +421,9 @@ private fun VisionControlRail(
     vision: VisionController,
     bannerText: String,
     bannerColor: Color,
-    cameraPermissionDenied: Boolean,
-    onCamera: () -> Unit,
+    onSelectCell: (SceneMode, CameraFacing) -> Unit,
+    onSelectMode: (SceneMode) -> Unit,
+    onSelectFacing: (CameraFacing) -> Unit,
     onSample: () -> Unit,
     onNextSample: () -> Unit,
     modifier: Modifier,
@@ -414,6 +442,59 @@ private fun VisionControlRail(
             vision.review?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
             cloud.visionReportStatus?.let { report ->
                 Text(report, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        CompactPanel {
+            Text("画面来源（现实/孪生 × 前摄/后摄）", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // 顶层两个独立维度：模式与前摄/后摄朝向可分别切换。
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                SourceDimensionButton("现实", vision.selection.mode == SceneMode.REALITY && !vision.usingSample) {
+                    onSelectMode(SceneMode.REALITY)
+                }
+                SourceDimensionButton("孪生", vision.selection.mode == SceneMode.TWIN && !vision.usingSample) {
+                    onSelectMode(SceneMode.TWIN)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                SourceDimensionButton("前摄", vision.selection.facing == CameraFacing.FRONT && !vision.usingSample) {
+                    onSelectFacing(CameraFacing.FRONT)
+                }
+                SourceDimensionButton("后摄", vision.selection.facing == CameraFacing.REAR && !vision.usingSample) {
+                    onSelectFacing(CameraFacing.REAR)
+                }
+            }
+            // 2×2 快捷组合：直接进入任意一种现实/孪生 × 前摄/后摄。
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(
+                    SceneMode.REALITY to CameraFacing.FRONT,
+                    SceneMode.REALITY to CameraFacing.REAR,
+                    SceneMode.TWIN to CameraFacing.FRONT,
+                    SceneMode.TWIN to CameraFacing.REAR,
+                ).forEach { (mode, facing) ->
+                    val active = !vision.usingSample &&
+                        vision.selection.mode == mode && vision.selection.facing == facing
+                    SourceCellButton(
+                        label = "${mode.label}·${facing.label}",
+                        active = active,
+                        modifier = Modifier.weight(1f),
+                    ) { onSelectCell(mode, facing) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                ModeButton("测试图回放（离线）", vision.usingSample, onSample)
+                if (vision.usingSample) {
+                    OutlinedButton(onClick = onNextSample) {
+                        Text(stringResource(R.string.vision_next_sample))
+                    }
+                }
+            }
+            Text(
+                text = "当前：${vision.currentSourceLabel}",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            vision.sourceStatus?.let { status ->
+                Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
         CompactPanel {
@@ -436,24 +517,11 @@ private fun VisionControlRail(
                 )
                 Text(if (vision.usesYolo11) "YOLO11" else "YOLOv8", style = MaterialTheme.typography.bodySmall)
             }
-        }
-        CompactPanel {
-            Text(stringResource(R.string.vision_frame_source), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                ModeButton(R.string.frame_camera, vision.sourceKind == VisionController.FRAME_SOURCE_CAMERA, onCamera)
-                ModeButton(R.string.frame_sample, vision.sourceKind == VisionController.FRAME_SOURCE_SAMPLE, onSample)
-            }
-            if (vision.sourceKind == VisionController.FRAME_SOURCE_SAMPLE) {
-                OutlinedButton(onClick = onNextSample) {
-                    Text(stringResource(R.string.vision_next_sample))
-                }
-            }
-            val hint = when {
-                cameraPermissionDenied -> stringResource(R.string.vision_camera_denied)
-                vision.sourceKind == VisionController.FRAME_SOURCE_CAMERA -> stringResource(R.string.vision_camera_hint)
-                else -> stringResource(R.string.vision_permission_hint)
-            }
-            Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = "切换画面来源保留场景、模型开关、车辆和任务",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         CompactPanel {
             Text(
@@ -557,12 +625,10 @@ private fun VisionCanvas(
     val width = vision.frameWidth
     val height = vision.frameHeight
     if (preview == null) {
-        if (vision.sourceKind == VisionController.FRAME_SOURCE_SAMPLE) {
-            Text(
-                text = stringResource(R.string.vision_no_frame),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            text = vision.sourceStatus ?: vision.state.disconnectedMessage,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         return
     }
     if (width <= 0 || height <= 0) return
@@ -606,11 +672,48 @@ private fun VisionCanvas(
 }
 
 @Composable
-private fun ModeButton(@StringRes label: Int, active: Boolean, onSelect: () -> Unit) {
+private fun RowScope.SourceDimensionButton(label: String, active: Boolean, onSelect: () -> Unit) {
     if (active) {
-        Button(onClick = onSelect) { Text(stringResource(label)) }
+        Button(onClick = onSelect, modifier = Modifier.weight(1f)) { Text(label) }
     } else {
-        OutlinedButton(onClick = onSelect) { Text(stringResource(label)) }
+        OutlinedButton(onClick = onSelect, modifier = Modifier.weight(1f)) { Text(label) }
+    }
+}
+
+@Composable
+private fun SourceCellButton(label: String, active: Boolean, modifier: Modifier, onSelect: () -> Unit) {
+    Surface(
+        selected = active,
+        onClick = onSelect,
+        modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background,
+        contentColor = if (active) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelMedium,
+        )
+    }
+}
+
+@Composable
+private fun ModeButton(@StringRes label: Int, active: Boolean, onSelect: () -> Unit) {
+    ModeButton(stringResource(label), active, onSelect)
+}
+
+@Composable
+private fun ModeButton(label: String, active: Boolean, onSelect: () -> Unit) {
+    if (active) {
+        Button(onClick = onSelect) { Text(label) }
+    } else {
+        OutlinedButton(onClick = onSelect) { Text(label) }
     }
 }
 

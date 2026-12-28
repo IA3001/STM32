@@ -990,6 +990,19 @@ def ac1_twin(env: Env, md: str, blocks):
               f"缺少坡道限速 {RAMP_ZONE_SPEED_LIMIT}% 的 EdgePolicy 下发样例")
     replay_geofence(env, md)
 
+    # --- 2×2 画面源可选字段（#13 向后兼容扩展） ---
+    for heartbeat in (b for b in flat if isinstance(b, dict) and "ts" in b and "app_version" in b and "frame_source" in b):
+        env.check("twin.heartbeat.frame_source", heartbeat.get("frame_source") in (None, "camera", "sample", "twin"),
+                  f"心跳 frame_source 非法: {heartbeat.get('frame_source')}")
+        env.check("twin.heartbeat.scene_mode", heartbeat.get("scene_mode") in (None, "reality", "twin"),
+                  f"心跳 scene_mode 非法: {heartbeat.get('scene_mode')}")
+        env.check("twin.heartbeat.camera_facing", heartbeat.get("camera_facing") in (None, "front", "rear"),
+                  f"心跳 camera_facing 非法: {heartbeat.get('camera_facing')}")
+    env.check("twin.heartbeat.combo",
+              any(isinstance(b, dict) and b.get("scene_mode") and b.get("camera_facing")
+                  and b.get("frame_source") in ("camera", "twin")
+                  for b in flat),
+              "缺少同时携带 scene_mode 与 camera_facing 的心跳样例")
     # --- DetectionEvent ---
     events = [e for e in dicts_with(flat, *EVENT_FIELDS)]
     env.check("twin.event.sample", bool(events), "缺少 DetectionEvent 样例")
@@ -1001,6 +1014,17 @@ def ac1_twin(env: Env, md: str, blocks):
         env.check("twin.event.severity", event["severity"] in EVENT_SEVERITIES, f"{label} 的 severity 非法")
         env.check("twin.event.debounce", set(DEBOUNCE_FIELDS) <= set(event["debounce"]), f"{label} 缺少防抖字段 {DEBOUNCE_FIELDS}")
         env.check("twin.event.truck", event["truck_id"] in TRUCKS, f"{label} 的 truck_id 非法")
+        env.check("twin.event.frame_source", event.get("frame_source") in (None, "camera", "sample", "twin"),
+                  f"{label} 的 frame_source 非法")
+        env.check("twin.event.scene_mode", event.get("scene_mode") in (None, "reality", "twin"),
+                  f"{label} 的 scene_mode 非法")
+        env.check("twin.event.camera_facing", event.get("camera_facing") in (None, "front", "rear"),
+                  f"{label} 的 camera_facing 非法")
+        if event.get("frame_source") == "twin":
+            env.check("twin.event.twin_mode", event.get("scene_mode") == "twin",
+                      f"{label} 的 frame_source=twin 时应带 scene_mode=twin")
+    env.check("twin.event.twin_sample", any(e.get("frame_source") == "twin" for e in events),
+              "缺少 frame_source=twin 的 DetectionEvent 样例")
     for scenario, event_type in EVENT_TYPES.items():
         paired = any(e["scenario"] == scenario and e["event_type"] == event_type for e in events)
         env.check(f"twin.event.pair {scenario}", paired,

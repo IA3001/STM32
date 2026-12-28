@@ -5,13 +5,17 @@ import {
   applyTaskList,
   applyTimeline,
   applyWsMessage,
+  cameraFacingLabel,
   composeLampMask,
+  frameSourceLabel,
   initialDispatchState,
   lampStates,
   markOffline,
   offlineTrucks,
   parseWsMessage,
+  sceneModeLabel,
   sourceLabel,
+  tabletSourceLabel,
 } from '../model'
 
 const t = (second: number) => `2026-12-26T12:00:${String(second).padStart(2, '0')}.000Z`
@@ -324,5 +328,25 @@ describe('调度状态 reducer', () => {
       reported_at: '2026-12-26T14:00:00.000Z',
       age_ms: 0,
     })
+  })
+})
+
+
+describe('2×2 画面源标签', () => {
+  it('映射 frame_source、scene_mode 与 camera_facing 并兼容旧客户端', () => {
+    expect(frameSourceLabel('camera')).toBe('相机')
+    expect(frameSourceLabel('sample')).toBe('样例回放')
+    expect(frameSourceLabel('twin')).toBe('孪生画面')
+    expect(frameSourceLabel(null)).toBe('未知来源')
+    expect(sceneModeLabel('reality')).toBe('现实')
+    expect(sceneModeLabel('twin')).toBe('孪生')
+    expect(cameraFacingLabel('front')).toBe('前摄')
+    expect(cameraFacingLabel('rear')).toBe('后摄')
+
+    expect(tabletSourceLabel({ frame_source: 'twin', scene_mode: 'twin', camera_facing: 'front' })).toBe('孪生 · 前摄')
+    expect(tabletSourceLabel({ frame_source: 'camera', scene_mode: 'reality', camera_facing: 'rear' })).toBe('现实 · 后摄')
+    // 旧客户端只上报 frame_source 时仍可显示
+    expect(tabletSourceLabel({ frame_source: 'camera' })).toBe('相机')
+    expect(tabletSourceLabel({ frame_source: null })).toBe('未知来源')
   })
 })

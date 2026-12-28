@@ -32,6 +32,8 @@ def test_heartbeat_marks_tablet_online_and_returns_current_task(twin):
         "last_heartbeat_at": "2026-12-26T12:00:00.000Z",
         "scenario": "HELMET",
         "frame_source": "camera",
+        "scene_mode": None,
+        "camera_facing": None,
     }
 
 
@@ -57,10 +59,25 @@ def test_tablet_goes_offline_after_fifteen_seconds_without_heartbeat(twin):
     assert tablets["last_heartbeat_at"] == "2026-12-26T12:00:00.000Z"
 
 
-def test_heartbeat_rejects_invalid_fields(twin):
+def test_heartbeat_accepts_2x2_fields_and_rejects_invalid_values(twin):
+    payload = {
+        "ts": "2026-12-26T12:00:00.000Z",
+        "scenario": "HELMET",
+        "frame_source": "twin",
+        "scene_mode": "twin",
+        "camera_facing": "front",
+    }
+    assert _heartbeat(twin, payload=payload).status_code == 200
+    tablet = twin.get("/api/v1/fleet").json()["trucks"][0]["tablet"]
+    assert tablet["frame_source"] == "twin"
+    assert tablet["scene_mode"] == "twin"
+    assert tablet["camera_facing"] == "front"
+
     for bad in (
         {"scenario": "NOPE"},
         {"frame_source": "tape"},
+        {"scene_mode": "virtual"},
+        {"camera_facing": "up"},
         {"battery_pct": 150},
         {"ts": "not-a-time"},
         {"battery_pct": True},
