@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
@@ -23,11 +24,13 @@ import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import time
+import tomllib
 from typing import Any
 from urllib.parse import urlparse
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CAN_ROOT = ROOT / "1-STM32" / "can-simulator"
 LOG_ROOT = ROOT / "1-STM32" / "artifacts" / "dashboard"
 MAX_BODY_BYTES = 4096
 
@@ -47,6 +50,38 @@ def _powershell_script(path: Path, *arguments: str) -> list[str]:
         str(path),
         *arguments,
     ]
+
+
+def _can_start_arguments(config_path: Path) -> tuple[str, ...]:
+    try:
+        with config_path.open("rb") as stream:
+            config = tomllib.load(stream)
+    except FileNotFoundError:
+        return ()
+    except (OSError, ValueError) as error:
+        raise ValueError(f"无法读取 CAN 台架配置 {config_path}：{error}") from error
+
+    mode = config.get("mode", "virtual")
+    if mode == "virtual":
+        return ()
+    if mode != "hardware":
+        raise ValueError("CAN 台架配置 mode 必须是 virtual 或 hardware。")
+
+    dll = config.get("dll", "") or os.environ.get("CAN_CONTROL_DLL", "")
+    if not isinstance(dll, str) or not dll.strip():
+        raise ValueError("真机模式需要在 CAN 台架配置中填写 dll，或设置 CAN_CONTROL_DLL。")
+    dll_path = config_path.parent / dll
+    if not dll_path.is_file():
+        raise ValueError(f"找不到 CAN 驱动文件：{dll_path}")
+
+    verify_port = config.get("verify_port", "")
+    if not isinstance(verify_port, str) or (verify_port and not re.fullmatch(r"COM[0-9]+", verify_port, re.I)):
+        raise ValueError("CAN 串口回读端口必须是 COM 加数字，例如 COM7。")
+
+    arguments = ("-Hardware", "-Dll", str(dll_path.resolve()))
+    if verify_port:
+        arguments += ("-VerifyPort", verify_port.upper())
+    return arguments
 
 
 @dataclass(frozen=True)
@@ -99,6 +134,7 @@ class DashboardRuntime:
     processes: dict[str, ManagedProcess] = field(default_factory=dict)
     last_results: dict[str, dict[str, Any]] = field(default_factory=dict)
     lock: threading.RLock = field(default_factory=threading.RLock)
+    can_lock: threading.Lock = field(default_factory=threading.Lock)
 
     def _spec(self, service_id: str) -> ServiceSpec:
         try:
@@ -317,7 +353,21 @@ class DashboardRuntime:
         self._write_result(spec.service_id, action.action_id, 0)
         return {"service": spec.service_id, "action": action.action_id, "pid": process.pid}
 
+    def _can_action(self, action: str) -> dict[str, Any]:
+        spec = self._spec("can")
+        with self.can_lock:
+            if action == "stop":
+                self._ensure_action(spec, "stop")
+                return self._run_script(spec, action, spec.stop_command)
+            self._ensure_action(spec, "start")
+            arguments = _can_start_arguments(CAN_ROOT / "config.local.toml")
+            if action == "restart":
+                self._run_script(spec, "stop", spec.stop_command)
+            return self._run_script(spec, action, spec.start_command + arguments, timeout_seconds=300)
+
     def action(self, service_id: str, action_id: str) -> dict[str, Any]:
+        if service_id == "can" and action_id in ("start", "stop", "restart"):
+            return self._can_action(action_id)
         if action_id == "start":
             with self.lock:
                 spec = self._spec(service_id)
@@ -344,18 +394,9 @@ class DashboardRuntime:
                 return self._start_background(spec, action)
             if action.stop_background:
                 return self._terminate_managed(spec, action.action_id)
-            if action_id == "restart":
-                should_restart = True
-            else:
-                should_restart = False
-                command = action.command
-                timeout_seconds = action.timeout_seconds
+            command = action.command
+            timeout_seconds = action.timeout_seconds
 
-        if should_restart:
-            self.stop(service_id)
-            result = self.start(service_id)
-            result["action"] = "restart"
-            return result
         return self._run_script(spec, action_id, command, timeout_seconds)
 
     def logs(self, service_id: str, limit: int = 120) -> dict[str, Any]:
@@ -379,7 +420,6 @@ def build_specs() -> dict[str, ServiceSpec]:
     stm32_root = ROOT / "1-STM32"
     vue_root = ROOT / "3-Vue"
     twin_root = vue_root / "twin-server"
-    can_root = ROOT / "1-STM32" / "can-simulator"
     su03t_root = stm32_root / "local" / "uni_hb_m_solution"
     su03t_sdk_root = su03t_root / "unione_lite_app_hb_m"
     su03t_output = su03t_sdk_root / "output"
@@ -433,10 +473,11 @@ def build_specs() -> dict[str, ServiceSpec]:
             ),
         ),
         "can": ServiceSpec(
-            "can", "CAN 模拟器", "embedded", 8765, can_root,
-            (uv, "run", "--locked", "python", "-E", "src/can_tool.py", "serve", "--port", "8765"),
-            required_paths=(can_root / "src" / "can_tool.py", vue_root / "dist" / "can.html"),
-            required_commands=("uv",), capabilities=("start", "stop"),
+            "can", "CAN 模拟器", "embedded", 8765, CAN_ROOT,
+            tuple(_powershell_script(CAN_ROOT / "start.ps1", "-Port", "8765")),
+            tuple(_powershell_script(CAN_ROOT / "stop.ps1", "-Port", "8765")),
+            required_paths=(CAN_ROOT / "start.ps1", CAN_ROOT / "stop.ps1"),
+            required_commands=("powershell.exe", "uv"), capabilities=("start", "stop"),
             actions=(ActionSpec("restart", "重启"),),
         ),
         "su03t": ServiceSpec(

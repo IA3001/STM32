@@ -44,6 +44,43 @@ class DashboardRuntimeTests(unittest.TestCase):
             ["host-test", "build", "build-bench", "flash-whatif"],
         )
 
+    def test_can_starts_virtual_without_local_config(self) -> None:
+        spec = self.runtime.specs["can"]
+        with (
+            patch("dev_dashboard.CAN_ROOT", self.log_root),
+            patch("dev_dashboard.shutil.which", side_effect=lambda command: command),
+            patch.object(self.runtime, "_run_script") as run_script,
+        ):
+            self.runtime.action("can", "start")
+        self.assertIn("start.ps1", str(spec.start_command))
+        run_script.assert_called_once_with(spec, "start", spec.start_command, timeout_seconds=300)
+
+    def test_can_restart_reads_hardware_config_before_stopping(self) -> None:
+        spec = self.runtime.specs["can"]
+        driver_dir = self.log_root / "USB CAN"
+        driver_dir.mkdir()
+        driver = driver_dir / "ControlCAN.dll"
+        driver.touch()
+        config_path = self.log_root / "config.local.toml"
+        config_path.write_text('mode = "hardware"\ndll = "USB CAN/ControlCAN.dll"\nverify_port = "com12"\n')
+
+        with (
+            patch("dev_dashboard.CAN_ROOT", self.log_root),
+            patch("dev_dashboard.shutil.which", side_effect=lambda command: command),
+            patch.object(self.runtime, "_run_script") as run_script,
+        ):
+            self.runtime.action("can", "restart")
+            self.assertEqual(run_script.call_count, 2)
+            self.assertEqual(run_script.call_args_list[0].args, (spec, "stop", spec.stop_command))
+            hardware_command = spec.start_command + ("-Hardware", "-Dll", str(driver), "-VerifyPort", "COM12")
+            self.assertEqual(run_script.call_args.args, (spec, "restart", hardware_command))
+
+            run_script.reset_mock()
+            config_path.write_text('mode = "hardware"\ndll = "absent.dll"\n')
+            with self.assertRaisesRegex(ValueError, "absent.dll"):
+                self.runtime.action("can", "restart")
+            run_script.assert_not_called()
+
     def test_su03t_actions_expose_build_and_whatif_entries(self) -> None:
         service = next(item for item in self.runtime.status()["services"] if item["id"] == "su03t")
         self.assertEqual(

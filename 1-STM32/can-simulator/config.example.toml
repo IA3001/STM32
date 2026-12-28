@@ -1,0 +1,6 @@
+# Copy to config.local.toml to configure CAN starts from the management dashboard.
+mode = "virtual"
+# In hardware mode, use the x64 DLL path or set CAN_CONTROL_DLL.
+dll = ""
+# Optional STM32 heartbeat port, e.g. COM7. An empty value uses adapter-only reporting.
+verify_port = ""

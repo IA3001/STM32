@@ -35,7 +35,9 @@ function artifactName(path: string) {
 function buttonHint(service: DashboardService, actionId: string) {
   switch (actionId) {
     case 'start':
-      return `启动${service.label}。`
+      return service.id === 'can'
+        ? '按台架的 config.local.toml 启动 CAN 模拟器。未配置时使用虚拟设备。'
+        : `启动${service.label}。`
     case 'stop':
       return `停止${service.label}。`
     case 'host-test':
@@ -47,7 +49,7 @@ function buttonHint(service: DashboardService, actionId: string) {
     case 'flash-whatif':
       return '检查烧录命令和参数，不会实际烧录设备。'
     case 'restart':
-      return '停止并重新启动 CAN 模拟器服务。'
+      return '重新读取台架配置后重启 CAN 模拟器。用于切换虚拟设备和真实设备。'
     case 'build-debug':
       return service.id === 'android'
         ? '调用 Android Gradle wrapper 构建 Debug APK，不连接平板。'
