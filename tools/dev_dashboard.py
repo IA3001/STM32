@@ -362,6 +362,8 @@ class DashboardRuntime:
     def _can_action(self, action: str) -> dict[str, Any]:
         spec = self._spec("can")
         with self.can_lock:
+            if action == "start" and self._status(spec) == "running":
+                return {"service": spec.service_id, "action": "start", "already_running": True}
             if action == "stop":
                 self._ensure_action(spec, "stop")
                 return self._run_script(spec, action, spec.stop_command)
