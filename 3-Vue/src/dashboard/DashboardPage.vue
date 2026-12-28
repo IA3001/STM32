@@ -26,6 +26,10 @@ function statusClass(service: DashboardService) {
   return service.status === 'running' ? 'running' : 'stopped'
 }
 
+function artifactName(path: string) {
+  return path.split(/[\\/]/).pop() ?? path
+}
+
 async function refresh() {
   try {
     const snapshot = await readStatus()
@@ -126,8 +130,13 @@ onUnmounted(() => {
           <span v-if="!service.available">{{ service.availability_reason }}</span>
         </p>
         <div v-if="service.artifacts.length" class="service-artifacts">
-          <div v-for="artifact in service.artifacts" :key="artifact.path">
-            {{ artifact.path }} · {{ artifact.size }} bytes · {{ artifact.sha256.slice(0, 12) }}
+          <div
+            v-for="artifact in service.artifacts"
+            :key="artifact.path"
+            class="artifact-row"
+            :title="artifact.path"
+          >
+            {{ artifactName(artifact.path) }} · {{ artifact.size }} bytes · {{ artifact.sha256.slice(0, 12) }}
           </div>
         </div>
         <div class="card-actions" @click.stop>
@@ -141,7 +150,6 @@ onUnmounted(() => {
             :disabled="busy !== null || !service.capabilities.includes('stop') || service.status !== 'running'"
             @click="action(service, 'stop')"
           >停止</button>
-          <button v-if="service.port" type="button" class="quiet" @click="openService(service)">打开</button>
           <button
             v-for="item in service.actions"
             :key="item.id"
@@ -150,6 +158,7 @@ onUnmounted(() => {
             :disabled="busy !== null"
             @click="action(service, item.id)"
           >{{ item.label }}</button>
+          <button v-if="service.port" type="button" class="quiet open-button" @click="openService(service)">打开</button>
         </div>
       </article>
     </section>
