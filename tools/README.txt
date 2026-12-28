@@ -1,1 +1,22 @@
 此处放一些 小工具 方便我处理处理一些 收集上来的信息，比如我的转写出来的 docx 需要转化 markdown 格式的文件
+
+## SmartMine 平板配置刷新
+
+`smartmine-config.ps1` 用于本机刷新 Android 车机的 IoTDA 临时凭据，不把凭据提交到仓库：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File tools/smartmine-config.ps1
+```
+
+脚本会读取平板中已有的非敏感连接配置，只提示输入新的 `X-Subject-Token`，自动申请 12 小时临时凭据并推送到 `Download/deployment.local.properties`。平板中仍需手动选择「设置与连接 → 导入配置」。
+
+常用参数：
+
+- `-Serial <serial>`：连接多台设备时指定平板。
+- `-AdbPath <path>`：指定 `adb.exe`。
+- `-ConfigFile <path>`：使用本机已有的 deployment 配置，不从平板读取。
+- `-Region <region>`：覆盖配置中的区域，例如 `cn-north-4`。
+- `-NoPush -OutputFile <path>`：只生成本机配置，不推送；生成文件必须留在本机，不能提交。
+
+不要把 AK、SK、Security Token、IAM Token 或生成的配置文件发到聊天、Issue 或 Git。已经暴露的临时凭据应先撤销，再重新签发。
