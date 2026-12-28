@@ -32,6 +32,25 @@ function artifactName(path: string) {
   return path.split(/[\\/]/).pop() ?? path
 }
 
+function flashStatusText(status: DashboardService['flash_status']) {
+  switch (status) {
+    case 'prechecking':
+      return '预检查中，不会写入芯片'
+    case 'precheck-passed':
+      return '预检查通过，未写入芯片'
+    case 'precheck-failed':
+      return '预检查失败，请先修复固件或 OpenOCD 配置'
+    case 'burning':
+      return '烧录中，请保持 ST-Link 和目标板连接'
+    case 'success':
+      return '已写入、已校验、已复位'
+    case 'failed':
+      return '烧录失败，请查看日志和退出码'
+    default:
+      return ''
+  }
+}
+
 function buttonHint(service: DashboardService, actionId: string) {
   switch (actionId) {
     case 'start':
@@ -48,6 +67,8 @@ function buttonHint(service: DashboardService, actionId: string) {
       return '构建带台架 CAN ACK 的 STM32 固件。'
     case 'flash-whatif':
       return '检查烧录命令和参数，不会实际烧录设备。'
+    case 'flash':
+      return '真实调用 OpenOCD/ST-Link 写入、校验并复位 STM32。确认目标板和探针后再点击。'
     case 'restart':
       return '重新读取台架配置后重启 CAN 模拟器。用于切换虚拟设备和真实设备。'
     case 'build-debug':
@@ -172,6 +193,13 @@ onUnmounted(() => {
           <span v-if="service.port">端口 {{ service.port }}</span>
           <span v-if="service.pid">PID {{ service.pid }}</span>
           <span v-if="!service.available">{{ service.availability_reason }}</span>
+          <span v-if="service.id === 'stm32' && service.flash_target">烧录目标 {{ service.flash_target }}</span>
+          <span v-if="service.id === 'stm32' && service.flash_status" role="status">
+            烧录状态：{{ flashStatusText(service.flash_status) }}
+          </span>
+          <span
+            v-if="service.id === 'stm32' && service.last_action?.startsWith('flash') && service.last_exit_code !== null"
+          >烧录退出码 {{ service.last_exit_code }}</span>
           <span>能证明到：{{ service.verification_label }}</span>
           <span v-if="pendingActions.has(service.id)" role="status">正在{{ pendingActions.get(service.id) }}…</span>
           <span v-if="actionErrors.has(service.id)" class="action-error" role="alert">{{ actionErrors.get(service.id) }}</span>
@@ -205,7 +233,7 @@ onUnmounted(() => {
             v-for="item in service.actions"
             :key="item.id"
             type="button"
-            class="quiet"
+            :class="['quiet', { 'flash-button': item.id === 'flash' }]"
             :title="buttonHint(service, item.id)"
             :aria-label="buttonHint(service, item.id)"
             :disabled="pendingActions.has(service.id)"

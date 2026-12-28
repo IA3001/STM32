@@ -53,6 +53,44 @@ def _powershell_script(path: Path, *arguments: str) -> list[str]:
     ]
 
 
+def _stm32_flash_build_dir(stm32_root: Path) -> Path:
+    """Select the dashboard's default STM32 image directory.
+
+    The bench image is preferred because it includes the CAN ACK behavior used
+    by the real-device dashboard flow.  A normal build remains a valid fallback
+    for boards that do not use the bench adapter.
+    """
+    for directory_name in ("build-bench", "build"):
+        directory = stm32_root / directory_name
+        if (directory / "mining_truck.hex").is_file():
+            return directory
+    return stm32_root / "build-bench"
+
+
+def _stm32_flash_command(stm32_root: Path, *, what_if: bool) -> tuple[str, ...]:
+    arguments = ("-BuildDir", str(_stm32_flash_build_dir(stm32_root)))
+    probe_serial = os.environ.get("STM32_PROBE_SERIAL", "").strip()
+    if probe_serial:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", probe_serial):
+            raise ValueError("STM32_PROBE_SERIAL 只能包含字母、数字、下划线和短横线。")
+        arguments += ("-ProbeSerial", probe_serial)
+    if what_if:
+        arguments += ("-WhatIf",)
+    return tuple(_powershell_script(stm32_root / "flash.ps1", *arguments))
+
+
+def _stm32_flash_status(active_action: str | None, result: dict[str, Any]) -> str | None:
+    if active_action == "flash":
+        return "burning"
+    if active_action == "flash-whatif":
+        return "prechecking"
+    if result.get("action") == "flash-whatif":
+        return "precheck-passed" if result.get("exit_code") == 0 else "precheck-failed"
+    if result.get("action") == "flash":
+        return "success" if result.get("exit_code") == 0 else "failed"
+    return None
+
+
 def _can_start_arguments(config_path: Path) -> tuple[str, ...]:
     try:
         with config_path.open("rb") as stream:
@@ -153,6 +191,7 @@ class DashboardRuntime:
     specs: dict[str, ServiceSpec]
     processes: dict[str, ManagedProcess] = field(default_factory=dict)
     last_results: dict[str, dict[str, Any]] = field(default_factory=dict)
+    active_actions: dict[str, str] = field(default_factory=dict)
     lock: threading.RLock = field(default_factory=threading.RLock)
     can_lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -213,6 +252,13 @@ class DashboardRuntime:
                 managed = self._managed_process(spec.service_id)
                 result = self.last_results.get(spec.service_id, {})
                 metadata = self._metadata(spec)
+                active_action = self.active_actions.get(spec.service_id)
+                flash_target = None
+                flash_status = None
+                if spec.service_id == "stm32":
+                    target = _stm32_flash_build_dir(ROOT / "1-STM32") / "mining_truck.hex"
+                    flash_target = str(target)
+                    flash_status = _stm32_flash_status(active_action, result)
                 services.append({
                     "id": spec.service_id,
                     "label": spec.label,
@@ -227,6 +273,9 @@ class DashboardRuntime:
                     "last_action": result.get("action"),
                     "last_exit_code": result.get("exit_code"),
                     "last_error": result.get("error"),
+                    "active_action": active_action,
+                    "flash_target": flash_target,
+                    "flash_status": flash_status,
                     "log_path": str(self._log_path(spec.service_id)),
                     "mode": metadata["mode"],
                     "mode_label": metadata["mode_label"],
@@ -318,34 +367,40 @@ class DashboardRuntime:
         timeout_seconds: int = 45,
     ) -> dict[str, Any]:
         log_path = self._log_path(spec.service_id)
-        with log_path.open("a", encoding="utf-8") as log, tempfile.TemporaryFile() as output_file:
-            log.write(f"\n--- {action} ---\n")
-            try:
-                # A Windows background service can keep a launcher pipe open after exit.
-                completed = subprocess.run(
-                    list(command),
-                    cwd=spec.working_dir,
-                    stdout=output_file,
-                    stderr=subprocess.STDOUT,
-                    timeout=timeout_seconds,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired:
-                log.write(f"动作超时（{timeout_seconds} 秒）\n")
-                self._write_result(spec.service_id, action, -1, "超时")
-                raise RuntimeError(f"{spec.label} {action} 超时（{timeout_seconds} 秒）")
-            output_file.seek(0)
-            output = output_file.read()
-            try:
-                log.write(output.decode("utf-8"))
-            except UnicodeDecodeError:
-                fallback_encoding = "mbcs" if os.name == "nt" else "utf-8"
-                log.write(output.decode(fallback_encoding, errors="replace"))
-        error = None if completed.returncode == 0 else f"退出码 {completed.returncode}"
-        self._write_result(spec.service_id, action, completed.returncode, error)
-        if error:
-            raise RuntimeError(f"{spec.label} {action} 失败，{error}")
-        return {"service": spec.service_id, "action": action, "exit_code": 0}
+        with self.lock:
+            self.active_actions[spec.service_id] = action
+        try:
+            with log_path.open("a", encoding="utf-8") as log, tempfile.TemporaryFile() as output_file:
+                log.write(f"\n--- {action} ---\n")
+                try:
+                    # A Windows background service can keep a launcher pipe open after exit.
+                    completed = subprocess.run(
+                        list(command),
+                        cwd=spec.working_dir,
+                        stdout=output_file,
+                        stderr=subprocess.STDOUT,
+                        timeout=timeout_seconds,
+                        check=False,
+                    )
+                except subprocess.TimeoutExpired:
+                    log.write(f"动作超时（{timeout_seconds} 秒）\n")
+                    self._write_result(spec.service_id, action, -1, "超时")
+                    raise RuntimeError(f"{spec.label} {action} 超时（{timeout_seconds} 秒）")
+                output_file.seek(0)
+                output = output_file.read()
+                try:
+                    log.write(output.decode("utf-8"))
+                except UnicodeDecodeError:
+                    fallback_encoding = "mbcs" if os.name == "nt" else "utf-8"
+                    log.write(output.decode(fallback_encoding, errors="replace"))
+            error = None if completed.returncode == 0 else f"退出码 {completed.returncode}"
+            self._write_result(spec.service_id, action, completed.returncode, error)
+            if error:
+                raise RuntimeError(f"{spec.label} {action} 失败，{error}")
+            return {"service": spec.service_id, "action": action, "exit_code": 0}
+        finally:
+            with self.lock:
+                self.active_actions.pop(spec.service_id, None)
 
     def start(self, service_id: str) -> dict[str, Any]:
         with self.lock:
@@ -479,6 +534,11 @@ class DashboardRuntime:
                 return self._terminate_managed(spec, action.action_id)
             command = action.command
             timeout_seconds = action.timeout_seconds
+            if spec.service_id == "stm32" and action_id in ("flash-whatif", "flash"):
+                command = _stm32_flash_command(
+                    ROOT / "1-STM32",
+                    what_if=action_id == "flash-whatif",
+                )
 
         return self._run_script(spec, action_id, command, timeout_seconds)
 
@@ -548,6 +608,12 @@ def build_specs() -> dict[str, ServiceSpec]:
                     "烧录预检查",
                     tuple(_powershell_script(stm32_root / "flash.ps1", "-WhatIf")),
                     timeout_seconds=120,
+                ),
+                ActionSpec(
+                    "flash",
+                    "烧录固件",
+                    tuple(_powershell_script(stm32_root / "flash.ps1")),
+                    timeout_seconds=180,
                 ),
             ),
             artifact_paths=tuple(

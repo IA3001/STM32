@@ -48,6 +48,8 @@ button { flex: 0 0 auto; white-space: nowrap; }
 button:hover:not(:disabled) { border-color: #7aa2f7; background: #25456f; }
 button:disabled { cursor: not-allowed; opacity: .35; }
 button.quiet { color: #9aa8bd; background: transparent; }
+button.flash-button { color: #ffd6a0; border-color: #9b6a2b; background: #3a2918; }
+button.flash-button:hover:not(:disabled) { border-color: #f0a44b; background: #5b3917; }
 button.open-button { margin-left: auto; }
 .log-panel { margin-top: 14px; padding: 22px; }
 .log-header { align-items: end; padding-bottom: 16px; border-bottom: 1px solid #263446; }

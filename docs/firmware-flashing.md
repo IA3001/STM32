@@ -174,6 +174,16 @@ $backup = (Join-Path (Get-Location) 'backup-before-flash.bin').Replace('\', '/')
 
 读取命令如果因探针占用而失败，先关闭串口调试器、STM32CubeProgrammer 或其他 OpenOCD 进程，再重试。
 
+## 8.1 从一键启动管理大屏烧录
+
+启动本地管理大屏后，在“STM32 固件”卡片中先运行“烧录预检查”。预检查只检查产物、OpenOCD 和命令参数，不会写入芯片。确认 ST-Link、目标板和供电后，再点击“烧录固件”。
+
+大屏每次执行动作时优先选择 `1-STM32/build-bench/mining_truck.hex`，该文件不存在时回退到 `1-STM32/build/mining_truck.hex`。卡片会显示实际烧录目标、烧录中/成功/失败状态、OpenOCD 退出码和完整日志。真实烧录调用 `flash.ps1` 时不带 `-WhatIf`，脚本负责通过 ST-Link/SWD 写入、校验并复位。
+
+大屏不会自动选择 COM 端口，也不会把串口号写入烧录命令。ST-Link 由 OpenOCD 自动发现，需要指定探针时可通过环境变量传入序列号。
+
+管理大屏也支持在启动前设置可选的探针序列号，例如 `$env:STM32_PROBE_SERIAL = 'STLINK_123'`。该值只用于传给 `flash.ps1 -ProbeSerial`，不会把 COM7、COM9 等串口号写死。
+
 ## 9. 烧录后的串口验收
 
 烧录完成后打开板载调试串口，参数为 115200、8N1。复位后至少记录下面几类证据：
