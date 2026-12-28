@@ -22,6 +22,33 @@ Set-Location D:\Code\STM32
 
 脚本会列出当前串口。只有一个串口时自动使用它，有多个串口时输入连接 SU-03T 的端口编号。也可以显式传入 `-Port COMx`。选择成功后按提示确认语音板未上电，再按 Enter。此时给语音板上电，官方工具会自动开始升级。
 
+## 使用厂家 SDK 构建
+
+SDK 目录中的 `tools/scripts/custom_config.json` 已包含“欢迎使用智慧矿卡”。SDK 的 `build.sh update` 会先生成资源，再编译固件，最后产生：
+
+```text
+output/uni_app_release.bin
+output/uni_app_release_update.bin
+```
+
+在 SDK 提供的 Linux 构建环境中执行：
+
+```bash
+cd /path/to/unione_lite_app_hb_m
+export CROSS_COMPILE=/opt/Andestech/BSPv422/toolchains/nds32le-elf-mculib-v3s/bin/nds32le-elf-
+bash build.sh update
+```
+
+然后把生成的 `output/uni_app_release_update.bin` 交给本页的烧录脚本：
+
+```powershell
+.\tools\flash_su03t.ps1 `
+  -Firmware 'D:\path\to\unione_lite_app_hb_m\output\uni_app_release_update.bin' `
+  -WhatIf
+```
+
+这份 SDK 的 `res_build_tool.py` 是 Python 2 语法，构建机还需要 Andes NDS32 交叉编译器。当前 Windows 本机只有 Python 3，WSL 中也没有 `/opt/Andestech` 工具链，因此本机暂时不能直接编译 SDK。没有这两个依赖时，继续烧录 `jx_su_03t_release_update.bin` 不会带入定制语音。
+
 官方基础工具目录可以使用下面的路径：
 
 ```text
