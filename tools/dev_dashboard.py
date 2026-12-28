@@ -187,12 +187,13 @@ class DashboardRuntime:
             raise RuntimeError(f"{spec.label} 不可用：{reason}")
 
     def _write_result(self, service_id: str, action: str, exit_code: int, error: str | None = None) -> None:
-        self.last_results[service_id] = {
-            "action": action,
-            "exit_code": exit_code,
-            "error": error,
-            "recorded_at": time(),
-        }
+        with self.lock:
+            self.last_results[service_id] = {
+                "action": action,
+                "exit_code": exit_code,
+                "error": error,
+                "recorded_at": time(),
+            }
 
     def _run_script(
         self,
@@ -236,24 +237,26 @@ class DashboardRuntime:
             if self._status(spec) == "running":
                 return {"service": service_id, "action": "start", "already_running": True}
             if spec.service_id == "vue":
-                return self._run_script(spec, "start", spec.start_command)
+                command = spec.start_command
+            else:
+                log_path = self._log_path(spec.service_id)
+                log = log_path.open("a", encoding="utf-8")
+                log.write(f"\n--- start ---\n")
+                log.flush()
+                creation_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                process = subprocess.Popen(
+                    list(spec.start_command),
+                    cwd=spec.working_dir,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    creationflags=creation_flags,
+                )
+                self.processes[service_id] = ManagedProcess(process, log, time())
+                self._write_result(service_id, "start", 0)
+                return {"service": service_id, "action": "start", "pid": process.pid}
 
-            log_path = self._log_path(spec.service_id)
-            log = log_path.open("a", encoding="utf-8")
-            log.write(f"\n--- start ---\n")
-            log.flush()
-            creation_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            process = subprocess.Popen(
-                list(spec.start_command),
-                cwd=spec.working_dir,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                text=True,
-                creationflags=creation_flags,
-            )
-            self.processes[service_id] = ManagedProcess(process, log, time())
-            self._write_result(service_id, "start", 0)
-            return {"service": service_id, "action": "start", "pid": process.pid}
+        return self._run_script(spec, "start", command)
 
     def stop(self, service_id: str) -> dict[str, Any]:
         with self.lock:
@@ -261,10 +264,13 @@ class DashboardRuntime:
             self._ensure_action(spec, "stop")
             managed = self._managed_process(service_id)
             if spec.service_id == "vue":
-                return self._run_script(spec, "stop", spec.stop_command)
-            if managed is None:
+                command = spec.stop_command
+            elif managed is None:
                 return {"service": service_id, "action": "stop", "already_stopped": True}
-            return self._terminate_managed(spec, "stop")
+            else:
+                return self._terminate_managed(spec, "stop")
+
+        return self._run_script(spec, "stop", command)
 
     def _terminate_managed(self, spec: ServiceSpec, action: str) -> dict[str, Any]:
         managed = self._managed_process(spec.service_id)
@@ -317,7 +323,11 @@ class DashboardRuntime:
                 spec = self._spec(service_id)
                 if spec.service_id == "android":
                     self._ensure_action(spec, "start")
-                    return self._run_script(spec, "start", spec.start_command, timeout_seconds=1200)
+                    command = spec.start_command
+                else:
+                    command = None
+            if command is not None:
+                return self._run_script(spec, "start", command, timeout_seconds=1200)
             return self.start(service_id)
         if action_id == "stop":
             return self.stop(service_id)
@@ -335,16 +345,18 @@ class DashboardRuntime:
             if action.stop_background:
                 return self._terminate_managed(spec, action.action_id)
             if action_id == "restart":
-                self.stop(service_id)
-                result = self.start(service_id)
-                result["action"] = "restart"
-                return result
-            return self._run_script(
-                spec,
-                action_id,
-                action.command,
-                action.timeout_seconds,
-            )
+                should_restart = True
+            else:
+                should_restart = False
+                command = action.command
+                timeout_seconds = action.timeout_seconds
+
+        if should_restart:
+            self.stop(service_id)
+            result = self.start(service_id)
+            result["action"] = "restart"
+            return result
+        return self._run_script(spec, action_id, command, timeout_seconds)
 
     def logs(self, service_id: str, limit: int = 120) -> dict[str, Any]:
         spec = self._spec(service_id)
@@ -559,7 +571,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, self.runtime.logs(path.rsplit("/", 1)[-1]))
             else:
                 self._json(HTTPStatus.NOT_FOUND, {"error": "未知路径"})
-        except (ValueError, RuntimeError) as error:
+        except (OSError, UnicodeError, ValueError, RuntimeError) as error:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
 
     def do_POST(self) -> None:
@@ -579,7 +591,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, result)
         except ValueError as error:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
-        except RuntimeError as error:
+        except (OSError, UnicodeError, RuntimeError) as error:
             self._json(HTTPStatus.CONFLICT, {"error": str(error)})
 
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import tempfile
+import threading
+import time
 from pathlib import Path
 import sys
 import unittest
@@ -79,6 +81,39 @@ class DashboardRuntimeTests(unittest.TestCase):
             self.assertEqual(runtime.status()["services"][0]["status"], "running")
             stopped = runtime.action("test-background", "stop-debug")
             self.assertEqual(stopped["exit_code"], 0)
+        finally:
+            runtime.close()
+
+    def test_foreground_action_does_not_block_status_refresh(self) -> None:
+        slow_spec = ServiceSpec(
+            "slow-action",
+            "慢动作",
+            "test",
+            actions=(
+                ActionSpec(
+                    "slow",
+                    "慢动作",
+                    (sys.executable, "-c", "import time; time.sleep(1)"),
+                    timeout_seconds=5,
+                ),
+            ),
+        )
+        runtime = DashboardRuntime({"slow-action": slow_spec})
+        result: list[dict[str, object]] = []
+        worker = threading.Thread(
+            target=lambda: result.append(runtime.action("slow-action", "slow")),
+        )
+        try:
+            worker.start()
+            time.sleep(0.1)
+            started = time.perf_counter()
+            status = runtime.status()
+            elapsed = time.perf_counter() - started
+            self.assertEqual(status["services"][0]["id"], "slow-action")
+            self.assertLess(elapsed, 0.5)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(result[0]["exit_code"], 0)
         finally:
             runtime.close()
 
