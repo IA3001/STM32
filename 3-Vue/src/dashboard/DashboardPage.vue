@@ -10,7 +10,8 @@ const logPath = ref('')
 const statusError = ref('')
 const logError = ref('')
 const notice = ref('')
-const busy = ref<string | null>(null)
+const pendingActions = ref(new Map<string, string>())
+const actionErrors = ref(new Map<string, string>())
 let refreshTimer: number | undefined
 
 const selected = computed(() => services.value.find(service => service.id === selectedId.value) ?? services.value[0])
@@ -90,25 +91,25 @@ async function selectService(service: DashboardService) {
 
 async function action(service: DashboardService, next: string) {
   const supported = service.capabilities.includes(next) || service.actions.some(item => item.id === next)
-  if (!supported || busy.value) return
-  busy.value = service.id
+  if (!supported || pendingActions.value.has(service.id)) return
+  const label = next === 'start'
+    ? '启动'
+    : next === 'stop'
+      ? '停止'
+      : service.actions.find(item => item.id === next)?.label ?? next
+  pendingActions.value.set(service.id, label)
+  actionErrors.value.delete(service.id)
   notice.value = ''
-  statusError.value = ''
-  logError.value = ''
   try {
     await runAction(service.id, next)
-    const label = next === 'start'
-      ? '启动'
-      : next === 'stop'
-        ? '停止'
-        : service.actions.find(item => item.id === next)?.label ?? next
     notice.value = `${service.label}已${label}`
     await refresh()
     if (selected.value) await selectService(selected.value)
   } catch (cause) {
-    statusError.value = cause instanceof Error ? cause.message : '操作失败。'
+    const message = cause instanceof Error ? `（${cause.message}）` : ''
+    actionErrors.value.set(service.id, `${label}失败${message}`)
   } finally {
-    busy.value = null
+    pendingActions.value.delete(service.id)
   }
 }
 
@@ -165,6 +166,8 @@ onUnmounted(() => {
           <span v-if="service.port">端口 {{ service.port }}</span>
           <span v-if="service.pid">PID {{ service.pid }}</span>
           <span v-if="!service.available">{{ service.availability_reason }}</span>
+          <span v-if="pendingActions.has(service.id)" role="status">正在{{ pendingActions.get(service.id) }}…</span>
+          <span v-if="actionErrors.has(service.id)" class="action-error" role="alert">{{ actionErrors.get(service.id) }}</span>
         </p>
         <div v-if="service.artifacts.length" class="service-artifacts">
           <div
@@ -181,14 +184,14 @@ onUnmounted(() => {
             type="button"
             :title="buttonHint(service, 'start')"
             :aria-label="buttonHint(service, 'start')"
-            :disabled="busy !== null || !service.capabilities.includes('start') || service.status === 'running'"
+            :disabled="pendingActions.has(service.id) || !service.capabilities.includes('start') || service.status === 'running'"
             @click="action(service, 'start')"
           >启动</button>
           <button
             type="button"
             :title="buttonHint(service, 'stop')"
             :aria-label="buttonHint(service, 'stop')"
-            :disabled="busy !== null || !service.capabilities.includes('stop') || service.status !== 'running'"
+            :disabled="pendingActions.has(service.id) || !service.capabilities.includes('stop') || service.status !== 'running'"
             @click="action(service, 'stop')"
           >停止</button>
           <button
@@ -198,7 +201,7 @@ onUnmounted(() => {
             class="quiet"
             :title="buttonHint(service, item.id)"
             :aria-label="buttonHint(service, item.id)"
-            :disabled="busy !== null"
+            :disabled="pendingActions.has(service.id)"
             @click="action(service, item.id)"
           >{{ item.label }}</button>
           <button

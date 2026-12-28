@@ -34,6 +34,7 @@ h2 { margin-bottom: 0; font-size: 22px; letter-spacing: -.02em; }
 .status-pill.pending { color: #f5d7a0; background: #4b3a1b; }
 .service-detail { min-height: 40px; margin: 18px 0; color: #8392a8; font: 13px/1.6 "IBM Plex Mono", monospace; }
 .service-detail span { display: block; }
+.service-detail .action-error { color: #ffc4c4; overflow-wrap: anywhere; }
 .service-artifacts { display: grid; gap: 4px; max-height: 112px; overflow-y: auto; margin: -4px 0 18px; color: #aab6c8; font: 12px/1.45 "IBM Plex Mono", monospace; }
 .artifact-row { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
