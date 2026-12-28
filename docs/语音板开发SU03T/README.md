@@ -131,6 +131,21 @@ ctrl_items[]
 
 在首次通过平台导入验证前，不应把生成文件直接用于实物烧录。每个生成文件应记录基底文件、配置描述文件、生成时间和 SHA-256。
 
+## 自定义启动语音
+
+Issue #24 使用 `智慧矿卡启动语音.patch.json` 作为配置描述，将最新导出版本 `20261222003` 继承为 `20261228001`，并把 `other_config` 的开机播报设置为“欢迎使用智慧矿卡”。原始导出文件不改写，生成器会保留原有命令、引脚和通信配置。
+
+在仓库根目录执行下面的命令生成可导入的完整配置文件：
+
+```powershell
+python -I tools/set_su03t_startup_voice.py `
+  --base 'docs/语音板开发SU03T/老师的项目的配置文件.json' `
+  --patch 'docs/语音板开发SU03T/智慧矿卡启动语音.patch.json' `
+  --output "$env:TEMP/智慧矿卡启动语音配置.json"
+```
+
+生成器会检查模块型号、版本结构以及各配置区的嵌套 JSON。COM7 当前回读的是 STM32 心跳，COM9 没有语音板输出，本次未覆盖 SU-03T 实物烧录和听感验收。
+
 ## 关联 Issue
 
 - [#18 SmartPi SU-03T 语音板配置、命令体系与 STM32 接入](https://github.com/IA3001/STM32/issues/18)
