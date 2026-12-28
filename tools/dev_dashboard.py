@@ -269,7 +269,7 @@ def build_specs() -> dict[str, ServiceSpec]:
         "android": ServiceSpec("android", "Android 车机", "mobile"),
         "vue": ServiceSpec(
             "vue", "Vue 大屏", "web", 5173, vue_root,
-            tuple(_powershell_script(vue_root / "start.ps1", "-Port", "5173")),
+            tuple(_powershell_script(vue_root / "start.ps1", "-Port", "5173", "-BypassLock")),
             tuple(_powershell_script(vue_root / "stop.ps1", "-Port", "5173")),
             required_paths=(vue_root / "start.ps1", vue_root / "stop.ps1"),
             required_commands=("powershell.exe",), capabilities=("start", "stop"),

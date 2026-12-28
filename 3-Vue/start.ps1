@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [ValidateRange(1, 65535)]
-    [int]$Port = 5173
+    [int]$Port = 5173,
+
+    [switch]$BypassLock
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,9 +31,11 @@ $logDir = Join-Path $vueRoot '.runtime'
 $null = New-Item -ItemType Directory -Path $logDir -Force
 $outputLog = Join-Path $logDir "vite-$Port.log"
 $errorLog = Join-Path $logDir "vite-$Port.err.log"
+$viteArguments = @(('"{0}"' -f $viteScript), '--host', '127.0.0.1', '--port', $Port, '--strictPort')
+if ($BypassLock) { $viteArguments += '--bypass-lock' }
 $launch = @{
     FilePath = $node
-    ArgumentList = @(('"{0}"' -f $viteScript), '--host', '127.0.0.1', '--port', $Port, '--strictPort')
+    ArgumentList = $viteArguments
     WorkingDirectory = $vueRoot
     WindowStyle = 'Hidden'
     RedirectStandardOutput = $outputLog

@@ -34,6 +34,6 @@ function Get-ViteServiceProcess {
 
     $details = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($process.Id)"
     $scriptPath = [regex]::Escape($viteScript)
-    $arguments = '\s+"?{0}"?\s+--host\s+127\.0\.0\.1\s+--port\s+{1}\s+--strictPort\s*$' -f $scriptPath, $Listener.LocalPort
+    $arguments = '\s+"?{0}"?\s+--host\s+127\.0\.0\.1\s+--port\s+{1}\s+--strictPort(?:\s+--bypass-lock)?\s*$' -f $scriptPath, $Listener.LocalPort
     if ($details.CommandLine -match $arguments) { $process }
 }
