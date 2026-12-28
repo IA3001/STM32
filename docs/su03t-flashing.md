@@ -56,6 +56,8 @@ Set-Location D:\Code\STM32
 .\1-STM32\build_su03t.ps1
 ```
 
+构建入口已经处理 Windows PowerShell 5.1 到 WSL 的命令传递。直接运行上面的 PowerShell 脚本即可，不要手动把整段构建命令拼接到 `bash -lc`。这样可以避免 `.DEFAULT_GOAL := all` 被 PowerShell 拆开后出现 `:=: -c: line 2` 的错误。
+
 编译并在编译完成后进入烧录流程：
 
 ```powershell
