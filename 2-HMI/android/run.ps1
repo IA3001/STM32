@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Serial,
+    [string]$SdkDir,
     [switch]$SkipBuild,
     [switch]$NoLaunch,
     [switch]$NoCameraPermission
@@ -13,28 +14,53 @@ $activity = "$appId/$appId.MainActivity"
 $apk = Join-Path $root 'app/build/outputs/apk/debug/app-debug.apk'
 $gradlew = Join-Path $root 'gradlew.bat'
 
-function Find-Adb {
-    $sdkDirs = @()
+function Get-SdkCandidates([string]$explicit) {
+    $candidates = @()
+    if ($explicit) { $candidates += $explicit }
     $localProps = Join-Path $root 'local.properties'
     if (Test-Path -LiteralPath $localProps -PathType Leaf) {
         foreach ($line in Get-Content -LiteralPath $localProps) {
             if ($line -match '^\s*sdk\.dir\s*=\s*(.+?)\s*$') {
-                $sdkDirs += ($Matches[1] -replace '\\:', ':' -replace '\\\\', '\')
+                $candidates += ($Matches[1] -replace '\\:', ':' -replace '\\\\', '\')
             }
         }
     }
     foreach ($key in 'ANDROID_HOME', 'ANDROID_SDK_ROOT') {
-        if ((Get-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue).Value) {
-            $sdkDirs += (Get-Item -LiteralPath "Env:$key").Value
+        $value = (Get-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue).Value
+        if ($value) { $candidates += $value }
+    }
+    $adbCommand = Get-Command adb.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($adbCommand) {
+        $platformTools = Split-Path -Parent $adbCommand.Source
+        if ((Split-Path -Leaf $platformTools) -eq 'platform-tools') {
+            $candidates += (Split-Path -Parent $platformTools)
         }
     }
-    foreach ($sdk in $sdkDirs) {
+    if ($env:LOCALAPPDATA) {
+        $candidates += (Join-Path $env:LOCALAPPDATA 'Android/Sdk')
+    }
+    return $candidates
+}
+
+function Find-AndroidSdk([string]$explicit) {
+    foreach ($candidate in (Get-SdkCandidates $explicit)) {
+        $path = $candidate.Trim()
+        if (!$path) { continue }
+        if (Test-Path -LiteralPath (Join-Path $path 'platform-tools/adb.exe') -PathType Leaf) {
+            return (Resolve-Path -LiteralPath $path).Path
+        }
+    }
+    return $null
+}
+
+function Find-Adb([string]$sdk) {
+    if ($sdk) {
         $candidate = Join-Path $sdk 'platform-tools/adb.exe'
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
     }
     $command = Get-Command adb.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($command) { return $command.Source }
-    throw 'adb.exe was not found. Set ANDROID_HOME, configure sdk.dir in local.properties, or add platform-tools to PATH.'
+    throw 'adb.exe was not found. Set ANDROID_HOME or ANDROID_SDK_ROOT, configure sdk.dir in local.properties, pass -SdkDir, or add platform-tools to PATH.'
 }
 
 function Get-AndroidDevice([string]$adbPath, [string]$wantedSerial) {
@@ -64,12 +90,21 @@ function Get-AndroidDevice([string]$adbPath, [string]$wantedSerial) {
     return $ready[0]
 }
 
-$adb = Find-Adb
+$sdk = Find-AndroidSdk $SdkDir
+if ($sdk) {
+    $env:ANDROID_HOME = $sdk
+    $env:ANDROID_SDK_ROOT = $sdk
+    Write-Host "Android SDK: $sdk"
+}
+$adb = Find-Adb $sdk
 $device = Get-AndroidDevice $adb $Serial
 $serial = $device.Serial
 Write-Host "Device: $serial"
 
 if (!$SkipBuild) {
+    if (!$sdk) {
+        throw 'Android SDK was not found. Set ANDROID_HOME/ANDROID_SDK_ROOT, configure sdk.dir in local.properties, or pass -SdkDir <path>.'
+    }
     if (!(Test-Path -LiteralPath $gradlew -PathType Leaf)) { throw "Gradle wrapper not found: $gradlew" }
     Push-Location $root
     try {
