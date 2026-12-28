@@ -551,7 +551,10 @@ while ($null -ne ($inputLine = [Console]::ReadLine())) {
         & $script
         $exitCode = if (!$? -and !$LASTEXITCODE) { 1 } else { $LASTEXITCODE }
     } catch {
-        Write-Error -ErrorRecord $_ -ErrorAction Continue
+        [Console]::Error.WriteLine($_.Exception.Message)
+        if ($_.InvocationInfo.ScriptName) {
+            [Console]::Error.WriteLine('  at {0}:{1}', $_.InvocationInfo.ScriptName, $_.InvocationInfo.ScriptLineNumber)
+        }
         $exitCode = 1
     }
     $marker = ([char]30).ToString() + "__DASHBOARD_DONE__:$exitCode"

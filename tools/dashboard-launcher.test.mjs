@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -134,6 +134,101 @@ test('streams both PowerShell outputs, runs queued stop and resumes logs by sequ
   const cursor = events.at(-2).seq
   const logs = await (await fetch(`${base}/api/dashboard/logs/vue?after=${cursor}`)).json()
   assert.deepEqual(logs.events, [events.at(-1)])
+})
+
+test('streams Android logcat after ADB daemon startup and reports real ADB failures', { skip: process.platform !== 'win32' }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'smartmine-adb-'))
+  const entry = join(root, 'tools', 'dashboard-launcher.mjs')
+  const android = join(root, '2-HMI', 'android')
+  const sdk = join(root, 'fake sdk')
+  const platformTools = join(sdk, 'platform-tools')
+  const source = join(root, 'FakeAdb.cs')
+  const failure = join(android, 'fail-devices')
+  let child
+  t.after(async () => {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const closed = once(child, 'close')
+      child.kill()
+      await closed
+    }
+    await rm(root, { recursive: true, force: true })
+  })
+  await Promise.all([dirname(entry), android, platformTools].map(path => mkdir(path, { recursive: true })))
+  await Promise.all([
+    copyFile(launcher, entry),
+    copyFile(join(dirname(launcher), '..', '2-HMI', 'android', 'run.ps1'), join(android, 'run.ps1')),
+    writeFile(join(android, 'local.properties'), `sdk.dir=${sdk}\n`),
+    writeFile(join(android, 'gradlew.bat'), ''),
+    writeFile(join(dirname(entry), 'build_android.ps1'), ''),
+    writeFile(source, String.raw`
+using System;
+using System.IO;
+using System.Threading;
+
+class FakeAdb {
+    static int Main(string[] args) {
+        if (args[0] == "devices") {
+            if (File.Exists("fail-devices")) {
+                Console.Error.WriteLine("adb: cannot connect to daemon");
+                return 23;
+            }
+            Console.Error.WriteLine("* daemon not running; starting now at tcp:5037");
+            Console.Error.WriteLine("* daemon started successfully");
+            Console.WriteLine("List of devices attached");
+            Console.WriteLine("test-device\tdevice");
+            return 0;
+        }
+        if (args[0] != "-s" || args[1] != "test-device" || args[2] != "logcat") return 3;
+        Console.WriteLine("first logcat line");
+        Console.Error.WriteLine("logcat stderr");
+        Thread.Sleep(100);
+        Console.WriteLine("second logcat line");
+        Thread.Sleep(12000);
+        return 0;
+    }
+}`),
+  ])
+  const compiler = join(process.env.WINDIR, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe')
+  execFileSync(compiler, ['/nologo', `/out:${join(platformTools, 'adb.exe')}`, source])
+  const instance = startLauncher(entry)
+  child = instance.child
+  const base = new URL(await instance.url).origin
+  const post = action => fetch(`${base}/api/dashboard/actions`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ service: 'android', action }),
+  })
+  async function waitForLogs(predicate, after = 0) {
+    const signal = AbortSignal.timeout(8000)
+    while (true) {
+      const response = await fetch(`${base}/api/dashboard/logs/android?after=${after}`, { signal })
+      const { events } = await response.json()
+      if (predicate(events)) return events
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+  }
+  assert.equal((await post('debug-logcat')).status, 200)
+  const startup = await waitForLogs(events => events.some(event => event.type === 'end') ||
+    (events.some(event => event.text === 'second logcat line') && events.some(event => event.text === 'logcat stderr')))
+  const errors = events => events.filter(event => event.stream === 'stderr').map(event => event.text).join('\n')
+  assert.doesNotMatch(errors(startup), /DASHBOARD_READY|NativeCommandError/)
+  assert.ok(startup.some(event => event.stream === 'stderr' && event.text === '* daemon started successfully'))
+  assert.ok(startup.some(event => event.stream === 'stderr' && event.text === 'logcat stderr'))
+  assert.ok(startup.some(event => event.text === 'first logcat line'))
+  assert.ok(startup.some(event => event.text === 'second logcat line'))
+  assert.ok(!startup.some(event => event.type === 'end'))
+
+  assert.equal((await post('stop-logcat')).status, 200)
+  const stopped = await waitForLogs(events => events.some(event => event.type === 'end' && event.action === 'stop-logcat'))
+  assert.equal(stopped.at(-1).exitCode, 0)
+
+  await writeFile(failure, '')
+  assert.equal((await post('debug-logcat')).status, 200)
+  const failed = await waitForLogs(events => events.some(event => event.type === 'end'), stopped.at(-1).seq)
+  assert.equal(failed.at(-1).status, 'failed')
+  assert.equal(failed.at(-1).exitCode, 1)
+  assert.match(errors(failed), /adb: cannot connect to daemon/)
+  assert.match(errors(failed), /adb devices failed \(exit 23\)/)
+  assert.doesNotMatch(errors(failed), /DASHBOARD_READY|NativeCommandError/)
 })
 
 test('recognizes an already running twin service and skips duplicate start', async t => {

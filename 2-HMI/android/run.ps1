@@ -66,8 +66,9 @@ function Find-Adb([string]$sdk) {
 }
 
 function Get-AndroidDevice([string]$adbPath, [string]$wantedSerial) {
-    $lines = & $adbPath devices 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "adb devices failed (exit $LASTEXITCODE): $lines" }
+    # ADB reports daemon startup on stderr even when device discovery succeeds.
+    $lines = & $adbPath devices
+    if ($LASTEXITCODE -ne 0) { throw "adb devices failed (exit $LASTEXITCODE)." }
     $devices = @()
     foreach ($line in $lines) {
         if ($line -match '^([^\s]+)\s+(device|unauthorized|offline|authorizing|recovery|sideload)$') {
