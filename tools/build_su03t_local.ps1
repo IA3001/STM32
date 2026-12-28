@@ -80,7 +80,14 @@ function Resolve-ToolchainPrefix {
 function Invoke-WslCommand {
     param([string]$Command)
 
-    & wsl.exe -d $WslDistribution -- bash -lc $Command
+    # Passing a long shell command as a native argument is unreliable in
+    # Windows PowerShell 5.1. In particular, quotes around `:=` can be
+    # re-tokenized before bash receives them. Encode the script first so the
+    # native argument contains only shell-safe base64 characters.
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $encodedCommand = [Convert]::ToBase64String($utf8.GetBytes($Command.Trim()))
+    $launcher = "echo $encodedCommand | base64 -d | bash"
+    & wsl.exe -d $WslDistribution -- bash -lc $launcher
     if ($LASTEXITCODE -ne 0) {
         throw "WSL 构建命令失败，退出码：$LASTEXITCODE"
     }
