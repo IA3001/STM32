@@ -44,7 +44,8 @@ function Write-FlashLog {
     $logLines.Add($line)
     Write-Host $line
     if ($logPath) {
-        Add-Content -LiteralPath $logPath -Value $line -Encoding UTF8
+        $utf8 = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::AppendAllText($logPath, $line + [Environment]::NewLine, $utf8)
     }
 }
 
@@ -52,6 +53,22 @@ function Get-AvailablePorts {
     return @([System.IO.Ports.SerialPort]::GetPortNames() | Sort-Object {
         [int]($_ -replace '^COM', '')
     })
+}
+
+function Get-FileSha256 {
+    param([string]$Path)
+
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        try {
+            return ([System.BitConverter]::ToString($sha256.ComputeHash($stream))).Replace('-', '')
+        } finally {
+            $stream.Dispose()
+        }
+    } finally {
+        $sha256.Dispose()
+    }
 }
 
 function Get-WindowElement {
@@ -184,10 +201,34 @@ try {
     if ($firmwareInfo.Length -le 0) {
         throw "固件文件为空：$resolvedFirmware"
     }
-    $firmwareHash = (Get-FileHash -LiteralPath $resolvedFirmware -Algorithm SHA256).Hash
+    $firmwareHash = Get-FileSha256 -Path $resolvedFirmware
 
     $availablePorts = Get-AvailablePorts
+    if ($WhatIfPreference -and [string]::IsNullOrWhiteSpace($Port)) {
+        [System.IO.Directory]::CreateDirectory($LogDirectory) | Out-Null
+        $logPath = Join-Path $LogDirectory ("su03t-flash-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        [System.IO.File]::WriteAllText($logPath, '', (New-Object System.Text.UTF8Encoding($false)))
+        Write-FlashLog "固件：$resolvedFirmware"
+        Write-FlashLog "大小：$($firmwareInfo.Length) bytes"
+        Write-FlashLog "SHA-256：$firmwareHash"
+        Write-FlashLog '端口：未指定（WhatIf）'
+        Write-FlashLog "官方工具：$toolPath"
+        Write-FlashLog 'WhatIf 预检查完成，未选择串口，未启动工具，未写入设备。'
+        return
+    }
     if ($availablePorts.Count -eq 0) {
+        if ($WhatIfPreference) {
+            [System.IO.Directory]::CreateDirectory($LogDirectory) | Out-Null
+            $logPath = Join-Path $LogDirectory ("su03t-flash-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            [System.IO.File]::WriteAllText($logPath, '', (New-Object System.Text.UTF8Encoding($false)))
+            Write-FlashLog "固件：$resolvedFirmware"
+            Write-FlashLog "大小：$($firmwareInfo.Length) bytes"
+            Write-FlashLog "SHA-256：$firmwareHash"
+            Write-FlashLog "端口：未连接（WhatIf）"
+            Write-FlashLog "官方工具：$toolPath"
+            Write-FlashLog 'WhatIf 预检查完成，未检测到串口，未启动工具，未写入设备。'
+            return
+        }
         throw '没有检测到串口。请先连接 USB 转串口，再重试。'
     }
     if (-not $Port) {

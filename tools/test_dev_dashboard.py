@@ -42,6 +42,13 @@ class DashboardRuntimeTests(unittest.TestCase):
             ["host-test", "build", "build-bench", "flash-whatif"],
         )
 
+    def test_su03t_actions_expose_build_and_whatif_entries(self) -> None:
+        service = next(item for item in self.runtime.status()["services"] if item["id"] == "su03t")
+        self.assertEqual(
+            [action["id"] for action in service["actions"]],
+            ["build-release", "build-debug", "flash-whatif"],
+        )
+
     def test_logs_return_only_the_tail(self) -> None:
         path = self.log_root / "vue.log"
         path.write_text("\n".join(f"line-{index}" for index in range(5)), encoding="utf-8")
