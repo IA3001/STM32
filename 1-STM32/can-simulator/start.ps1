@@ -25,7 +25,7 @@ if ($listener -and !(Get-CanServiceProcess -Listener $listener)) {
 
 $vueDir = Join-Path $repo '3-Vue'
 if ($Rebuild -or !(Test-Path -LiteralPath (Join-Path $vueDir 'dist/can.html') -PathType Leaf)) {
-    $npm = (Get-Command npm.cmd -CommandType Application -TotalCount 1).Source
+    $npm = (Get-Command npm -CommandType Application -TotalCount 1).Source
     if (!(Test-Path -LiteralPath (Join-Path $vueDir 'node_modules/.bin/vite.cmd') -PathType Leaf)) {
         & $npm --prefix $vueDir ci
         if ($LASTEXITCODE -ne 0) { throw "Installing Vue dependencies failed (exit $LASTEXITCODE)." }
@@ -63,8 +63,9 @@ if ($LASTEXITCODE -ne 0 -or !$python) { throw 'uv could not prepare the CAN simu
 $logDir = Join-Path $canRoot '.runtime'
 $null = New-Item -ItemType Directory -Path $logDir -Force
 $log = Join-Path $logDir "serve-$Port.log"
+$outputLog = Join-Path $logDir "serve-$Port.stdout.log"
 $server = Start-Process -FilePath $python -ArgumentList $serveArgs -WorkingDirectory $repo `
-    -WindowStyle Hidden -RedirectStandardError $log -PassThru
+    -WindowStyle Hidden -RedirectStandardOutput $outputLog -RedirectStandardError $log -PassThru
 
 $deadline = (Get-Date).AddSeconds(10)
 while ((Get-Date) -lt $deadline -and !$server.HasExited) {

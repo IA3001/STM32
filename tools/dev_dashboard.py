@@ -20,6 +20,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import tempfile
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -239,13 +240,14 @@ class DashboardRuntime:
         timeout_seconds: int = 45,
     ) -> dict[str, Any]:
         log_path = self._log_path(spec.service_id)
-        with log_path.open("a", encoding="utf-8") as log:
+        with log_path.open("a", encoding="utf-8") as log, tempfile.TemporaryFile() as output_file:
             log.write(f"\n--- {action} ---\n")
             try:
+                # A Windows background service can keep a launcher pipe open after exit.
                 completed = subprocess.run(
                     list(command),
                     cwd=spec.working_dir,
-                    stdout=subprocess.PIPE,
+                    stdout=output_file,
                     stderr=subprocess.STDOUT,
                     timeout=timeout_seconds,
                     check=False,
@@ -254,7 +256,8 @@ class DashboardRuntime:
                 log.write(f"动作超时（{timeout_seconds} 秒）\n")
                 self._write_result(spec.service_id, action, -1, "超时")
                 raise RuntimeError(f"{spec.label} {action} 超时（{timeout_seconds} 秒）")
-            output = completed.stdout or b""
+            output_file.seek(0)
+            output = output_file.read()
             try:
                 log.write(output.decode("utf-8"))
             except UnicodeDecodeError:
