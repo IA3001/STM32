@@ -44,7 +44,20 @@ export interface DashboardLogs {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { cache: 'no-store', ...init })
-  const body = await response.json() as T & { error?: string }
+  const text = await response.text()
+  const content = text.trim()
+  if (!content) {
+    throw new Error(`本地编排服务返回空响应（HTTP ${response.status}）。`)
+  }
+
+  let body: T & { error?: string }
+  try {
+    body = JSON.parse(content) as T & { error?: string }
+  } catch {
+    const preview = content.replace(/\s+/g, ' ').slice(0, 120)
+    throw new Error(`本地编排服务返回了非 JSON 响应（HTTP ${response.status}）：${preview}`)
+  }
+
   if (!response.ok) throw new Error(body.error ?? `请求失败（${response.status}）`)
   return body
 }
