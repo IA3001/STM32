@@ -1,0 +1,114 @@
+[CmdletBinding()]
+param(
+    [string]$Serial,
+    [switch]$SkipBuild,
+    [switch]$NoLaunch,
+    [switch]$NoCameraPermission
+)
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$appId = 'com.miningtruck.experiment.hmi'
+$activity = "$appId/$appId.MainActivity"
+$apk = Join-Path $root 'app/build/outputs/apk/debug/app-debug.apk'
+$gradlew = Join-Path $root 'gradlew.bat'
+
+function Find-Adb {
+    $sdkDirs = @()
+    $localProps = Join-Path $root 'local.properties'
+    if (Test-Path -LiteralPath $localProps -PathType Leaf) {
+        foreach ($line in Get-Content -LiteralPath $localProps) {
+            if ($line -match '^\s*sdk\.dir\s*=\s*(.+?)\s*$') {
+                $sdkDirs += ($Matches[1] -replace '\\:', ':' -replace '\\\\', '\')
+            }
+        }
+    }
+    foreach ($key in 'ANDROID_HOME', 'ANDROID_SDK_ROOT') {
+        if ((Get-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue).Value) {
+            $sdkDirs += (Get-Item -LiteralPath "Env:$key").Value
+        }
+    }
+    foreach ($sdk in $sdkDirs) {
+        $candidate = Join-Path $sdk 'platform-tools/adb.exe'
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    $command = Get-Command adb.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($command) { return $command.Source }
+    throw 'adb.exe was not found. Set ANDROID_HOME, configure sdk.dir in local.properties, or add platform-tools to PATH.'
+}
+
+function Get-AndroidDevice([string]$adbPath, [string]$wantedSerial) {
+    $lines = & $adbPath devices 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "adb devices failed (exit $LASTEXITCODE): $lines" }
+    $devices = @()
+    foreach ($line in $lines) {
+        if ($line -match '^([^\s]+)\s+(device|unauthorized|offline|authorizing|recovery|sideload)$') {
+            $devices += [pscustomobject]@{ Serial = $Matches[1]; State = $Matches[2] }
+        }
+    }
+    if ($wantedSerial) {
+        $matched = $devices | Where-Object { $_.Serial -eq $wantedSerial } | Select-Object -First 1
+        if (!$matched) { throw "Device $wantedSerial was not found. Connected: $($devices.Serial -join ', ')" }
+        if ($matched.State -ne 'device') { throw "Device $wantedSerial is $($matched.State); unlock the tablet or accept the USB debugging prompt." }
+        return $matched
+    }
+    $ready = @($devices | Where-Object { $_.State -eq 'device' })
+    if ($ready.Count -eq 0) {
+        $states = $devices | ForEach-Object { "$($_.Serial) ($($_.State))" }
+        if ($states) { throw "No ready Android device. Found: $($states -join ', '); unlock the tablet or accept USB debugging." }
+        throw 'No Android device connected. Enable USB debugging and connect the tablet.'
+    }
+    if ($ready.Count -gt 1) {
+        throw "Multiple Android devices connected: $($ready.Serial -join ', '). Re-run with -Serial <serial>."
+    }
+    return $ready[0]
+}
+
+$adb = Find-Adb
+$device = Get-AndroidDevice $adb $Serial
+$serial = $device.Serial
+Write-Host "Device: $serial"
+
+if (!$SkipBuild) {
+    if (!(Test-Path -LiteralPath $gradlew -PathType Leaf)) { throw "Gradle wrapper not found: $gradlew" }
+    Push-Location $root
+    try {
+        Write-Host 'Building Debug APK...'
+        & cmd.exe /c ('"{0}" :app:assembleDebug' -f $gradlew)
+        if ($LASTEXITCODE -ne 0) { throw "Gradle build failed (exit $LASTEXITCODE)." }
+    } finally {
+        Pop-Location
+    }
+}
+if (!(Test-Path -LiteralPath $apk -PathType Leaf)) {
+    throw "Debug APK not found: $apk. Run without -SkipBuild or build the app first."
+}
+
+$model = (& $adb -s $serial shell getprop ro.product.model 2>&1 | Out-String).Trim()
+$release = (& $adb -s $serial shell getprop ro.build.version.release 2>&1 | Out-String).Trim()
+Write-Host "Installing $apk to $model (Android $release)..."
+$install = & $adb -s $serial install -r $apk 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0 -or $install -notmatch 'Success') {
+    throw "APK install failed: $($install.Trim())"
+}
+Write-Host 'Installed.'
+
+if (!$NoCameraPermission) {
+    $grant = & $adb -s $serial shell pm grant $appId android.permission.CAMERA 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0 -or $grant -match 'Error|Exception') {
+        Write-Warning "Could not grant camera permission automatically: $($grant.Trim())"
+    } else {
+        Write-Host 'Camera permission granted.'
+    }
+}
+
+if (!$NoLaunch) {
+    Write-Host 'Launching...'
+    $start = & $adb -s $serial shell am start -n $activity 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0 -or $start -match 'Error|Exception') {
+        throw "App launch failed: $($start.Trim())"
+    }
+    Write-Host 'Launched.'
+} else {
+    Write-Host 'Skipped launch (-NoLaunch).'
+}

@@ -29,6 +29,34 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 
 在 Android Studio 选择设备后运行 `app`，或安装 `app/build/outputs/apk/debug/app-debug.apk`。打开「矿卡车机 · 实验」。
 
+### 一键运行脚本（真机）
+
+在 PowerShell 或 CMD 中直接执行 `2-HMI/android/` 下的脚本，可自动构建 Debug APK、安装到已连接的平板并启动 `MainActivity`：
+
+```powershell
+.\run.bat
+# 或
+.\run.ps1
+```
+
+脚本会从 `local.properties` 的 `sdk.dir`、`ANDROID_HOME`/`ANDROID_SDK_ROOT` 或 PATH 查找 `adb.exe`，并检查 USB 设备。常用参数：
+
+| 参数 | 作用 |
+| --- | --- |
+| `-Serial <序列号>` | 多台设备同时连接时指定目标平板 |
+| `-SkipBuild` | 跳过 Gradle 构建，直接安装现有 Debug APK |
+| `-NoLaunch` | 只安装，不启动应用 |
+| `-NoCameraPermission` | 不自动授予相机权限 |
+
+示例：
+
+```powershell
+.\run.ps1 -Serial 6c000c89b24088d1c18
+.\run.ps1 -SkipBuild
+```
+
+`run.bat` 与 `run.ps1` 等价。首次使用需在平板打开 USB 调试并允许电脑调试授权；多设备且未指定 `-Serial`、设备未解锁或构建失败时，脚本会给出明确提示并以非零退出。脚本不写入或提交任何 IoTDA 配置，凭据仍由平板本地导入。
+
 - 在「车况总览」点「切换样例」，确认 `demo-truck-01` 的温度从 `23.4 °C` 变为 `24.1 °C`，光照、车速、风扇、装卸模式、功能灯掩码和采样时间同步改变。
 - 切换到「车辆控制」，离线样例模式下点「开灯」「解锁动力」「前进」「装料」「声光告警」等按钮，确认回执显示「车辆已确认」，并回「车况总览」看到对应属性与功能灯掩码变化；未解锁时点「前进」显示「车辆拒绝执行（result_code=2）」。
 - 切换到「驾驶视觉」，默认使用内置测试图回放，选「ADAS 矿道」「DMS 驾驶」「HELMET 安全帽」切换场景，首张图分别演示近距行人、闭眼和未戴安全帽。看到检测框与置信度后，等待连续命中触发声光提示与事件上报。也可点「实时取流」按提示授予相机权限改用相机（ADAS、HELMET 优先后摄，DMS 优先前摄；首选缺失时回退另一镜头）；模拟器无相机时请留在测试图回放。详见[驾驶视觉与视觉模型](#驾驶视觉与视觉模型)。
