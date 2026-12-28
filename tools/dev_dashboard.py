@@ -76,8 +76,11 @@ def _can_start_arguments(config_path: Path) -> tuple[str, ...]:
         raise ValueError(f"找不到 CAN 驱动文件：{dll_path}")
 
     verify_port = config.get("verify_port", "")
-    if not isinstance(verify_port, str) or (verify_port and not re.fullmatch(r"COM[0-9]+", verify_port, re.I)):
-        raise ValueError("CAN 串口回读端口必须是 COM 加数字，例如 COM7。")
+    if not isinstance(verify_port, str) or (
+        verify_port and verify_port.lower() != "auto"
+        and not re.fullmatch(r"COM[0-9]+", verify_port, re.I)
+    ):
+        raise ValueError("CAN 串口回读端口必须是 auto 或 COM 加数字。")
 
     arguments = ("-Hardware", "-Dll", str(dll_path.resolve()))
     if verify_port:

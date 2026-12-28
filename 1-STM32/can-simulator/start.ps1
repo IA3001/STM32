@@ -4,7 +4,7 @@ param(
     [int]$Port = 8765,
     [switch]$Hardware,
     [string]$Dll,
-    [ValidatePattern('^COM[0-9]+$')]
+    [ValidatePattern('^(?i:COM[0-9]+|auto)')]
     [string]$VerifyPort,
     [switch]$Rebuild
 )
@@ -52,13 +52,27 @@ if ($Hardware) {
     }
     $dllPath = (Resolve-Path -LiteralPath $Dll).ProviderPath
     $serveArgs += '--mode', 'hardware', '--dll', ('"{0}"' -f $dllPath)
-    if ($VerifyPort) { $serveArgs += '--verify-port', $VerifyPort }
 }
 
 $uv = Get-Command uv.exe -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
 if (!$uv) { throw 'Install uv and add it to PATH.' }
 $python = & $uv.Source run --locked --project $canRoot python -E -c 'import sys; print(sys.executable)'
 if ($LASTEXITCODE -ne 0 -or !$python) { throw 'uv could not prepare the CAN simulator Python environment.' }
+if ($Hardware -and $VerifyPort -eq 'auto') {
+    $probe = & $uv.Source run --locked --project $canRoot python -E (Join-Path $canRoot 'src/can_tool.py') find-port
+    if ($LASTEXITCODE -ne 0 -or !$probe) {
+        throw 'No STM32 heartbeat port found. Power on the board and check the serial connection.'
+    }
+    try { $detectedPort = ($probe | ConvertFrom-Json).port } catch {
+        throw "Serial port auto-detection returned invalid JSON: $probe"
+    }
+    if (!$detectedPort -or $detectedPort -notmatch '^COM[0-9]+') {
+        throw "No STM32 heartbeat port found: $probe"
+    }
+    Write-Host "Detected STM32 serial port: $detectedPort"
+    $VerifyPort = $detectedPort
+}
+if ($Hardware -and $VerifyPort) { $serveArgs += '--verify-port', $VerifyPort }
 
 $logDir = Join-Path $canRoot '.runtime'
 $null = New-Item -ItemType Directory -Path $logDir -Force

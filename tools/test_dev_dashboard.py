@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 
 sys.path.insert(0, str(Path(__file__).parent))
-from dev_dashboard import ActionSpec, DashboardRuntime, ServiceSpec, build_specs  # noqa: E402
+from dev_dashboard import ActionSpec, DashboardRuntime, ServiceSpec, _can_start_arguments, build_specs  # noqa: E402
 
 
 class DashboardRuntimeTests(unittest.TestCase):
@@ -80,6 +80,15 @@ class DashboardRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "absent.dll"):
                 self.runtime.action("can", "restart")
             run_script.assert_not_called()
+
+    def test_can_accepts_automatic_serial_port_detection(self) -> None:
+        driver = self.log_root / "ControlCAN.dll"
+        driver.touch()
+        config_path = self.log_root / "config.local.toml"
+        config_path.write_text('mode = "hardware"\ndll = "ControlCAN.dll"\nverify_port = "auto"\n')
+        with patch("dev_dashboard.CAN_ROOT", self.log_root):
+            arguments = _can_start_arguments(config_path)
+        self.assertEqual(arguments[-1], "AUTO")
 
     def test_su03t_actions_expose_build_and_whatif_entries(self) -> None:
         service = next(item for item in self.runtime.status()["services"] if item["id"] == "su03t")

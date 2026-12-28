@@ -2,5 +2,6 @@
 mode = "virtual"
 # In hardware mode, use the x64 DLL path or set CAN_CONTROL_DLL.
 dll = ""
-# Optional STM32 heartbeat port, e.g. COM7. An empty value uses adapter-only reporting.
-verify_port = ""
+# Use auto to scan for a port that emits an STM32 heartbeat.
+# Leave empty for adapter-only reporting without firmware confirmation.
+verify_port = "auto"
