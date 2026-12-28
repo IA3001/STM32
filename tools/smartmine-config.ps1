@@ -4,6 +4,8 @@ param(
     [string]$AdbPath,
     [string]$ConfigFile,
     [string]$Region,
+    [string]$DomainName,
+    [string]$IamUsername,
     [string]$OutputFile,
     [switch]$NoPush
 )
@@ -75,6 +77,51 @@ function Read-PropertiesFile([string]$Path) {
     return $result
 }
 
+function Get-SubjectToken {
+    param(
+        [string]$IamRegion,
+        [string]$ProjectId,
+        [string]$Domain,
+        [string]$Username
+    )
+    if (!$Domain) { $Domain = Read-Host 'Huawei Cloud account name' }
+    if (!$Username) { $Username = Read-Host 'IAM username' }
+    if (!$Domain -or !$Username) { throw 'Huawei Cloud account name and IAM username are required.' }
+
+    $password = Read-Secret 'IAM password'
+    $body = @{
+        auth = @{
+            identity = @{
+                methods = @('password')
+                password = @{
+                    user = @{
+                        domain = @{ name = $Domain }
+                        name = $Username
+                        password = $password
+                    }
+                }
+            }
+            scope = @{ project = @{ id = $ProjectId } }
+        }
+    } | ConvertTo-Json -Depth 8
+
+    try {
+        $response = Invoke-WebRequest `
+            -Method Post `
+            -Uri "https://iam.$IamRegion.myhuaweicloud.com/v3/auth/tokens" `
+            -ContentType 'application/json' `
+            -Body $body
+        $token = @($response.Headers['X-Subject-Token']) | Select-Object -First 1
+        if (!$token) { throw 'IAM response did not contain X-Subject-Token.' }
+        return [string]$token
+    } catch {
+        throw "Could not get IAM X-Subject-Token: $($_.Exception.Message)"
+    } finally {
+        $password = $null
+        $body = $null
+    }
+}
+
 function Read-TabletConfig([string]$Adb, [string]$DeviceSerial) {
     $temp = Join-Path $env:TEMP "smartmine-config-$([guid]::NewGuid().ToString('N')).xml"
     $tempFiles.Add($temp)
@@ -108,13 +155,13 @@ try {
     }
 
     if (!$Region) { $Region = $values['IOTDA_REGION'] }
-    if (!$Region) { throw 'IOTDA_REGION is missing. Pass -Region or provide a complete existing config.' }
+    $projectId = $values['IOTDA_PROJECT_ID']
+    if (!$Region -or !$projectId) {
+        throw 'IOTDA_REGION and IOTDA_PROJECT_ID are required for automatic IAM login.'
+    }
 
-    Write-Host 'Enter a newly issued IAM X-Subject-Token. The input is hidden and never printed.'
-    $iamToken = Read-Secret 'X-Subject-Token'
-    $tokenHeader = $iamToken
-    $iamToken = $null
-
+    Write-Host 'Getting IAM token and refreshing a 12-hour credential locally...'
+    $tokenHeader = Get-SubjectToken -IamRegion $Region -ProjectId $projectId -Domain $DomainName -Username $IamUsername
     $body = @{
         auth = @{
             identity = @{
@@ -131,6 +178,7 @@ try {
             -ContentType 'application/json' -Body $body).credential
     } finally {
         $tokenHeader = $null
+        $body = $null
     }
     if (!$credential.access -or !$credential.secret -or !$credential.securitytoken) {
         throw 'IAM did not return access, secret and securitytoken fields.'
