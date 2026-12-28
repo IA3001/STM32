@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { clearLogs, readLogs, readStatus, runAction, subscribeEvents } from './dashboardApi'
+import { clearLogs, readLogs, readStatus, runAction, subscribeEvents, warmupService } from './dashboardApi'
 import type { DashboardEvent, DashboardService } from './dashboardApi'
 import { emptyModuleLog, reduceEvents, reduceModuleLog } from './dashboardState'
 import type { ModuleLogState } from './dashboardState'
@@ -115,6 +115,7 @@ function connectEvents(after = 0) {
 }
 async function loadService(service: DashboardService) {
   try {
+    void warmupService(service.id).catch(() => {})
     const result = await readLogs(service.id)
     logs.value.set(service.id, reduceEvents(result.events))
     const latest = result.latest_seq ?? result.events.at(-1)?.seq ?? 0

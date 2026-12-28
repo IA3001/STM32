@@ -62,6 +62,7 @@ export const readLogs = (service: string) => request<DashboardLogs>(`/api/dashbo
 export const runAction = (service: string, action: string) => request<{ service: string; action: string; pid?: number }>('/api/dashboard/actions', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service, action }),
 })
+export const warmupService = (service: string) => request<{ service: string; ready: boolean }>(`/api/dashboard/warmup/${encodeURIComponent(service)}`, { method: 'POST' })
 export const clearLogs = (service: string) => request<{ ok: boolean }>(`/api/dashboard/logs/${encodeURIComponent(service)}/clear`, { method: 'POST' })
 
 export function subscribeEvents(service: string, after: number, onEvent: (event: DashboardEvent) => void, onError: () => void) {

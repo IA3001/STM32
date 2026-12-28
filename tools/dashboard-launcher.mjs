@@ -557,6 +557,16 @@ async function runPersistentPowerShellAction(serviceId, service, spec, actionId)
   return { service: serviceId, action: actionId, pid: worker.child.pid, persistent: true }
 }
 
+async function warmupService(serviceId) {
+  const service = serviceMap.get(serviceId)
+  if (!service) throw new Error(`未知模块：${serviceId}`)
+  const spec = service.actions.find(item => powershellFileCommand(item.command))
+  if (!spec) return { service: serviceId, ready: false }
+  const worker = createPowerShellWorker(serviceId, service)
+  await worker.readyPromise
+  return { service: serviceId, ready: true, pid: worker.child.pid }
+}
+
 function json(res, status, body) {
   const payload = Buffer.from(JSON.stringify(body))
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': payload.length })
@@ -605,6 +615,10 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/dashboard/actions') {
       const requestBody = await body(req)
       return json(res, 200, await runAction(String(requestBody.service), String(requestBody.action)))
+    }
+    if (req.method === 'POST' && url.pathname.startsWith('/api/dashboard/warmup/')) {
+      const id = decodeURIComponent(url.pathname.split('/').pop())
+      return json(res, 200, await warmupService(id))
     }
     if (req.method === 'POST' && url.pathname.startsWith('/api/dashboard/logs/') && url.pathname.endsWith('/clear')) {
       clearLog(decodeURIComponent(url.pathname.split('/')[4]))
