@@ -39,11 +39,12 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 .\run.ps1
 ```
 
-脚本会从 `local.properties` 的 `sdk.dir`、`ANDROID_HOME`/`ANDROID_SDK_ROOT` 或 PATH 查找 `adb.exe`，并检查 USB 设备。常用参数：
+脚本会从 `-SdkDir`、`local.properties` 的 `sdk.dir`、`ANDROID_HOME`/`ANDROID_SDK_ROOT`、PATH 中的 `adb.exe` 或 `%LOCALAPPDATA%\Android\Sdk` 查找 Android SDK 和 `adb.exe`，并检查 USB 设备。未写 `local.properties` 时也会自动把找到的 SDK 路径传给 Gradle。常用参数：
 
 | 参数 | 作用 |
 | --- | --- |
 | `-Serial <序列号>` | 多台设备同时连接时指定目标平板 |
+| `-SdkDir <路径>` | 显式指定 Android SDK 目录（无 `local.properties` 或环境变量时使用） |
 | `-SkipBuild` | 跳过 Gradle 构建，直接安装现有 Debug APK |
 | `-NoLaunch` | 只安装，不启动应用 |
 | `-NoCameraPermission` | 不自动授予相机权限 |
