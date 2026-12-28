@@ -60,7 +60,7 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 
 - 在「车况总览」点「切换样例」，确认 `demo-truck-01` 的温度从 `23.4 °C` 变为 `24.1 °C`，光照、车速、风扇、装卸模式、功能灯掩码和采样时间同步改变。
 - 切换到「车辆控制」，离线样例模式下点「开灯」「解锁动力」「前进」「装料」「声光告警」等按钮，确认回执显示「车辆已确认」，并回「车况总览」看到对应属性与功能灯掩码变化；未解锁时点「前进」显示「车辆拒绝执行（result_code=2）」。
-- 切换到「驾驶视觉」，页面顶部是 2×2 画面源控件：现实/孪生 × 前摄/后摄（现实前摄、现实后摄、孪生前摄=驾驶舱 CAB、孪生后摄=前方道路 ROAD）。切换模式或朝向不会改变当前识别场景、模型开关、车辆和当前任务。所选来源无帧时页面显示具体来源断开/等待提示，不会静默切到其他来源。验收时依次点选四个组合并至少热切换两次，核对顶部来源标识、心跳/事件中的 `scene_mode`/`camera_facing` 与孪生服务车队展示一致；需要离线演示时可显式点「测试图回放（离线）」，再选「ADAS 矿道」「DMS 驾驶」「HELMET 安全帽」切换场景，首张图分别演示近距行人、闭眼和未戴安全帽。看到检测框与置信度后，等待连续命中触发声光提示与事件上报。现实模式需要授予相机权限；模拟器无相机时请使用测试图回放或等待孪生推送。详见[驾驶视觉与视觉模型](#驾驶视觉与视觉模型)。
+- 切换到「驾驶视觉」，页面顶部是 2×2 画面源控件：现实/孪生 × 前摄/后摄（现实前摄、现实后摄、孪生前摄=驾驶舱 CAB、孪生后摄=前方道路 ROAD）。检测能力区现在是 ADAS / DMS / HELMET 三个独立开关，可同时启用；统一模型状态区显示固定 production baseline 的版本、输入/输出格式、加载状态和失败原因。切换模式或朝向不会改变当前识别场景、模型开关、车辆和当前任务。所选来源无帧时页面显示具体来源断开/等待提示，不会静默切到其他来源。验收时依次点选四个组合并至少热切换两次，核对顶部来源标识、心跳/事件中的 `scene_mode`/`camera_facing` 与孪生服务车队展示一致；需要离线演示时可显式点「测试图回放（离线）」，再选「ADAS 矿道」「DMS 驾驶」「HELMET 安全帽」切换场景，首张图分别演示近距行人、闭眼和未戴安全帽。看到检测框与置信度后，等待连续命中触发声光提示与事件上报。现实模式需要授予相机权限；模拟器无相机时请使用测试图回放或等待孪生推送。详见[驾驶视觉与视觉模型](#驾驶视觉与视觉模型)。
 - 在「设置与连接」确认数据来源、云端连接、车号、孪生连接和模式；清空配置后回到本地样例。
 - 旋转设备后，确认保留所选菜单。切回「车况总览」时应继续显示之前选中的样例。
 
@@ -183,7 +183,7 @@ IAM 用户管理页用于确认 IAM 用户名、密码和 IoTDA 权限；API 凭
 
 ## 驾驶视觉与视觉模型
 
-「驾驶视觉」页在单引擎 [`YoloOnnxEngine`](app/src/main/java/com/miningtruck/experiment/hmi/vision/YoloOnnxEngine.kt) 上按 `VisionScenario` 配置表切换模型。下表列出基线权重，第二组的四份可切换权重见[融合说明](../../docs/team-integration.md)（`320×320` letterbox 灰边 114、`/255`、RGB→CHW，输出 `[1,4+C,2100]` 解码与逐类 NMS；模型无 anchors，坐标按 320 尺度还原原图）：
+「驾驶视觉」页在单引擎 [`YoloOnnxEngine`](app/src/main/java/com/miningtruck/experiment/hmi/vision/YoloOnnxEngine.kt) 上使用唯一生产模型注册表 [`UnifiedModelRegistry`](app/src/main/java/com/miningtruck/experiment/hmi/vision/ModelRegistry.kt)。当前 baseline 统一使用 `helmet3_trained.onnx`、`adas9.onnx`、`dms6_best.onnx`，所有能力共用 `320×320` letterbox 灰边 114、`/255`、RGB→CHW、输出 `[1,4+C,2100]` 解码与逐类 NMS；模型版本、输入/输出格式和加载状态在右侧持续显示。旧 YOLO11/双模型路径仍作为兼容资产保留，但不再提供给用户作为生产切换开关，迁移前不能与 baseline 混用。
 
 | 场景 | 模型资产 | 标签（索引顺序，亦见于模型 `metadata_props.names`） | 阈值 | 判定与事件 |
 | --- | --- | --- | --- | --- |
@@ -192,6 +192,7 @@ IAM 用户管理页用于确认 IAM 用户名、密码和 IoTDA 权限；API 凭
 | `DMS` | `assets/dms6_best.onnx` | `Open Eye, Closed Eye, Cigarette, Phone, Seatbelt` | conf 0.35 / IoU 0.45 | `Phone` `CRITICAL`；`Closed Eye`/`Cigarette` `HIGH`；有眼部框但未见 `Seatbelt` `HIGH` → `DMS_DRIVER_ALERT` |
 
 - **防抖冷却**。`VisionDebouncer` 按契约第 9 节确认连续命中（HELMET 3 帧、ADAS 5 帧、DMS 5 帧）。`occurred_at` 取第一帧。冷却期（3000、5000、4000 ms）内重复检出计入 `suppressed_count`。事件使用 UUID v4。确认帧立即更新画面、横幅、蜂鸣和震动。孪生事件由独立 FIFO 队列异步上报，等待队列最多 16 条。队列已满、配置已变更、服务未配置或请求失败时，界面显示对应结果。离开视觉页后，当前配置下已经排队的事件继续上报。更改配置时，旧配置下尚未发送的事件失效，已发送请求的迟到回执不更新新配置的状态。
+- **检测能力与统一模型**。ADAS、DMS、HELMET 是独立能力开关，可同时启用；界面不再提供 YOLOv8/YOLO11 手动切换，统一使用 `UnifiedModelRegistry.production` 描述的 baseline ONNX 格式（320×320、RGB/CHW、/255、[1,4+C,N]、class-wise NMS）。模型状态显示 loading/ready/error 和具体错误；旧 YOLO11 双模型路由不作为用户可选生产路径。
 - **2×2 画面来源**。`SourceSelection.kt` 定义现实/孪生（`scene_mode`）与前摄/后摄（`camera_facing`）两个独立维度：现实模式绑定显式选择的平板相机朝向，不做场景绑定或另一镜头回退；孪生模式使用 `VirtualDualFrameSource` 的 CAB（前摄）或 ROAD（后摄）车道，只消费所选车道，超过 2 秒无帧标记断开，恢复后开启新流并清空旧队列。测试图回放是显式入口，不作为静默回退。心跳和 `DetectionEvent` 的 `frame_source` 取实际帧来源：`sample`、`camera` 或 `twin`；离页、后台暂停、相机启动失败或相机超过 1 秒无帧时 `frame_source` 为 `null`，但 `scene_mode`/`camera_facing` 仍保留当前 2×2 选择。`scene_mode` 与 `camera_facing` 为可选字段，旧客户端不发送时服务端按 `null` 保存。拒绝相机权限时现实模式显示具体原因且不切换到样本回放。更换帧源、镜头、模式或从中断恢复时重新累计连续帧和冷却。
 - **模型资产打包**：原有三份模型约 36 MB，从本机被忽略目录 `local/__原版_newappcom/app/src/main/assets/` 复制入 `assets/`；`app/build.gradle.kts` 的 `androidResources { noCompress += listOf("onnx") }` 保证 APK 内以 STORED 方式存储。可用 `unzip -lv app-debug.apk | grep onnx` 或 Python `zipfile` 检查 `compress_type == 0`。模型依赖 `com.microsoft.onnxruntime:onnxruntime-android:1.14.0`（与旧工程一致，在本地 Gradle 缓存中）；升级版本时需重新验证真机推理。
 - **内置样本图**。`assets/samples/synthetic_*.jpg` 为此项目使用 Pillow 的基本形状、线条与色块原创绘制的 640×480 合成插画，人物为虚构形象。素材随项目分发，另有 13 张第二组合成 PNG 用于车外回放。三种模式均把图像像素交给 APK 内的 ONNX Runtime 实际推理。默认首图用于演示近距行人、闭眼或裸头。其余图可用于切换检查，插画中的每种目标未必都会被模型检出。

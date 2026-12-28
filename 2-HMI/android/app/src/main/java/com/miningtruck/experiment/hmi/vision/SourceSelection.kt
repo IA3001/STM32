@@ -53,17 +53,17 @@ internal data class SourceSelection(
     val twinDescription: String get() = "${facing.label}（${virtualLane.label}）"
 }
 
-/** 识别配置（场景与 YOLO 开关），与画面源选择相互独立，热切换画面源时保持不变。 */
+/** 识别配置：能力集合与兼容旧测试的 legacy YOLO 开关相互独立。 */
 internal data class RecognitionSettings(
     val scenario: VisionScenario = VisionScenario.ADAS,
-    val enhanced: Set<VisionScenario> = setOf(VisionScenario.HELMET),
+    val enabled: Set<VisionScenario> = setOf(VisionScenario.ADAS),
 ) {
-    val usesYolo11: Boolean get() = scenario in enhanced
+    fun selectScenario(next: VisionScenario): RecognitionSettings = copy(scenario = next, enabled = setOf(next))
 
-    fun selectScenario(next: VisionScenario): RecognitionSettings = copy(scenario = next)
-
-    fun toggleModel(): RecognitionSettings =
-        if (usesYolo11) copy(enhanced = enhanced - scenario) else copy(enhanced = enhanced + scenario)
+    fun toggleCapability(capability: VisionScenario): RecognitionSettings {
+        val next = if (capability in enabled) enabled - capability else enabled + capability
+        return copy(enabled = next)
+    }
 }
 
 /**
@@ -79,7 +79,7 @@ internal data class VisionSourceState(
         get() = if (usingSample) VisionSourceKind.SAMPLE else selection.sourceKind
 
     val scenario: VisionScenario get() = recognition.scenario
-    val usesYolo11: Boolean get() = recognition.usesYolo11
+    val enabledScenarios: Set<VisionScenario> get() = recognition.enabled
 
     /** 只能通过组合进入现实或孪生；测试图回放是独立的显式入口。 */
     fun selectMode(mode: SceneMode): VisionSourceState =
@@ -96,8 +96,9 @@ internal data class VisionSourceState(
     fun selectScenario(next: VisionScenario): VisionSourceState =
         copy(recognition = recognition.selectScenario(next))
 
-    fun toggleModel(): VisionSourceState =
-        copy(recognition = recognition.toggleModel())
+    fun toggleCapability(capability: VisionScenario): VisionSourceState =
+        copy(recognition = recognition.toggleCapability(capability))
+
 
     /** 页面上持续显示的当前画面来源标识。 */
     val currentSourceLabel: String

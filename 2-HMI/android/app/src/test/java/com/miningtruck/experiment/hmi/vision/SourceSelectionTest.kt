@@ -31,16 +31,16 @@ class SourceSelectionTest {
     @Test
     fun `切换模式或朝向保留识别配置 车辆任务与告警属于云状态不参与重建`() {
         var state = VisionSourceState()
-        state = state
-            .selectScenario(VisionScenario.HELMET)
-            .toggleModel()
+        state = state.selectScenario(VisionScenario.HELMET)
+        state = state.toggleCapability(VisionScenario.DMS)
         val recognition = state.recognition
-        assertFalse(recognition.usesYolo11)
+        assertEquals(setOf(VisionScenario.HELMET, VisionScenario.DMS), recognition.enabled)
 
         state = state.selectCell(SceneMode.TWIN, CameraFacing.FRONT)
         assertEquals(recognition, state.recognition)
         assertEquals(VisionSourceKind.TWIN, state.sourceKind)
         assertEquals(VirtualLane.CAB, state.selection.virtualLane)
+        assertEquals(recognition, state.recognition)
 
         state = state.selectCell(SceneMode.TWIN, CameraFacing.REAR)
         assertEquals(recognition, state.recognition)
@@ -108,4 +108,16 @@ class SourceSelectionTest {
         assertEquals("sample", VisionSourceKind.SAMPLE.wire)
         assertEquals("twin", VisionSourceKind.TWIN.wire)
     }
+    @Test
+    fun `三项检测能力可独立开关且可同时启用`() {
+        var state = VisionSourceState()
+        assertEquals(setOf(VisionScenario.ADAS), state.enabledScenarios)
+        state = state.toggleCapability(VisionScenario.DMS)
+        state = state.toggleCapability(VisionScenario.HELMET)
+        assertEquals(setOf(VisionScenario.ADAS, VisionScenario.DMS, VisionScenario.HELMET), state.enabledScenarios)
+        state = state.toggleCapability(VisionScenario.DMS)
+        assertEquals(setOf(VisionScenario.ADAS, VisionScenario.HELMET), state.enabledScenarios)
+        assertEquals(SourceSelection(), state.selection)
+    }
+
 }
