@@ -67,7 +67,28 @@ cmake --build build
 
 ## SU-03T 本地 SDK 工具链与烧录
 
-SU-03T 使用独立的 Andes NDS32 工具链和通用 SDK。工具链放在本目录的 `toolchains/Andestech/`，由 Git 忽略，不提交二进制文件。
+SU-03T 使用独立的 Andes NDS32 工具链和通用 SDK。两者都需要在每台开发机上单独部署，由 Git 忽略，不提交二进制文件。工具链放在本目录的 `toolchains/Andestech/`，SDK 放在本目录的 `local/uni_hb_m_solution/`。
+
+SDK 的目录结构需要保持如下形式：
+
+```text
+1-STM32/
+  local/
+    uni_hb_m_solution/
+      unione_lite_app_hb_m/
+        build.sh
+        build/
+        tools/scripts/custom_config.json
+      image_demo/Hummingbird-M-Update-Tool/
+        UniOneUpdateTool.exe
+```
+
+从厂家下载 SDK 后，把整个 `uni_hb_m_solution` 目录解压或复制到 `1-STM32/local/`。构建前可以检查：
+
+```powershell
+Test-Path .\local\uni_hb_m_solution\unione_lite_app_hb_m\build.sh
+Test-Path .\local\uni_hb_m_solution\unione_lite_app_hb_m\tools\scripts\custom_config.json
+```
 
 准备 WSL、Python 2、32 位运行库和 Andes 工具链：
 
@@ -92,6 +113,7 @@ Set-Location 1-STM32
 ```
 
 `flash.ps1` 仍然用于 STM32 战舰板的 ST-Link 烧录，`flash_su03t.ps1` 用于 SU-03T 的 UART 升级。
+烧录日志写入本目录的 `artifacts/su03t-flash/`，与本机 SDK 和工具链一样由 Git 忽略。
 
 ## 宿主测试
 

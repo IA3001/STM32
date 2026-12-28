@@ -1,7 +1,7 @@
 ﻿[CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter()]
-    [string]$SdkPath = 'D:\Code\STM32\local\uni_hb_m_solution\unione_lite_app_hb_m',
+    [string]$SdkPath,
 
     [Parameter()]
     [string]$ConfigPath,
@@ -36,6 +36,9 @@ $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($ToolchainRoot)) {
     $ToolchainRoot = Join-Path $PSScriptRoot 'toolchains\Andestech'
+}
+if ([string]::IsNullOrWhiteSpace($SdkPath)) {
+    $SdkPath = Join-Path $PSScriptRoot 'local\uni_hb_m_solution\unione_lite_app_hb_m'
 }
 
 $builder = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\tools\build_su03t_local.ps1')).Path

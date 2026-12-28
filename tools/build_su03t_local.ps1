@@ -1,7 +1,7 @@
 ﻿[CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter()]
-    [string]$SdkPath = 'D:\Code\STM32\local\uni_hb_m_solution\unione_lite_app_hb_m',
+    [string]$SdkPath,
 
     [Parameter()]
     [string]$ConfigPath,
@@ -10,7 +10,7 @@ param(
     [string]$WslDistribution = 'Ubuntu-22.04',
 
     [Parameter()]
-    [string]$ToolchainRoot = (Join-Path $PSScriptRoot '..\1-STM32\toolchains\Andestech'),
+    [string]$ToolchainRoot,
 
     [Parameter()]
     [string]$ToolchainPrefix,
@@ -39,6 +39,12 @@ $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($FlasherPath)) {
     $FlasherPath = Join-Path $PSScriptRoot 'flash_su03t.ps1'
+}
+if ([string]::IsNullOrWhiteSpace($SdkPath)) {
+    $SdkPath = Join-Path $PSScriptRoot '..\1-STM32\local\uni_hb_m_solution\unione_lite_app_hb_m'
+}
+if ([string]::IsNullOrWhiteSpace($ToolchainRoot)) {
+    $ToolchainRoot = Join-Path $PSScriptRoot '..\1-STM32\toolchains\Andestech'
 }
 
 function ConvertTo-WslPath {

@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 
 $rootFlasher = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\tools\flash_su03t.ps1')).Path
 if ([string]::IsNullOrWhiteSpace($Firmware)) {
-    $Firmware = Join-Path $PSScriptRoot '..\local\uni_hb_m_solution\unione_lite_app_hb_m\output\uni_app_release_update.bin'
+    $Firmware = Join-Path $PSScriptRoot 'local\uni_hb_m_solution\unione_lite_app_hb_m\output\uni_app_release_update.bin'
     if (-not (Test-Path -LiteralPath $Firmware -PathType Leaf)) {
         throw "没有找到本地 SDK 固件：$Firmware。先运行 .\build_su03t.ps1。"
     }

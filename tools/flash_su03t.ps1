@@ -9,10 +9,10 @@ param(
     [string]$Firmware,
 
     [Parameter()]
-    [string]$ToolDirectory = 'D:\Code\STM32\local\uni_hb_m_solution\image_demo\Hummingbird-M-Update-Tool',
+    [string]$ToolDirectory,
 
     [Parameter()]
-    [string]$LogDirectory = (Join-Path $PSScriptRoot '..\artifacts\su03t-flash'),
+    [string]$LogDirectory,
 
     [Parameter()]
     [ValidateRange(30, 3600)]
@@ -21,6 +21,13 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($ToolDirectory)) {
+    $ToolDirectory = Join-Path $PSScriptRoot '..\1-STM32\local\uni_hb_m_solution\image_demo\Hummingbird-M-Update-Tool'
+}
+if ([string]::IsNullOrWhiteSpace($LogDirectory)) {
+    $LogDirectory = Join-Path $PSScriptRoot '..\1-STM32\artifacts\su03t-flash'
+}
 
 $resolvedFirmware = $null
 $resolvedToolDirectory = $null

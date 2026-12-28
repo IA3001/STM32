@@ -13,6 +13,8 @@
 /1-STM32/cmake-build-*/
 /1-STM32/OBJ/
 /1-STM32/toolchains/
+/1-STM32/local/
+/1-STM32/artifacts/
 /1-STM32/CMakeUserPresets.json
 
 # Python 虚拟环境和字节码缓存
@@ -58,3 +60,4 @@ secrets.properties
 /tools/**/*.exe
 
 !/docs/dev
+

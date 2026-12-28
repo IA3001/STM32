@@ -1,7 +1,7 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter()]
-    [string]$Destination = (Join-Path $PSScriptRoot 'toolchains\Andestech'),
+    [string]$Destination,
 
     [Parameter()]
     [string]$WslDistribution = 'Ubuntu-22.04',
@@ -12,6 +12,10 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($Destination)) {
+    $Destination = Join-Path $PSScriptRoot 'toolchains\Andestech'
+}
 
 function ConvertTo-WslPath {
     param([string]$WindowsPath)
