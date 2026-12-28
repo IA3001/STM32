@@ -115,6 +115,23 @@ Copy-Item deployment.example.properties deployment.local.properties
 
 配置保存在 `SharedPreferences`（`smartmine_config`）中，重启应用后保留，退出应用进程不需要重新导入。选择「清空配置并切回样例」会清掉本机所有配置并回到离线样例模式；用完后可删除平板上的文件副本，本机留一份供下次编辑。
 
+### 一键刷新平板云端配置
+
+不要手动找 API Explorer 或复制 Token。运行仓库里的工具：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File tools/smartmine-config.ps1
+```
+
+它会自动打开并在终端显示三个入口：
+
+- IAM 用户管理：<https://console.huaweicloud.com/iam/#/iam/users>
+- 我的 API 凭证：<https://console.huaweicloud.com/iam/#/mine/apiCredential>
+- API Explorer：<https://console.huaweicloud.com/apiexplorer/#/openapi/IAM/doc?api=KeystoneCreateUserTokenByPassword>
+
+IAM 用户管理页用于确认 IAM 用户名、密码和 IoTDA 权限；API 凭证页用于确认当前账号和区域；API Explorer 只作为接口参考，工具会自动获取 `X-Subject-Token`，不要求手动复制。工具会读取平板已有连接配置，自动申请 12 小时临时凭据并推送配置文件；平板最后在「设置与连接 → 导入配置」选择 `Download/deployment.local.properties`。加 `-NoBrowser` 可禁止自动打开网页。
+
 ### 临时凭据到期后怎么续
 
 1. 在电脑上[重新获取临时凭据](#获取-iam-临时凭据)。车机目前由操作者手动更新。
