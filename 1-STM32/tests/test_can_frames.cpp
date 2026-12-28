@@ -136,7 +136,8 @@ TEST(can_readback_preserves_the_old_ambient_line_and_counts_only_executed_frames
     core.reportCanHeartbeat();
     CHECK_EQ(port.lastLine(),
              "heartbeat can_rx=0 ambient_cmds=0 last_ambient=none\r\n"
-             "heartbeat can_rx=0 ambient_cmds=0 motor_cmds=0 actuator_cmds=0 last_frame=none\r\n");
+             "heartbeat can_rx=0 ambient_cmds=0 motor_cmds=0 actuator_cmds=0 alarm=0 last_frame=none "
+             "motor_armed=0 safety_hold=0 left=0 right=0 beeper=0 mode=IDLE\r\n");
     CHECK(core.onCanFrame(canFrame(0x1ABCDE01, "00"), 1));
     CHECK(!core.onCanFrame(canFrame(0x1ABCDE01, "02"), 2));
     CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "01C4CE03"), 3));
@@ -145,5 +146,6 @@ TEST(can_readback_preserves_the_old_ambient_line_and_counts_only_executed_frames
     core.reportCanHeartbeat();
     CHECK_EQ(port.lastLine(),
              "heartbeat can_rx=5 ambient_cmds=1 last_ambient=1ABCDE01#00\r\n"
-             "heartbeat can_rx=5 ambient_cmds=1 motor_cmds=1 actuator_cmds=1 last_frame=1ABCDE03#030128\r\n");
+             "heartbeat can_rx=5 ambient_cmds=1 motor_cmds=1 actuator_cmds=1 alarm=1 last_frame=1ABCDE03#030128 "
+             "motor_armed=0 safety_hold=1 left=0 right=0 beeper=1 mode=ALARM\r\n");
 }

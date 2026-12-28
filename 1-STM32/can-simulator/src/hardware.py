@@ -13,7 +13,10 @@ CAN_CHANNEL = 0
 HEARTBEAT = re.compile(rb"heartbeat can_rx=(\d+) ambient_cmds=(\d+) last_ambient=(none|[0-9A-F]{8}#[0-9A-F]{2})\r?\n")
 EXTENDED_HEARTBEAT = re.compile(
     rb"heartbeat can_rx=(\d+) ambient_cmds=(\d+) motor_cmds=(\d+) actuator_cmds=(\d+) "
-    rb"last_frame=(none|[0-9A-F]{8}#(?:[0-9A-F]{2}|[0-9A-F]{6}|[0-9A-F]{8}))\r?\n"
+    rb"(?:alarm=(?P<alarm>0|1) )?last_frame=(?P<last_frame>none|[0-9A-F]{8}#(?:[0-9A-F]{2}|[0-9A-F]{6}|[0-9A-F]{8}))"
+    rb"(?: motor_armed=(?P<motor_armed>0|1) safety_hold=(?P<safety_hold>0|1)"
+    rb" left=(?P<left>-?\d+) right=(?P<right>-?\d+) beeper=(?P<beeper>0|1)"
+    rb" mode=(?P<mode>IDLE|LOAD|DUMP|ALARM))?\r?\n"
 )
 
 
@@ -156,7 +159,18 @@ def read_heartbeat(
             if match:
                 report = {"can_rx": int(match[1]), "ambient_cmds": int(match[2]),
                           "motor_cmds": int(match[3]), "actuator_cmds": int(match[4]),
-                          "last_frame": match[5].decode("ascii")}
+                          "last_frame": match.group("last_frame").decode("ascii")}
+                for name in ("alarm", "motor_armed", "safety_hold", "beeper"):
+                    value = match.group(name)
+                    if value is not None:
+                        report[name] = bool(int(value))
+                for name in ("left", "right"):
+                    value = match.group(name)
+                    if value is not None:
+                        report[name] = int(value)
+                mode = match.group("mode")
+                if mode is not None:
+                    report["mode"] = mode.decode("ascii")
                 if accept(report):
                     return report
         if not extended:

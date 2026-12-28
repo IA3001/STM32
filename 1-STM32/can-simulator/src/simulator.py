@@ -118,6 +118,42 @@ class Truck:
             result.update({field: self.state[field] for field in changes})
         return result
 
+    @staticmethod
+    def _validate_firmware_state(frame_id, payload, report):
+        """Validate stable state fields when the firmware exposes the v0.2 heartbeat."""
+        if "motor_armed" not in report and "mode" not in report:
+            return
+
+        if frame_id == MOTOR_FRAME_ID:
+            armed = payload[0] == 1
+            if report.get("motor_armed") is not None and report["motor_armed"] != armed:
+                raise RuntimeError("STM32 motor state diverged from the requested CarEnable flag; execution is unknown.")
+            if report.get("safety_hold") is True:
+                raise RuntimeError("STM32 kept SafetyHold while confirming a motor frame; execution is unknown.")
+            if not armed:
+                for field in ("left", "right"):
+                    if report.get(field) not in (None, 0):
+                        raise RuntimeError("STM32 reported non-zero wheel output after motor lock; execution is unknown.")
+            return
+
+        if frame_id == ACTUATOR_FRAME_ID:
+            mode = ACTUATOR_MODES[payload[0]]
+            alarm = payload[1] == 1
+            if report.get("mode") is not None and report["mode"] != mode:
+                raise RuntimeError("STM32 actuator mode diverged from the requested mode; execution is unknown.")
+            if report.get("alarm") is not None and report["alarm"] != alarm:
+                raise RuntimeError("STM32 alarm state diverged from the requested state; execution is unknown.")
+            if mode == "ALARM":
+                if report.get("safety_hold") is not None and report["safety_hold"] is not True:
+                    raise RuntimeError("STM32 did not assert SafetyHold for ALARM; execution is unknown.")
+                if report.get("motor_armed") is not None and report["motor_armed"] is not False:
+                    raise RuntimeError("STM32 did not lock the motor for ALARM; execution is unknown.")
+                for field in ("left", "right"):
+                    if report.get(field) not in (None, 0):
+                        raise RuntimeError("STM32 reported non-zero wheel output during ALARM; execution is unknown.")
+            elif report.get("safety_hold") is True:
+                raise RuntimeError("STM32 kept SafetyHold after leaving ALARM; execution is unknown.")
+
     def send(self, frame_id, payload, counter, result):
         extended = frame_id != AMBIENT_FRAME_ID
         pending = HARDWARE_STATE_DIR / "can-transmission.pending"
@@ -156,15 +192,18 @@ class Truck:
                         time.sleep(0.05)
                         adapter_only.touch()
                     else:
-                        expected = {**before, counter: (before[counter] + 1) & 0xFFFFFFFF,
-                                    "can_rx": (before["can_rx"] + 1) & 0xFFFFFFFF,
-                                    frame_field: f"{frame_id:08X}#{payload.hex().upper()}"}
+                        expected = {
+                            counter: (before[counter] + 1) & 0xFFFFFFFF,
+                            "can_rx": (before["can_rx"] + 1) & 0xFFFFFFFF,
+                            frame_field: f"{frame_id:08X}#{payload.hex().upper()}",
+                        }
 
                         def matches(received):
                             if received == before:
                                 return False  # 同一基线的周期心跳，不是执行回执。
-                            if received != expected:
+                            if any(received.get(field) != value for field, value in expected.items()):
                                 raise RuntimeError("STM32 receipt counters or frame diverged; execution is unknown.")
+                            Truck._validate_firmware_state(frame_id, payload, received)
                             return True
 
                         report = read_heartbeat(port, matches, extended=extended, reject_boot=True)

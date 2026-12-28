@@ -436,7 +436,7 @@ MQTT 命令和 CAN 帧进入同一个核心状态机，后到者覆盖先到者�
 台架在实板模式下靠 USART1（115200 8N1）的心跳行确认固件是否执行。v0.1 的行尾字段是 `last_ambient`，v0.2 扩展为下面的格式，每 1000 ms 输出一次。固件和台架的正则（`hardware.py` 的 `HEARTBEAT`）必须在同一个改动里一起更新。
 
 ```text
-heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 last_frame=1ABCDE02#013C0005
+heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 alarm=0 last_frame=1ABCDE02#013C0005 motor_armed=1 safety_hold=0 left=60 right=60 beeper=0 mode=IDLE
 ```
 
 | 字段 | 含义 |
@@ -445,7 +445,13 @@ heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 last_frame=1ABCD
 | `ambient_cmds` | 被接受的 0x1ABCDE01 帧数 |
 | `motor_cmds` | 被接受的 0x1ABCDE02 帧数 |
 | `actuator_cmds` | 被接受的 0x1ABCDE03 帧数 |
+| `alarm` | STM32 当前蜂鸣器告警请求状态，`1` 表示 `ActuatorAction.alarm=true`，`0` 表示关闭。它表示固件状态，不等同于某一瞬间 PB8 的高低电平 |
 | `last_frame` | 最近一条被接受的帧，`ID#数据` 简写；没有时为 `none` |
+| `motor_armed` | 当前动力解锁状态 |
+| `safety_hold` | 当前安全联锁状态 |
+| `left` / `right` | 当前左右轮逻辑输出百分比，负数表示倒车，0 表示滑行 |
+| `beeper` | 当前这一心跳时刻 PB8 逻辑输出，`1` 表示高电平 |
+| `mode` | 当前执行器模式：`IDLE`、`LOAD`、`DUMP` 或 `ALARM` |
 
 台架在独占的隔离总线上比对发送前后的心跳：`can_rx` 和对应命令计数各加 1（32 位回绕），其他可见命令计数不变，且 `last_frame` 等于所发帧（旧版氛围灯用 `last_ambient`）。任一条件不能归属到本次发送时，不确认；例如 `can_rx` 增加而对应计数不变，不能证明本次执行。超时、复位或计数断点后的迟到心跳不得用于确认重试，恢复边界见 [CAN 台架说明](../1-STM32/can-simulator/README.md#回读暂停与恢复由现场人员操作)。
 

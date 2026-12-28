@@ -54,17 +54,20 @@ def bench(monkeypatch, tmp_path):
     return bench
 
 
-def heartbeat(rx, *, ambient=0, motor=0, actuator=0, frame="none"):
+def heartbeat(rx, *, ambient=0, motor=0, actuator=0, alarm=False, frame="none",
+              armed=False, safety_hold=False, left=0, right=0, beeper=False, mode="IDLE"):
     return (f"heartbeat can_rx={rx} ambient_cmds={ambient} motor_cmds={motor} "
-            f"actuator_cmds={actuator} last_frame={frame}\r\n").encode()
+            f"actuator_cmds={actuator} alarm={int(alarm)} last_frame={frame} "
+            f"motor_armed={int(armed)} safety_hold={int(safety_hold)} left={left} right={right} "
+            f"beeper={int(beeper)} mode={mode}\r\n").encode()
 
 
 @pytest.mark.parametrize(("command", "can_id", "payload", "report"), [
     (("set_ambient", "off"), 0x1ABCDE01, b"\x00", heartbeat(11, ambient=1, frame="1ABCDE01#00")),
     (("set_motion", True, -60, -50, 3), 0x1ABCDE02, b"\x01\xc4\xce\x03",
-     heartbeat(11, motor=1, frame="1ABCDE02#01C4CE03")),
+     heartbeat(11, motor=1, frame="1ABCDE02#01C4CE03", armed=True, left=-100, right=-10)),
     (("set_actuator", "ALARM", True, 40), 0x1ABCDE03, b"\x03\x01\x28",
-     heartbeat(11, actuator=1, frame="1ABCDE03#030128")),
+     heartbeat(11, actuator=1, alarm=True, frame="1ABCDE03#030128", armed=False, safety_hold=True, mode="ALARM")),
 ])
 def test_extended_serial_confirms_only_matching_frame_and_count(bench, command, can_id, payload, report):
     bench.lines.append(heartbeat(10))
@@ -79,6 +82,18 @@ def test_extended_serial_confirms_only_matching_frame_and_count(bench, command, 
     assert result["firmware"]["last_frame"] == shorthand
 
 
+def test_extended_serial_exposes_the_execution_snapshot(bench):
+    bench.lines.append(heartbeat(10))
+    bench.after_send = [heartbeat(11, motor=1, frame="1ABCDE02#013C0005", armed=True,
+                                  left=60, right=60)]
+    result = Truck(Path("fake.dll"), "fake-port").set_motion(True, 60, 0, 5)
+    assert result["status"] == "firmware_confirmed"
+    assert result["firmware"]["motor_armed"] is True
+    assert result["firmware"]["safety_hold"] is False
+    assert result["firmware"]["left"] == 60 and result["firmware"]["right"] == 60
+    assert result["firmware"]["beeper"] is False and result["firmware"]["mode"] == "IDLE"
+
+
 def test_legacy_serial_compatible_and_counter_wraps(bench):
     bench.lines.append(b"heartbeat can_rx=4294967295 ambient_cmds=4294967295 last_ambient=1ABCDE01#01\r\n")
     bench.after_send = [b"heartbeat can_rx=0 ambient_cmds=0 last_ambient=1ABCDE01#00\r\n"]
@@ -90,12 +105,12 @@ def test_legacy_serial_compatible_and_counter_wraps(bench):
 def test_hardware_actuator_does_not_leave_an_older_motion_snapshot(bench):
     truck = Truck(Path("fake.dll"), "fake-port")
     bench.lines.append(heartbeat(0))
-    bench.after_send = [heartbeat(1, motor=1, frame="1ABCDE02#013C0005")]
+    bench.after_send = [heartbeat(1, motor=1, frame="1ABCDE02#013C0005", armed=True, left=60, right=60)]
     assert truck.set_motion(True, 60, 0, 5)["status"] == "firmware_confirmed"
     assert truck.status()["armed"] is True
 
     bench.lines.append(heartbeat(1, motor=1, frame="1ABCDE02#013C0005"))
-    bench.after_send = [heartbeat(2, motor=1, actuator=1, frame="1ABCDE03#030128")]
+    bench.after_send = [heartbeat(2, motor=1, actuator=1, alarm=True, frame="1ABCDE03#030128", armed=False, safety_hold=True, mode="ALARM")]
     assert truck.set_actuator("ALARM", True, 40)["status"] == "firmware_confirmed"
     assert truck.status()["armed"] is None
     assert truck.status()["throttle"] is None

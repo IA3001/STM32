@@ -60,6 +60,13 @@ void frameText(const CanFrame &frame, char (&text)[26])
     }
 }
 
+int signedWheelPower(const WheelOutput &wheel)
+{
+    return wheel.direction == Direction::Reverse
+        ? -static_cast<int>(wheel.powerPct)
+        : static_cast<int>(wheel.powerPct);
+}
+
 }  // 匿名命名空间
 
 TruckCore::TruckCore(HardwarePort &port)
@@ -194,10 +201,15 @@ void TruckCore::reportCanHeartbeat() const
     char heartbeat[240];
     const int length = std::snprintf(heartbeat, sizeof(heartbeat),
         "heartbeat can_rx=%lu ambient_cmds=%lu last_ambient=%s\r\n"
-        "heartbeat can_rx=%lu ambient_cmds=%lu motor_cmds=%lu actuator_cmds=%lu last_frame=%s\r\n",
+        "heartbeat can_rx=%lu ambient_cmds=%lu motor_cmds=%lu actuator_cmds=%lu alarm=%u last_frame=%s "
+        "motor_armed=%u safety_hold=%u left=%d right=%d beeper=%u mode=%.*s\r\n",
         static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_), ambient,
         static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_),
-        static_cast<unsigned long>(motorCommands_), static_cast<unsigned long>(actuatorCommands_), last);
+        static_cast<unsigned long>(motorCommands_), static_cast<unsigned long>(actuatorCommands_),
+        alarm_ ? 1u : 0u, last, motorArmed_ ? 1u : 0u, safetyHold_ ? 1u : 0u,
+        signedWheelPower(published_.leftWheel), signedWheelPower(published_.rightWheel),
+        published_.beeperOn ? 1u : 0u,
+        static_cast<int>(modeName(actuatorMode_).size()), modeName(actuatorMode_).data());
     if (length > 0 && static_cast<size_t>(length) < sizeof(heartbeat)) {
         port_.log(std::string_view(heartbeat, static_cast<size_t>(length)));
     }
