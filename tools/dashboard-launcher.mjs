@@ -434,9 +434,10 @@ async function runAction(serviceId, actionId) {
   child.on('close', async (code, signal) => {
     if (timeout) clearTimeout(timeout)
     flushChunk(serviceId, 'stdout'); flushChunk(serviceId, 'stderr')
-    const exitCode = state.timedOut ? -1 : (code ?? -1)
+    const intentionallyStopped = state.stopRequested && !state.timedOut
+    const exitCode = intentionallyStopped ? 0 : (state.timedOut ? -1 : (code ?? -1))
     const failed = exitCode !== 0
-    state.last = { action: actionId, exitCode, error: failed ? `${state.timedOut ? '超时' : `退出码 ${exitCode}`}${signal ? `（${signal}）` : ''}` : null }
+    state.last = { action: intentionallyStopped ? 'stop' : actionId, exitCode, error: failed ? `${state.timedOut ? '超时' : `退出码 ${exitCode}`}${signal ? `（${signal}）` : ''}` : null }
     state.timedOut = false
     state.child = null
     state.action = null
@@ -494,7 +495,7 @@ const server = createServer(async (req, res) => {
       if (!state) return json(res, 404, { error: '未知模块' })
       const after = Number(url.searchParams.get('after') ?? 0)
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
-      for (const event of state.events.filter(item => (item.seq ?? 0) > after)) res.write(`data: ${JSON.stringify(event)}\\n\\n`)
+      for (const event of state.events.filter(item => (item.seq ?? 0) > after)) res.write(`data: ${JSON.stringify(event)}\n\n`)
       state.clients.add(res)
       req.on('close', () => state.clients.delete(res))
       return

@@ -13,13 +13,14 @@ const pendingActions = ref(new Map<string, string>())
 const actionErrors = ref(new Map<string, string>())
 const statusError = ref('')
 const logError = ref('')
-const notice = ref('')
 const autoScroll = ref(true)
 const logQuery = ref('')
 const logStream = ref<'all' | 'stdout' | 'stderr'>('all')
 const logView = ref<HTMLElement | null>(null)
 let unsubscribe: (() => void) | undefined
 let reconnectTimer: number | undefined
+let statusPollTimer: number | undefined
+let logPollTimer: number | undefined
 
 const selected = computed(() => services.value.find(service => service.id === selectedId.value) ?? services.value[0])
 const selectedLog = computed(() => logs.value.get(selected.value?.id ?? '') ?? emptyModuleLog())
@@ -79,8 +80,9 @@ function applyEvent(event: DashboardEvent) {
   logs.value.set(event.service, reduceModuleLog(ensureLog(event.service), event))
   if (event.type === 'end') {
     pendingActions.value.delete(event.service)
-    if (event.exitCode === 0) notice.value = `${services.value.find(item => item.id === event.service)?.label ?? event.service}已完成`
-    else actionErrors.value.set(event.service, `动作失败（退出码 ${event.exitCode ?? -1}）`)
+    if (event.exitCode === 0) {
+      actionErrors.value.delete(event.service)
+    } else actionErrors.value.set(event.service, `动作失败（退出码 ${event.exitCode ?? -1}）`)
     void refresh()
   }
   void scrollLog()
@@ -124,6 +126,29 @@ async function loadService(service: DashboardService) {
     await scrollLog()
   } catch (cause) { logError.value = cause instanceof Error ? cause.message : '无法读取日志。' }
 }
+async function pollSelectedLogs() {
+  const service = selected.value
+  if (!service) return
+  try {
+    const result = await readLogs(service.id)
+    const latest = result.latest_seq ?? result.events.at(-1)?.seq ?? 0
+    const current = lastSeq.value.get(service.id) ?? 0
+    if (latest > current || !logs.value.has(service.id)) {
+      logs.value.set(service.id, reduceEvents(result.events))
+      lastSeq.value.set(service.id, latest)
+      if (result.running && result.action) {
+        const runningLabel = service.actions.find(item => item.id === result.action)?.label ?? result.action
+        pendingActions.value.set(service.id, runningLabel)
+      } else if (!result.running) {
+        pendingActions.value.delete(service.id)
+      }
+      await scrollLog()
+    }
+    logError.value = ''
+  } catch (cause) {
+    logError.value = cause instanceof Error ? cause.message : '无法读取日志。'
+  }
+}
 function selectService(service: DashboardService) {
   if (selectedId.value === service.id) return
   selectedId.value = service.id
@@ -144,8 +169,7 @@ async function action(service: DashboardService, actionId: string) {
   const label = service.actions.find(item => item.id === actionId)?.label ?? actionId
   pendingActions.value.set(service.id, label)
   actionErrors.value.delete(service.id)
-  notice.value = ''
-  try { await runAction(service.id, actionId); await refresh(); await loadService(service) }
+  try { await runAction(service.id, actionId); await refresh(); await pollSelectedLogs() }
   catch (cause) { pendingActions.value.delete(service.id); actionErrors.value.set(service.id, `${label}失败：${cause instanceof Error ? cause.message : String(cause)}`) }
 }
 async function clearSelectedLogs() {
@@ -155,10 +179,9 @@ async function clearSelectedLogs() {
 }
 async function copySelectedLogs() {
   const content = selectedLog.value.entries.map(entry => '[' + formatTime(entry.at) + '] ' + entry.stream.toUpperCase() + ' ' + entry.text).join('\n')
-  if (!content) { notice.value = 'No logs to copy'; return }
+  if (!content) return
   try {
     await navigator.clipboard.writeText(content)
-    notice.value = 'Logs copied to clipboard'
   } catch { logError.value = 'Clipboard access failed. Select the log text manually.' }
 }
 async function scrollLog() { await nextTick(); if (autoScroll.value && logView.value) logView.value.scrollTop = logView.value.scrollHeight }
@@ -166,8 +189,18 @@ function buttonHint(service: DashboardService, actionId: string) { return `执�
 function openService(service: DashboardService) { if (service.port) window.open(`http://127.0.0.1:${service.port}/`, '_blank', 'noopener') }
 
 watch(selectedId, () => { if (selected.value) void loadService(selected.value) })
-onMounted(async () => { await refresh(); if (selected.value) await loadService(selected.value) })
-onUnmounted(() => { unsubscribe?.(); if (reconnectTimer) window.clearTimeout(reconnectTimer) })
+onMounted(async () => {
+  await refresh()
+  if (selected.value) await loadService(selected.value)
+  statusPollTimer = window.setInterval(() => { void refresh() }, 1200)
+  logPollTimer = window.setInterval(() => { void pollSelectedLogs() }, 700)
+})
+onUnmounted(() => {
+  unsubscribe?.()
+  if (reconnectTimer) window.clearTimeout(reconnectTimer)
+  if (statusPollTimer) window.clearInterval(statusPollTimer)
+  if (logPollTimer) window.clearInterval(logPollTimer)
+})
 </script>
 
 <template>
@@ -184,9 +217,10 @@ onUnmounted(() => { unsubscribe?.(); if (reconnectTimer) window.clearTimeout(rec
         <span><strong>{{ services.length }}</strong><small>模块</small></span>
       </div>
     </header>
-    <p v-if="statusError" class="banner error" role="alert">状态刷新失败：{{ statusError }}</p>
-    <p v-if="logError" class="banner error" role="alert">日志操作失败：{{ logError }}</p>
-    <p v-if="notice" class="banner notice" role="status">{{ notice }}</p>
+    <div v-if="statusError || logError" class="floating-messages" aria-live="polite">
+      <p v-if="statusError" class="banner error" role="alert">状态刷新失败：{{ statusError }}</p>
+      <p v-if="logError" class="banner error" role="alert">日志操作失败：{{ logError }}</p>
+    </div>
     <nav class="module-tabs" aria-label="部署模块">
       <button v-for="service in services" :key="service.id" type="button" class="module-tab" :class="{ active: selected?.id === service.id }" :aria-current="selected?.id === service.id ? 'page' : undefined" @click="selectService(service)">
         <span class="tab-dot" :class="statusClass(service)"></span><span>{{ tabLabel(service) }}</span><em>{{ statusText(service) }}</em>
