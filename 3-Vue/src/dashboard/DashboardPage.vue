@@ -173,13 +173,23 @@ async function action(service: DashboardService, actionId: string) {
   const label = service.actions.find(item => item.id === actionId)?.label ?? actionId
   pendingActions.value.set(service.id, label)
   actionErrors.value.delete(service.id)
+  logs.value.set(service.id, reduceModuleLog(ensureLog(service.id), {
+    service: service.id,
+    type: 'start',
+    action: actionId,
+    at: Date.now(),
+  } satisfies DashboardEvent))
   try {
     await runAction(service.id, actionId)
     connectEvents(lastSeq.value.get(service.id) ?? 0)
-    await refresh()
-    await pollSelectedLogs()
+    void refresh()
+    void pollSelectedLogs()
   }
-  catch (cause) { pendingActions.value.delete(service.id); actionErrors.value.set(service.id, `${label}失败：${cause instanceof Error ? cause.message : String(cause)}`) }
+  catch (cause) {
+    pendingActions.value.delete(service.id)
+    actionErrors.value.set(service.id, `${label}失败：${cause instanceof Error ? cause.message : String(cause)}`)
+    void pollSelectedLogs()
+  }
 }
 async function clearSelectedLogs() {
   if (!selected.value) return
