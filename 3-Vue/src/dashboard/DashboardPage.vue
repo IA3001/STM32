@@ -83,6 +83,7 @@ function applyEvent(event: DashboardEvent) {
     if (event.exitCode === 0) {
       actionErrors.value.delete(event.service)
     } else actionErrors.value.set(event.service, `动作失败（退出码 ${event.exitCode ?? -1}）`)
+    if (event.status === 'stopped') unsubscribe?.()
     void refresh()
   }
   void scrollLog()
@@ -125,7 +126,6 @@ async function loadService(service: DashboardService) {
       pendingActions.value.delete(service.id)
     }
     logError.value = ''
-    connectEvents(latest)
     await scrollLog()
   } catch (cause) { logError.value = cause instanceof Error ? cause.message : '无法读取日志。' }
 }
@@ -173,7 +173,12 @@ async function action(service: DashboardService, actionId: string) {
   const label = service.actions.find(item => item.id === actionId)?.label ?? actionId
   pendingActions.value.set(service.id, label)
   actionErrors.value.delete(service.id)
-  try { await runAction(service.id, actionId); await refresh(); await pollSelectedLogs() }
+  try {
+    await runAction(service.id, actionId)
+    connectEvents(lastSeq.value.get(service.id) ?? 0)
+    await refresh()
+    await pollSelectedLogs()
+  }
   catch (cause) { pendingActions.value.delete(service.id); actionErrors.value.set(service.id, `${label}失败：${cause instanceof Error ? cause.message : String(cause)}`) }
 }
 async function clearSelectedLogs() {
