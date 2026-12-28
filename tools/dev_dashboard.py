@@ -331,6 +331,11 @@ def build_specs() -> dict[str, ServiceSpec]:
     vue_root = ROOT / "3-Vue"
     twin_root = vue_root / "twin-server"
     can_root = ROOT / "1-STM32" / "can-simulator"
+    su03t_root = stm32_root / "local" / "uni_hb_m_solution"
+    su03t_sdk_root = su03t_root / "unione_lite_app_hb_m"
+    su03t_output = su03t_sdk_root / "output"
+    su03t_build_script = ROOT / "tools" / "build_su03t_local.ps1"
+    su03t_flash_script = ROOT / "tools" / "flash_su03t.ps1"
     powershell = _command("powershell.exe")
     uv = _command("uv")
     return {
@@ -381,7 +386,46 @@ def build_specs() -> dict[str, ServiceSpec]:
             required_commands=("uv",), capabilities=("start", "stop"),
             actions=(ActionSpec("restart", "重启"),),
         ),
-        "su03t": ServiceSpec("su03t", "SU-03T 语音板", "embedded"),
+        "su03t": ServiceSpec(
+            "su03t", "SU-03T 语音板", "embedded",
+            required_paths=(
+                su03t_build_script,
+                su03t_flash_script,
+                su03t_sdk_root / "build.sh",
+                su03t_sdk_root / "tools" / "scripts" / "custom_config.json",
+                su03t_root / "image_demo" / "Hummingbird-M-Update-Tool" / "UniOneUpdateTool.exe",
+            ),
+            required_commands=("powershell.exe", "wsl.exe"),
+            actions=(
+                ActionSpec(
+                    "build-release",
+                    "构建 Release",
+                    tuple(_powershell_script(su03t_build_script, "-Configuration", "Release")),
+                    timeout_seconds=900,
+                ),
+                ActionSpec(
+                    "build-debug",
+                    "构建 Debug",
+                    tuple(_powershell_script(su03t_build_script, "-Configuration", "Debug")),
+                    timeout_seconds=900,
+                ),
+                ActionSpec(
+                    "flash-whatif",
+                    "烧录预检查",
+                    tuple(_powershell_script(
+                        su03t_flash_script,
+                        "-Firmware",
+                        str(su03t_output / "uni_app_release_update.bin"),
+                        "-WhatIf",
+                    )),
+                    timeout_seconds=120,
+                ),
+            ),
+            artifact_paths=(
+                su03t_output / "uni_app_release_update.bin",
+                su03t_output / "uni_app_debug_update.bin",
+            ),
+        ),
         "android": ServiceSpec("android", "Android 车机", "mobile"),
         "vue": ServiceSpec(
             "vue", "Vue 大屏", "web", 5173, vue_root,
