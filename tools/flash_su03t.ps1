@@ -1,6 +1,7 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter()]
+    [Alias('ComPort')]
     [ValidatePattern('^COM\d+$')]
     [string]$Port,
 
@@ -160,10 +161,33 @@ try {
         throw '没有检测到串口。请先连接 USB 转串口，再重试。'
     }
     if (-not $Port) {
-        if ($availablePorts.Count -ne 1) {
-            throw "检测到多个串口（$($availablePorts -join ', ')）。请明确指定语音板端口，例如 -Port COM9。不会自动猜测端口。"
+        if ($availablePorts.Count -eq 1) {
+            $Port = $availablePorts[0]
+            Write-Host "只检测到一个串口，自动选择 $Port。"
+        } else {
+            Write-Host '检测到多个串口，请选择连接 SU-03T 的端口。'
+            for ($index = 0; $index -lt $availablePorts.Count; $index++) {
+                $portName = $availablePorts[$index]
+                $pnpName = (Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -match "\($([regex]::Escape($portName))\)" } |
+                    Select-Object -First 1 -ExpandProperty Name)
+                if ($pnpName) {
+                    Write-Host ("[{0}] {1} - {2}" -f ($index + 1), $portName, $pnpName)
+                } else {
+                    Write-Host ("[{0}] {1}" -f ($index + 1), $portName)
+                }
+            }
+            do {
+                $selection = Read-Host '输入端口编号'
+                $selectedIndex = 0
+                $validSelection = [int]::TryParse($selection, [ref]$selectedIndex) -and
+                    $selectedIndex -ge 1 -and $selectedIndex -le $availablePorts.Count
+                if (-not $validSelection) {
+                    Write-Host '编号无效，请重新输入。'
+                }
+            } while (-not $validSelection)
+            $Port = $availablePorts[$selectedIndex - 1]
         }
-        $Port = $availablePorts[0]
     }
     if ($availablePorts -notcontains $Port.ToUpperInvariant()) {
         throw "指定端口 $Port 当前不在系统串口列表中。当前端口：$($availablePorts -join ', ')"
