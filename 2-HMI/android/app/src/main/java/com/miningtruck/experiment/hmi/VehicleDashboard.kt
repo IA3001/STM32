@@ -30,6 +30,7 @@ import com.miningtruck.experiment.hmi.vision.ModelLoadState
 import com.miningtruck.experiment.hmi.vision.OverlayLabelRect
 import com.miningtruck.experiment.hmi.vision.formatOverlayLabel
 import com.miningtruck.experiment.hmi.vision.placeOverlayLabel
+import com.miningtruck.experiment.hmi.vision.projectOverlayBox
 import com.miningtruck.experiment.hmi.vision.SceneMode
 import androidx.compose.foundation.layout.RowScope
 import com.miningtruck.experiment.hmi.vision.VisionScenario
@@ -626,8 +627,8 @@ private fun DetectionOverlayCanvas(vision: VisionController, modifier: Modifier)
     val corner = with(density) { 3.dp.toPx() }
     Canvas(modifier) {
         if (vision.frameWidth <= 0 || vision.frameHeight <= 0) return@Canvas
-        val sx = size.width / vision.frameWidth
-        val sy = size.height / vision.frameHeight
+        val mirrorX = vision.sourceKind == VisionController.FRAME_SOURCE_CAMERA &&
+            vision.selection.facing == CameraFacing.FRONT
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.White.toArgb()
             this.textSize = textSize
@@ -637,21 +638,25 @@ private fun DetectionOverlayCanvas(vision: VisionController, modifier: Modifier)
         val labelHeight = fontMetrics.descent - fontMetrics.ascent + padding * 2f
         val placed = mutableListOf<OverlayLabelRect>()
         vision.overlays.forEach { box ->
-            val left = minOf(box.x1, box.x2) * sx
-            val top = minOf(box.y1, box.y2) * sy
-            val right = maxOf(box.x1, box.x2) * sx
-            val bottom = maxOf(box.y1, box.y2) * sy
+            val projected = projectOverlayBox(
+                box = box,
+                frameWidth = vision.frameWidth,
+                frameHeight = vision.frameHeight,
+                canvasWidth = size.width,
+                canvasHeight = size.height,
+                mirrorX = mirrorX,
+            )
             val strokeColor = if (box.highlighted) Color(0xFFFF5252) else Color(0xFF8BDDDC)
             drawRect(
                 color = strokeColor,
-                topLeft = Offset(left, top),
-                size = Size(maxOf(1f, right - left), maxOf(1f, bottom - top)),
+                topLeft = Offset(projected.left, projected.top),
+                size = Size(maxOf(1f, projected.width), maxOf(1f, projected.height)),
                 style = Stroke(width = if (box.highlighted) 3f else 2f),
             )
             val text = formatOverlayLabel(box.label, box.confidence)
             val textWidth = paint.measureText(text) + padding * 2f
             val labelRect = placeOverlayLabel(
-                box = OverlayLabelRect(left, top, right, bottom),
+                box = projected,
                 labelWidth = textWidth,
                 labelHeight = labelHeight,
                 canvasWidth = size.width,
