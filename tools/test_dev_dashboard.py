@@ -33,7 +33,14 @@ class DashboardRuntimeTests(unittest.TestCase):
 
     def test_unsupported_module_cannot_run_an_action(self) -> None:
         with self.assertRaises(ValueError):
-            self.runtime.start("stm32")
+            self.runtime.action("stm32", "missing")
+
+    def test_stm32_actions_expose_build_and_whatif_entries(self) -> None:
+        service = next(item for item in self.runtime.status()["services"] if item["id"] == "stm32")
+        self.assertEqual(
+            [action["id"] for action in service["actions"]],
+            ["host-test", "build", "build-bench", "flash-whatif"],
+        )
 
     def test_logs_return_only_the_tail(self) -> None:
         path = self.log_root / "vue.log"

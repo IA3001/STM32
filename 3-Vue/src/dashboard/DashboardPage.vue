@@ -49,14 +49,20 @@ async function selectService(service: DashboardService) {
   }
 }
 
-async function action(service: DashboardService, next: 'start' | 'stop') {
-  if (!service.capabilities.includes(next) || busy.value) return
+async function action(service: DashboardService, next: string) {
+  const supported = service.capabilities.includes(next) || service.actions.some(item => item.id === next)
+  if (!supported || busy.value) return
   busy.value = service.id
   notice.value = ''
   error.value = ''
   try {
     await runAction(service.id, next)
-    notice.value = `${service.label}已${next === 'start' ? '启动' : '停止'}`
+    const label = next === 'start'
+      ? '启动'
+      : next === 'stop'
+        ? '停止'
+        : service.actions.find(item => item.id === next)?.label ?? next
+    notice.value = `${service.label}已${label}`
     await refresh()
     if (selected.value) await selectService(selected.value)
   } catch (cause) {
@@ -119,6 +125,11 @@ onUnmounted(() => {
           <span v-if="service.pid">PID {{ service.pid }}</span>
           <span v-if="!service.available">{{ service.availability_reason }}</span>
         </p>
+        <div v-if="service.artifacts.length" class="service-artifacts">
+          <div v-for="artifact in service.artifacts" :key="artifact.path">
+            {{ artifact.path }} · {{ artifact.size }} bytes · {{ artifact.sha256.slice(0, 12) }}
+          </div>
+        </div>
         <div class="card-actions" @click.stop>
           <button
             type="button"
@@ -131,6 +142,14 @@ onUnmounted(() => {
             @click="action(service, 'stop')"
           >停止</button>
           <button v-if="service.port" type="button" class="quiet" @click="openService(service)">打开</button>
+          <button
+            v-for="item in service.actions"
+            :key="item.id"
+            type="button"
+            class="quiet"
+            :disabled="busy !== null"
+            @click="action(service, item.id)"
+          >{{ item.label }}</button>
         </div>
       </article>
     </section>
