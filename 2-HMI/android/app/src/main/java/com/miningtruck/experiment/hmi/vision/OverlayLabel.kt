@@ -20,6 +20,36 @@ internal data class OverlayLabelLayout(
     val rect: OverlayLabelRect,
 )
 
+
+/**
+ * Projects raw model coordinates into the displayed canvas.
+ * Analysis pixels stay unmirrored; only the presentation transform reflects a front preview.
+ */
+internal fun projectOverlayBox(
+    box: OverlayBox,
+    frameWidth: Int,
+    frameHeight: Int,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    mirrorX: Boolean,
+): OverlayLabelRect {
+    require(frameWidth > 0 && frameHeight > 0) { "frame dimensions must be positive" }
+    val minX = minOf(box.x1, box.x2).coerceIn(0f, frameWidth.toFloat())
+    val maxX = maxOf(box.x1, box.x2).coerceIn(0f, frameWidth.toFloat())
+    val minY = minOf(box.y1, box.y2).coerceIn(0f, frameHeight.toFloat())
+    val maxY = maxOf(box.y1, box.y2).coerceIn(0f, frameHeight.toFloat())
+    val displayMinX = if (mirrorX) frameWidth - maxX else minX
+    val displayMaxX = if (mirrorX) frameWidth - minX else maxX
+    val sx = canvasWidth / frameWidth.toFloat()
+    val sy = canvasHeight / frameHeight.toFloat()
+    return OverlayLabelRect(
+        left = displayMinX * sx,
+        top = minY * sy,
+        right = displayMaxX * sx,
+        bottom = maxY * sy,
+    )
+}
+
 internal fun formatOverlayLabel(label: String, confidence: Float): String {
     val cleanLabel = label.trim().ifEmpty { "unknown" }
     val normalized = if (confidence.isFinite()) confidence.coerceIn(0f, 1f) else 0f
