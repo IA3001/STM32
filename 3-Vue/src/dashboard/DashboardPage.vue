@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { clearLogs, readLogs, readStatus, runAction, subscribeEvents, warmupService } from './dashboardApi'
-import type { DashboardEvent, DashboardService } from './dashboardApi'
-import { emptyModuleLog, reduceEvents, reduceModuleLog } from './dashboardState'
+import type { DashboardEvent, DashboardLogSnapshot, DashboardService } from './dashboardApi'
+import { emptyModuleLog, reduceModuleLog } from './dashboardState'
 import type { ModuleLogState } from './dashboardState'
 
 const services = ref<DashboardService[]>([])
@@ -17,23 +17,40 @@ const autoScroll = ref(true)
 const logQuery = ref('')
 const logStream = ref<'all' | 'stdout' | 'stderr'>('all')
 const logView = ref<HTMLElement | null>(null)
+const logLimit = ref(500)
 let unsubscribe: (() => void) | undefined
-let reconnectTimer: number | undefined
 let statusPollTimer: number | undefined
 let logPollTimer: number | undefined
+let refreshInFlight: Promise<void> | undefined
+let logPollInFlight = false
+let watchingLogs = false
+let connectedModule: string | undefined
+let streamLive = false
+let scrollFrame = 0
+let eventFrame = 0
+const queuedEvents: DashboardEvent[] = []
+const timeFormatter = new Intl.DateTimeFormat(undefined, {
+  hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit',
+})
 
 const selected = computed(() => services.value.find(service => service.id === selectedId.value) ?? services.value[0])
+const pendingLabel = computed(() => {
+  const service = selected.value
+  return service?.actions.find(item => item.id === pendingActions.value.get(service.id))?.label
+})
 const selectedLog = computed(() => logs.value.get(selected.value?.id ?? '') ?? emptyModuleLog())
 const runningCount = computed(() => services.value.filter(service => service.status === 'running' || logs.value.get(service.id)?.running).length)
 const availableCount = computed(() => services.value.filter(service => service.available).length)
 const visibleEntries = computed(() => {
   const query = logQuery.value.trim().toLowerCase()
+  if (!query && logStream.value === 'all') return selectedLog.value.entries
   return selectedLog.value.entries.filter(entry => {
     const matchesStream = logStream.value === 'all' || entry.stream === logStream.value
     const matchesQuery = !query || entry.text.toLowerCase().includes(query)
     return matchesStream && matchesQuery
   })
 })
+const renderedEntries = computed(() => visibleEntries.value.slice(-logLimit.value))
 
 function tabLabel(service: DashboardService) {
   const labels: Record<string, string> = { stm32: 'STM32', can: 'CAN', su03t: '\u8bed\u97f3\u677f', android: '\u8f66\u673a', vue: 'Vue', twin: '\u5b6a\u751f' }
@@ -47,14 +64,14 @@ function statusClass(service: DashboardService) { return !service.available ? 'p
 function artifactName(path: string) { return path.split(/[\\/]/).pop() ?? path }
 function ensureLog(id: string) { if (!logs.value.has(id)) logs.value.set(id, emptyModuleLog()); return logs.value.get(id)! }
 function logStatusText() {
-  if (selectedLog.value.running) return `正在执行${selectedLog.value.action ?? '动作'}…`
+  if (selectedLog.value.action) return `正在执行 ${selectedLog.value.action}…`
   if (selectedLog.value.status === 'success') return `完成 · 退出码 ${selectedLog.value.exitCode ?? 0}`
   if (selectedLog.value.status === 'failed') return `失败 · 退出码 ${selectedLog.value.exitCode ?? -1}`
   return '等待操作'
 }
 function formatTime(timestamp: number) {
   const date = new Date(timestamp)
-  return Number.isNaN(date.getTime()) ? '--:--:--' : date.toLocaleTimeString([], { hour12: false })
+  return Number.isNaN(date.getTime()) ? '--:--:--' : timeFormatter.format(date)
 }
 function linkifyLogText(text: string) {
   const parts: Array<{ text: string; url?: string }> = []
@@ -79,78 +96,103 @@ function applyEvent(event: DashboardEvent) {
   if (event.seq !== undefined) lastSeq.value.set(event.service, event.seq)
   logs.value.set(event.service, reduceModuleLog(ensureLog(event.service), event))
   if (event.type === 'end') {
-    pendingActions.value.delete(event.service)
-    if (event.exitCode === 0) {
-      actionErrors.value.delete(event.service)
-    } else actionErrors.value.set(event.service, `动作失败（退出码 ${event.exitCode ?? -1}）`)
-    if (event.status === 'stopped') unsubscribe?.()
-    void refresh()
+    if (pendingActions.value.get(event.service) === event.action) pendingActions.value.delete(event.service)
+    if (event.exitCode === 0) actionErrors.value.delete(event.service)
+    else actionErrors.value.set(event.service, `动作失败（退出码 ${event.exitCode ?? -1}）`)
+    if (streamLive) {
+      if (event.exitCode === 0 && /^(build|flash)/.test(event.action ?? '')) void refreshArtifacts()
+      void refresh()
+    }
   }
-  void scrollLog()
+  if (!scrollFrame && autoScroll.value) {
+    scrollFrame = window.requestAnimationFrame(() => {
+      scrollFrame = 0
+      void scrollLog()
+    })
+  }
+}
+function flushEvents() {
+  if (eventFrame) window.cancelAnimationFrame(eventFrame)
+  eventFrame = 0
+  for (const event of queuedEvents.splice(0)) applyEvent(event)
+}
+function receiveEvent(event: DashboardEvent) {
+  queuedEvents.push(event)
+  if (event.type !== 'line' || document.hidden) flushEvents()
+  else if (!eventFrame) eventFrame = window.requestAnimationFrame(flushEvents)
 }
 async function refresh() {
-  try {
-    const snapshot = await readStatus()
-    services.value = snapshot.services
-    statusError.value = ''
-    if (!services.value.some(item => item.id === selectedId.value) && services.value[0]) {
-      selectedId.value = services.value[0].id
-      window.localStorage.setItem('smartmine-dashboard-selected-module', selectedId.value)
-    }
-  } catch (cause) { statusError.value = cause instanceof Error ? cause.message : '无法连接本地启动器。' }
+  if (refreshInFlight) return refreshInFlight
+  refreshInFlight = (async () => {
+    try {
+      const snapshot = await readStatus()
+      const previous = new Map(services.value.map(service => [service.id, service.artifacts]))
+      services.value = snapshot.services.map(service => ({
+        ...service, artifacts: service.artifacts ?? previous.get(service.id) ?? [],
+      }))
+      statusError.value = ''
+      if (!services.value.some(item => item.id === selectedId.value) && services.value[0]) {
+        selectedId.value = services.value[0].id
+        window.localStorage.setItem('smartmine-dashboard-selected-module', selectedId.value)
+      }
+    } catch (cause) { statusError.value = cause instanceof Error ? cause.message : '无法连接本地启动器。' }
+    finally { refreshInFlight = undefined }
+  })()
+  return refreshInFlight
 }
-function connectEvents(after = 0) {
+async function refreshArtifacts() {
+  try {
+    const { services: snapshot } = await readStatus(true)
+    for (const service of services.value) {
+      service.artifacts = snapshot.find(item => item.id === service.id)?.artifacts ?? []
+    }
+  } catch { /* Status and actions do not depend on artifact metadata. */ }
+}
+
+function applySnapshot(snapshot: DashboardLogSnapshot) {
+  const log = ensureLog(snapshot.service)
+  log.running = snapshot.running
+  log.action = snapshot.action
+  if (snapshot.action && !pendingActions.value.has(snapshot.service)) pendingActions.value.set(snapshot.service, snapshot.action)
+}
+
+function connectEvents() {
+  const serviceId = selected.value?.id
+  if (!watchingLogs || !serviceId || connectedModule === serviceId) return
   unsubscribe?.()
-  if (!selected.value) return
-  const serviceId = selected.value.id
-  unsubscribe = subscribeEvents(selected.value.id, after, applyEvent, () => {
-    unsubscribe?.()
-    pendingActions.value.delete(serviceId)
-    actionErrors.value.set(serviceId, '日志连接已断开，按钮已恢复。')
-    reconnectTimer = window.setTimeout(() => {
-      const latest = lastSeq.value.get(serviceId) ?? 0
-      if (selected.value?.id === serviceId) connectEvents(latest)
-    }, 1000)
+  flushEvents()
+  streamLive = false
+  connectedModule = serviceId
+  unsubscribe = subscribeEvents(serviceId, lastSeq.value.get(serviceId) ?? 0, receiveEvent, snapshot => {
+    if (connectedModule !== serviceId) return
+    flushEvents()
+    streamLive = true
+    applySnapshot(snapshot)
+    logError.value = ''
+    void scrollLog()
+  }, () => {
+    if (connectedModule !== serviceId) return
+    flushEvents()
+    streamLive = false
+    void pollSelectedLogs()
   })
 }
-async function loadService(service: DashboardService) {
-  try {
-    void warmupService(service.id).catch(() => {})
-    const result = await readLogs(service.id)
-    logs.value.set(service.id, reduceEvents(result.events))
-    const latest = result.latest_seq ?? result.events.at(-1)?.seq ?? 0
-    lastSeq.value.set(service.id, latest)
-    if (result.running && result.action) {
-      const runningLabel = service.actions.find(item => item.id === result.action)?.label ?? result.action
-      pendingActions.value.set(service.id, runningLabel)
-    } else {
-      pendingActions.value.delete(service.id)
-    }
-    logError.value = ''
-    await scrollLog()
-  } catch (cause) { logError.value = cause instanceof Error ? cause.message : '无法读取日志。' }
-}
 async function pollSelectedLogs() {
+  if (logPollInFlight || streamLive) return
   const service = selected.value
   if (!service) return
+  logPollInFlight = true
   try {
-    const result = await readLogs(service.id)
-    const latest = result.latest_seq ?? result.events.at(-1)?.seq ?? 0
-    const current = lastSeq.value.get(service.id) ?? 0
-    if (latest > current || !logs.value.has(service.id)) {
-      logs.value.set(service.id, reduceEvents(result.events))
-      lastSeq.value.set(service.id, latest)
-      if (result.running && result.action) {
-        const runningLabel = service.actions.find(item => item.id === result.action)?.label ?? result.action
-        pendingActions.value.set(service.id, runningLabel)
-      } else if (!result.running) {
-        pendingActions.value.delete(service.id)
-      }
-      await scrollLog()
+    const result = await readLogs(service.id, lastSeq.value.get(service.id))
+    for (const event of result.events) applyEvent(event)
+    if (selected.value?.id === service.id && !streamLive) {
+      applySnapshot(result)
+      logError.value = ''
     }
-    logError.value = ''
   } catch (cause) {
     logError.value = cause instanceof Error ? cause.message : '无法读取日志。'
+  } finally {
+    logPollInFlight = false
   }
 }
 function selectService(service: DashboardService) {
@@ -159,42 +201,40 @@ function selectService(service: DashboardService) {
   window.localStorage.setItem('smartmine-dashboard-selected-module', service.id)
   logQuery.value = ''
   logStream.value = 'all'
+  logLimit.value = 500
 }
 function actionDisabled(service: DashboardService, actionId: string) {
   if (!service.available) return true
   const pending = pendingActions.value.get(service.id)
   if (!pending) return false
-  const stopLabel = service.actions.find(item => item.id === 'stop')?.label
-  return !(actionId === 'stop' && pending !== stopLabel)
+  if (actionId === 'stop') return pending !== 'start' && pending !== 'restart'
+  if (actionId === 'stop-logcat') return pending !== 'debug-logcat'
+  return true
 }
 async function action(service: DashboardService, actionId: string) {
-  const pending = pendingActions.value.get(service.id)
-  const stopLabel = service.actions.find(item => item.id === 'stop')?.label
-  if (pending && !(actionId === 'stop' && pending !== stopLabel)) return
+  if (actionDisabled(service, actionId)) return
+  const previous = pendingActions.value.get(service.id)
   const label = service.actions.find(item => item.id === actionId)?.label ?? actionId
-  pendingActions.value.set(service.id, label)
+  pendingActions.value.set(service.id, actionId)
   actionErrors.value.delete(service.id)
-  logs.value.set(service.id, reduceModuleLog(ensureLog(service.id), {
-    service: service.id,
-    type: 'start',
-    action: actionId,
-    at: Date.now(),
-  } satisfies DashboardEvent))
   try {
-    connectEvents(lastSeq.value.get(service.id) ?? 0)
-    await runAction(service.id, actionId)
-    void refresh()
+    connectEvents()
+    const result = await runAction(service.id, actionId)
+    if (result.already_running && pendingActions.value.get(service.id) === actionId) pendingActions.value.delete(service.id)
     void pollSelectedLogs()
   }
   catch (cause) {
-    pendingActions.value.delete(service.id)
+    if (pendingActions.value.get(service.id) === actionId) {
+      if (previous && ensureLog(service.id).action === previous) pendingActions.value.set(service.id, previous)
+      else pendingActions.value.delete(service.id)
+    }
     actionErrors.value.set(service.id, `${label}失败：${cause instanceof Error ? cause.message : String(cause)}`)
     void pollSelectedLogs()
   }
 }
 async function clearSelectedLogs() {
   if (!selected.value) return
-  try { await clearLogs(selected.value.id); logs.value.set(selected.value.id, emptyModuleLog()); logError.value = '' }
+  try { await clearLogs(selected.value.id); void pollSelectedLogs(); logError.value = '' }
   catch (cause) { logError.value = cause instanceof Error ? cause.message : '无法清空日志。' }
 }
 async function copySelectedLogs() {
@@ -208,18 +248,25 @@ async function scrollLog() { await nextTick(); if (autoScroll.value && logView.v
 function buttonHint(service: DashboardService, actionId: string) { return `执行${service.label}的“${service.actions.find(item => item.id === actionId)?.label ?? actionId}”操作，输出直接来自对应脚本。` }
 function openService(service: DashboardService) { if (service.port) window.open(`http://127.0.0.1:${service.port}/`, '_blank', 'noopener') }
 
-watch(selectedId, () => { if (selected.value) void loadService(selected.value) })
-onMounted(async () => {
+watch(() => selected.value?.id, () => {
+  if (watchingLogs && selected.value) {
+    connectEvents()
+    void warmupService(selected.value.id).catch(() => {})
+  }
+})
+onMounted(() => {
   const rememberedId = window.localStorage.getItem('smartmine-dashboard-selected-module')
   if (rememberedId) selectedId.value = rememberedId
-  await refresh()
-  if (selected.value) await loadService(selected.value)
-  statusPollTimer = window.setInterval(() => { void refresh() }, 1200)
-  logPollTimer = window.setInterval(() => { void pollSelectedLogs() }, 700)
+  watchingLogs = true
+  void refresh().then(() => { if (watchingLogs) void refreshArtifacts() })
+  statusPollTimer = window.setInterval(() => { void refresh() }, 1500)
+  logPollTimer = window.setInterval(() => { void pollSelectedLogs() }, 2000)
 })
 onUnmounted(() => {
+  watchingLogs = false
   unsubscribe?.()
-  if (reconnectTimer) window.clearTimeout(reconnectTimer)
+  if (eventFrame) window.cancelAnimationFrame(eventFrame)
+  if (scrollFrame) window.cancelAnimationFrame(scrollFrame)
   if (statusPollTimer) window.clearInterval(statusPollTimer)
   if (logPollTimer) window.clearInterval(logPollTimer)
 })
@@ -262,7 +309,7 @@ onUnmounted(() => {
           <button v-for="item in selected.actions" :key="item.id" type="button" :title="buttonHint(selected, item.id)" :disabled="actionDisabled(selected, item.id)" @click="action(selected, item.id)">{{ item.label }}</button>
           <button v-if="selected.port" type="button" class="quiet" :disabled="!selected.available" @click="openService(selected)">打开页面</button>
         </div>
-        <p v-if="pendingActions.has(selected.id)" class="action-message pending-action" role="status">正在执行 {{ pendingActions.get(selected.id) }}…</p>
+        <p v-if="pendingLabel" class="action-message pending-action" role="status">正在执行 {{ pendingLabel }}…</p>
         <p v-if="actionErrors.has(selected.id)" class="action-message action-error" role="alert">{{ actionErrors.get(selected.id) }}</p>
         <p v-else-if="selected.last_error" class="action-message action-error" role="alert">上次操作失败：{{ selected.last_error }}</p>
         <div class="artifact-section">
@@ -288,17 +335,18 @@ onUnmounted(() => {
             <button type="button" :class="{ active: logStream === 'stderr' }" @click="logStream = 'stderr'">stderr</button>
           </div>
           <label class="auto-scroll"><input v-model="autoScroll" type="checkbox" /> 自动跟随</label>
-          <button type="button" class="quiet" @click="scrollLog">到底部</button>
+          <button v-if="visibleEntries.length > logLimit" type="button" class="quiet" @click="autoScroll = false; logLimit += 500">更早日志</button>
+          <button type="button" class="quiet" @click="autoScroll = true; scrollLog()">到底部</button>
           <button type="button" class="quiet" @click="copySelectedLogs">复制</button>
           <button type="button" class="quiet danger-button" @click="clearSelectedLogs">清空</button>
         </div>
         <div ref="logView" class="log-view" role="log" aria-live="polite">
-          <p v-for="(entry, index) in visibleEntries" :key="entry.at + '-' + index" class="log-line" :class="entry.stream">
+          <p v-for="entry in renderedEntries" :key="entry.id" class="log-line" :class="entry.stream" v-memo="[entry]">
             <time>{{ formatTime(entry.at) }}</time><span class="stream-label">{{ entry.stream }}</span><span class="log-text"><template v-for="(part, partIndex) in linkifyLogText(entry.text)" :key="partIndex"><a v-if="part.url" class="log-link" :href="part.url" target="_blank" rel="noopener noreferrer">{{ part.text }}</a><span v-else>{{ part.text }}</span></template></span>
           </p>
           <p v-if="!visibleEntries.length" class="empty-log">暂无匹配日志。运行模块后，脚本的 stdout 和 stderr 会实时显示在这里。</p>
         </div>
-        <footer class="log-footer"><span>日志来自本地启动器</span><span v-if="selectedLog.running" class="live-indicator"><i></i>实时接收中</span></footer>
+        <footer class="log-footer"><span role="status">{{ statusError || logError || '日志来自本地启动器' }}</span><span v-if="selectedLog.running" class="live-indicator"><i></i>实时接收中</span></footer>
       </section>
     </section>
   </main>

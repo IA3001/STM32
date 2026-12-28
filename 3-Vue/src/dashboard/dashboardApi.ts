@@ -43,10 +43,11 @@ export interface DashboardEvent {
   signal?: string | null
   status?: string
 }
-export interface DashboardLogs { service: string; events: DashboardEvent[]; latest_seq?: number; running: boolean; action: string | null }
+export interface DashboardLogSnapshot { service: string; latest_seq: number; running: boolean; action: string | null }
+export interface DashboardLogs extends DashboardLogSnapshot { events: DashboardEvent[] }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { cache: 'no-store', ...init })
+  const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...init })
   const text = await response.text()
   let body: (T & { error?: string }) | null = null
   try { body = text ? JSON.parse(text) as T & { error?: string } : null } catch {
@@ -57,19 +58,30 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body
 }
 
-export const readStatus = () => request<DashboardStatus>('/api/dashboard/status')
-export const readLogs = (service: string) => request<DashboardLogs>(`/api/dashboard/logs/${encodeURIComponent(service)}`)
-export const runAction = (service: string, action: string) => request<{ service: string; action: string; pid?: number }>('/api/dashboard/actions', {
+export const readStatus = (includeArtifacts = false) => request<DashboardStatus>('/api/dashboard/status?artifacts=' + Number(includeArtifacts))
+export const readLogs = (service: string, after?: number) => request<DashboardLogs>(
+  `/api/dashboard/logs/${encodeURIComponent(service)}${after && after > 0 ? `?after=${after}` : ''}`,
+)
+export const runAction = (service: string, action: string) => request<{ service: string; action: string; pid?: number; already_running?: boolean }>('/api/dashboard/actions', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service, action }),
 })
 export const warmupService = (service: string) => request<{ service: string; ready: boolean }>(`/api/dashboard/warmup/${encodeURIComponent(service)}`, { method: 'POST' })
 export const clearLogs = (service: string) => request<{ ok: boolean }>(`/api/dashboard/logs/${encodeURIComponent(service)}/clear`, { method: 'POST' })
 
-export function subscribeEvents(service: string, after: number, onEvent: (event: DashboardEvent) => void, onError: () => void) {
+export function subscribeEvents(
+  service: string,
+  after: number,
+  onEvent: (event: DashboardEvent) => void,
+  onSnapshot: (snapshot: DashboardLogSnapshot) => void,
+  onError: () => void,
+) {
   const source = new EventSource(`/api/dashboard/events/${encodeURIComponent(service)}?after=${after}`)
   source.onmessage = message => {
     try { onEvent(JSON.parse(message.data) as DashboardEvent) } catch { onError() }
   }
+  source.addEventListener('snapshot', message => {
+    try { onSnapshot(JSON.parse(message.data) as DashboardLogSnapshot) } catch { onError() }
+  })
   source.onerror = onError
   return () => source.close()
 }

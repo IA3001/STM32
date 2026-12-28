@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
@@ -25,8 +27,8 @@ test.after(async () => {
   if (createdFixture) await rm(distRoot, { recursive: true, force: true })
 })
 
-function startLauncher() {
-  const child = spawn(process.execPath, [launcher], { stdio: ['ignore', 'pipe', 'pipe'] })
+function startLauncher(entry = launcher) {
+  const child = spawn(process.execPath, [entry, '--no-prewarm'], { stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.setEncoding('utf8')
   child.stdout.on('data', chunk => { output += chunk })
@@ -70,7 +72,68 @@ test('exposes clear-log and event transport endpoints', async t => {
   const base = page.replace('/dashboard.html', '')
   assert.equal((await fetch(`${base}/api/dashboard/logs/stm32`)).status, 200)
   assert.equal((await fetch(`${base}/api/dashboard/logs/stm32/clear`, { method: 'POST' })).status, 200)
-  assert.equal((await fetch(`${base}/api/dashboard/events/stm32`)).headers.get('content-type'), 'text/event-stream; charset=utf-8')
+  const response = await fetch(`${base}/api/dashboard/events/stm32`)
+  assert.equal(response.headers.get('content-type'), 'text/event-stream; charset=utf-8')
+  await response.body.cancel()
+})
+
+test('streams both PowerShell outputs, runs queued stop and resumes logs by sequence', { skip: process.platform !== 'win32' }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'smartmine-launcher-'))
+  const entry = join(root, 'tools', 'dashboard-launcher.mjs')
+  const vue = join(root, '3-Vue')
+  await Promise.all([mkdir(dirname(entry)), mkdir(vue)])
+  await Promise.all([
+    copyFile(launcher, entry),
+    writeFile(join(vue, 'start.ps1'), '\uFEFF[Console]::WriteLine("开始")\nStart-Sleep -Milliseconds 200\n[Console]::Error.Write("诊断")\nexit 7'),
+    writeFile(join(vue, 'stop.ps1'), '[Console]::WriteLine("stop output")\nexit 0'),
+  ])
+  const { child, url } = startLauncher(entry)
+  t.after(async () => {
+    const closed = once(child, 'close')
+    child.kill()
+    await closed
+    await rm(root, { recursive: true, force: true })
+  })
+  const base = new URL(await url).origin
+  const post = action => fetch(`${base}/api/dashboard/actions`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ service: 'vue', action }),
+  })
+  const stream = await fetch(`${base}/api/dashboard/events/vue`, { signal: AbortSignal.timeout(10_000) })
+  const readEvents = (async () => {
+    const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader()
+    const events = []
+    let buffer = ''
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) throw new Error('Log stream closed before stop finished')
+        buffer += value
+        let separator
+        while ((separator = buffer.indexOf('\n\n')) >= 0) {
+          const record = buffer.slice(0, separator)
+          buffer = buffer.slice(separator + 2)
+          if (!record.startsWith('id: ')) continue
+          const event = JSON.parse(record.split('\ndata: ')[1])
+          events.push(event)
+          if (event.type === 'end' && event.action === 'stop') return events
+        }
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
+    }
+  })()
+  assert.equal((await post('start')).status, 200)
+  const stop = await post('stop')
+  assert.equal(stop.status, 200)
+  assert.equal((await stop.json()).queued, true)
+  const events = await readEvents
+  assert.ok(events.some(event => event.stream === 'stdout' && event.text === '开始'))
+  assert.ok(events.some(event => event.stream === 'stderr' && event.text === '诊断'))
+  assert.deepEqual(events.filter(event => event.type === 'end').map(event => [event.action, event.exitCode]), [['start', 7], ['stop', 0]])
+  const cursor = events.at(-2).seq
+  const logs = await (await fetch(`${base}/api/dashboard/logs/vue?after=${cursor}`)).json()
+  assert.deepEqual(logs.events, [events.at(-1)])
 })
 
 test('recognizes an already running twin service and skips duplicate start', async t => {

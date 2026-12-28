@@ -36,7 +36,7 @@ npm run dev
 
 入口会检查 Node.js 22+ 和 npm，按需安装依赖，构建 `3-Vue/dist`，再用系统动态分配的 `127.0.0.1` 端口打开页面。不需要 Python、PID 文件或手动维护 5678/5679。关闭启动器窗口或按 Ctrl+C 会清理由本次控制台启动的进程。
 
-页面继续调用 STM32、CAN、SU-03T、Android、Vue 和孪生模块的既有脚本。日志支持模块切换、stdout/stderr 标记、筛选、清空、自动滚动和刷新重连。脚本失败时显示错误输出与退出码，按钮会恢复可用；模块自己的端口冲突只影响该脚本。页面结果不能替代 ST-Link、USB-CAN、ADB、串口、IoTDA 或实车验收。
+页面继续调用 STM32、CAN、SU-03T、Android、Vue 和孪生模块的既有脚本。打开模块时预热 PowerShell，点击按钮立即显示受理进度。脚本的 stdout、stderr 和退出码通过持续的事件连接送到页面，连接断开后按日志序号补发。刷新会恢复上次选择的模块。日志窗口默认显示最新 500 行，搜索、复制和“更早日志”可访问本次启动器会话保留的完整输出。脚本失败时显示错误与退出码，按钮会恢复可用。模块自己的端口冲突只影响该脚本。
 
 离线仿真只需启动 Vite。在线演示先在 `3-Vue/twin-server/` 执行 `uv run --locked twin-server --mode mock`，再在 `3-Vue/` 执行 `npm ci` 和 `npm run dev`，打开 `http://127.0.0.1:5173/`。需要台架时，另行启动 [`1-STM32/can-simulator`](../1-STM32/can-simulator/README.md#网页) 的 Python 服务，再打开台架脚本给出的地址。
 

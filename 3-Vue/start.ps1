@@ -63,7 +63,7 @@ while ((Get-Date) -lt $deadline -and !$server.HasExited) {
     } catch {
         # Vite 可能仍在启动。
     }
-    Start-Sleep -Milliseconds 200
+    Start-Sleep -Milliseconds 75
 }
 
 if (!$server.HasExited) { Stop-Process -InputObject $server }

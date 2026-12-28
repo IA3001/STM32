@@ -256,6 +256,8 @@ h2 { margin: 0; font-size: 19px; letter-spacing: -.025em; }
   margin: 0;
   padding: 3px 7px;
   border-radius: 4px;
+  content-visibility: auto;
+  contain-intrinsic-size: 1.5em;
 }
 .log-line:hover { background: #14253a; }
 .log-line.stderr { color: #ffc4c4; background: rgba(105, 41, 53, .12); }
