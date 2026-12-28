@@ -7,13 +7,17 @@ param(
     [string]$DomainName,
     [string]$IamUsername,
     [string]$OutputFile,
-    [switch]$NoPush
+    [switch]$NoPush,
+    [switch]$NoBrowser
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $appId = 'com.miningtruck.experiment.hmi'
 $remoteConfig = '/sdcard/Download/deployment.local.properties'
+$iamUsersUrl = 'https://console.huaweicloud.com/iam/#/iam/users'
+$apiCredentialUrl = 'https://console.huaweicloud.com/iam/#/mine/apiCredential'
+$apiExplorerUrl = 'https://console.huaweicloud.com/apiexplorer/#/openapi/IAM/doc?api=KeystoneCreateUserTokenByPassword'
 $tempFiles = New-Object System.Collections.Generic.List[string]
 
 function Find-Adb {
@@ -84,11 +88,11 @@ function Get-SubjectToken {
         [string]$Domain,
         [string]$Username
     )
-    if (!$Domain) { $Domain = Read-Host 'Huawei Cloud account name' }
-    if (!$Username) { $Username = Read-Host 'IAM username' }
+    if (!$Domain) { $Domain = Read-Host 'Huawei Cloud account name (from IAM users/account page)' }
+    if (!$Username) { $Username = Read-Host 'IAM username (from IAM users page)' }
     if (!$Domain -or !$Username) { throw 'Huawei Cloud account name and IAM username are required.' }
 
-    $password = Read-Secret 'IAM password'
+    $password = Read-Secret 'IAM password (for the IAM user)'
     $body = @{
         auth = @{
             identity = @{
@@ -160,6 +164,22 @@ try {
         throw 'IOTDA_REGION and IOTDA_PROJECT_ID are required for automatic IAM login.'
     }
 
+    Write-Host ''
+    Write-Host 'Huawei Cloud pages for this step:' -ForegroundColor Cyan
+    Write-Host "  1) IAM users:       $iamUsersUrl"
+    Write-Host "  2) API credentials: $apiCredentialUrl"
+    Write-Host "  3) API Explorer:    $apiExplorerUrl"
+    if (!$NoBrowser) {
+        foreach ($url in @($iamUsersUrl, $apiCredentialUrl, $apiExplorerUrl)) {
+            try { Start-Process $url | Out-Null } catch { Write-Warning "Could not open browser: $url" }
+        }
+    }
+    Write-Host ''
+    Write-Host 'What to get from each page:' -ForegroundColor Yellow
+    Write-Host '  IAM users: confirm the IAM username, password, and its IoTDA permissions.'
+    Write-Host '  API credentials: confirm the Huawei Cloud account/region you are using; do not paste long-lived AK/SK here.'
+    Write-Host '  API Explorer: reference only; this script calls the token API automatically, so you do not copy X-Subject-Token.'
+    Write-Host ''
     Write-Host 'Getting IAM token and refreshing a 12-hour credential locally...'
     $tokenHeader = Get-SubjectToken -IamRegion $Region -ProjectId $projectId -Domain $DomainName -Username $IamUsername
     $body = @{
