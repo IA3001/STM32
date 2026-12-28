@@ -27,11 +27,17 @@ class DashboardRuntimeTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_status_exposes_all_dashboard_modules(self) -> None:
-        status = self.runtime.status()
+        with patch("dev_dashboard.CAN_ROOT", self.log_root):
+            status = self.runtime.status()
         self.assertEqual(
             {service["id"] for service in status["services"]},
             {"stm32", "can", "su03t", "android", "vue", "twin"},
         )
+        services = {service["id"]: service for service in status["services"]}
+        self.assertEqual(services["can"]["mode"], "virtual")
+        self.assertIn("不证明真实硬件", services["can"]["verification_label"])
+        self.assertIn(services["twin"]["mode"], ("twin-mock", "twin-live"))
+        self.assertIn("实车", services["twin"]["verification_label"])
 
     def test_unsupported_module_cannot_run_an_action(self) -> None:
         with self.assertRaises(ValueError):
@@ -49,6 +55,7 @@ class DashboardRuntimeTests(unittest.TestCase):
         with (
             patch("dev_dashboard.CAN_ROOT", self.log_root),
             patch("dev_dashboard.shutil.which", side_effect=lambda command: command),
+            patch.object(self.runtime, "_status", return_value="stopped"),
             patch.object(self.runtime, "_run_script") as run_script,
         ):
             self.runtime.action("can", "start")

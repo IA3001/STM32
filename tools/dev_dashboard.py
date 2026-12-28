@@ -88,6 +88,18 @@ def _can_start_arguments(config_path: Path) -> tuple[str, ...]:
     return arguments
 
 
+def _twin_mode(config_path: Path) -> str:
+    try:
+        with config_path.open("rb") as stream:
+            config = tomllib.load(stream)
+    except (FileNotFoundError, OSError, ValueError):
+        return "mock"
+    mode = config.get("mode", "mock")
+    if mode not in ("mock", "live"):
+        return "mock"
+    return mode
+
+
 @dataclass(frozen=True)
 class ActionSpec:
     action_id: str
@@ -112,6 +124,10 @@ class ServiceSpec:
     capabilities: tuple[str, ...] = ()
     actions: tuple[ActionSpec, ...] = ()
     artifact_paths: tuple[Path, ...] = ()
+    mode: str = "local"
+    mode_label: str = "本地"
+    source_label: str = "本地进程"
+    verification_label: str = "仅表示本地进程状态"
 
     def available(self) -> tuple[bool, str | None]:
         for required in self.required_paths:
@@ -196,6 +212,7 @@ class DashboardRuntime:
                 available, reason = spec.available()
                 managed = self._managed_process(spec.service_id)
                 result = self.last_results.get(spec.service_id, {})
+                metadata = self._metadata(spec)
                 services.append({
                     "id": spec.service_id,
                     "label": spec.label,
@@ -211,6 +228,10 @@ class DashboardRuntime:
                     "last_exit_code": result.get("exit_code"),
                     "last_error": result.get("error"),
                     "log_path": str(self._log_path(spec.service_id)),
+                    "mode": metadata["mode"],
+                    "mode_label": metadata["mode_label"],
+                    "source_label": metadata["source_label"],
+                    "verification_label": metadata["verification_label"],
                     "actions": [
                         {"id": action.action_id, "label": action.label}
                         for action in spec.actions
@@ -218,6 +239,60 @@ class DashboardRuntime:
                     "artifacts": self._artifacts(spec),
                 })
             return {"generated_at": time(), "services": services}
+
+    def _metadata(self, spec: ServiceSpec) -> dict[str, str]:
+        if spec.service_id not in ("can", "twin"):
+            return {
+                "mode": spec.mode,
+                "mode_label": spec.mode_label,
+                "source_label": spec.source_label,
+                "verification_label": spec.verification_label,
+            }
+
+        if spec.service_id == "twin":
+            twin_mode = _twin_mode(ROOT / "3-Vue" / "twin-server" / "config.local.toml")
+            if twin_mode == "live":
+                return {
+                    "mode": "twin-live",
+                    "mode_label": "孪生 Live",
+                    "source_label": "IoTDA 设备影子和命令代理",
+                    "verification_label": "能证明云端接口回执，仍需实车动作验收",
+                }
+            return {
+                "mode": "twin-mock",
+                "mode_label": "孪生 Mock",
+                "source_label": "本地内存模拟车辆",
+                "verification_label": "只证明孪生状态机，不连接 IoTDA 或实车",
+            }
+
+        config_path = CAN_ROOT / "config.local.toml"
+        try:
+            with config_path.open("rb") as stream:
+                config = tomllib.load(stream)
+        except (FileNotFoundError, OSError, ValueError):
+            config = {}
+        mode = config.get("mode", "virtual")
+        verify_port = config.get("verify_port", "")
+        if mode == "hardware":
+            source = "USB-CAN 转接器 + STM32 串口回读"
+            if verify_port in (None, ""):
+                verification = "只能证明适配器受理，不证明 STM32 已执行"
+            elif str(verify_port).lower() == "auto":
+                verification = "适配器受理 + 自动检测串口后的 STM32 回读"
+            else:
+                verification = f"适配器受理 + {str(verify_port).upper()} 的 STM32 回读"
+            return {
+                "mode": "hardware",
+                "mode_label": "真机台架",
+                "source_label": source,
+                "verification_label": verification,
+            }
+        return {
+            "mode": "virtual",
+            "mode_label": "虚拟设备",
+            "source_label": "本地内存中的模拟矿卡",
+            "verification_label": "只证明软件状态机，不证明真实硬件动作",
+        }
 
     def _ensure_action(self, spec: ServiceSpec, action: str) -> None:
         if action not in spec.capabilities:
@@ -439,6 +514,7 @@ def build_specs() -> dict[str, ServiceSpec]:
     android_apk = android_root / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
     powershell = _command("powershell.exe")
     uv = _command("uv")
+    twin_mode = _twin_mode(twin_root / "config.local.toml")
     return {
         "stm32": ServiceSpec(
             "stm32", "STM32 固件", "embedded",
@@ -479,6 +555,10 @@ def build_specs() -> dict[str, ServiceSpec]:
                 for build_dir in ("build", "build-bench")
                 for extension in ("elf", "hex", "map")
             ),
+            mode_label="本地构建",
+            mode="local-build",
+            source_label="Windows 工具链和源码",
+            verification_label="只证明固件可测试/可构建，不证明已烧录",
         ),
         "can": ServiceSpec(
             "can", "CAN 模拟器", "embedded", 8765, CAN_ROOT,
@@ -487,6 +567,10 @@ def build_specs() -> dict[str, ServiceSpec]:
             required_paths=(CAN_ROOT / "start.ps1", CAN_ROOT / "stop.ps1"),
             required_commands=("powershell.exe", "uv"), capabilities=("start", "stop"),
             actions=(ActionSpec("restart", "重启"),),
+            mode_label="CAN 台架",
+            mode="can-bench",
+            source_label="由 config.local.toml 决定虚拟或真机",
+            verification_label="以卡片中的模式和回读说明为准",
         ),
         "su03t": ServiceSpec(
             "su03t", "SU-03T 语音板", "embedded",
@@ -527,6 +611,10 @@ def build_specs() -> dict[str, ServiceSpec]:
                 su03t_output / "uni_app_release_update.bin",
                 su03t_output / "uni_app_debug_update.bin",
             ),
+            mode_label="本地构建",
+            mode="local-build",
+            source_label="WSL 中的 SU-03T SDK 和交叉编译器",
+            verification_label="只证明升级文件已生成，不证明语音板已烧录",
         ),
         "android": ServiceSpec(
             "android", "Android 车机", "mobile",
@@ -565,6 +653,10 @@ def build_specs() -> dict[str, ServiceSpec]:
                 ),
             ),
             artifact_paths=(android_apk,),
+            mode_label="Android 真机",
+            mode="android-device",
+            source_label="adb 连接的平板或车机",
+            verification_label="启动动作需要设备安装并运行 APK",
         ),
         "vue": ServiceSpec(
             "vue", "Vue 大屏", "web", 5173, vue_root,
@@ -572,12 +664,20 @@ def build_specs() -> dict[str, ServiceSpec]:
             tuple(_powershell_script(vue_root / "stop.ps1", "-Port", "5173")),
             required_paths=(vue_root / "start.ps1", vue_root / "stop.ps1"),
             required_commands=("powershell.exe",), capabilities=("start", "stop"),
+            mode_label="本地网页",
+            mode="local-web",
+            source_label="Vite 开发服务器",
+            verification_label="只证明网页进程可访问",
         ),
         "twin": ServiceSpec(
             "twin", "孪生服务", "web", 8000, twin_root,
-            (uv, "run", "--locked", "twin-server", "--mode", "mock", "--host", "127.0.0.1", "--port", "8000"),
+            (uv, "run", "--locked", "twin-server", "--mode", twin_mode, "--host", "127.0.0.1", "--port", "8000"),
             required_paths=(twin_root / "pyproject.toml",),
             required_commands=("uv",), capabilities=("start", "stop"),
+            mode_label="孪生 Mock",
+            mode="twin-mock",
+            source_label="本地内存模拟车辆",
+            verification_label="只证明孪生状态机，不连接 IoTDA 或实车",
         ),
     }
 

@@ -1,5 +1,7 @@
 # 3-Vue · 矿区仿真与数字孪生大屏
 
+虚拟模式、孪生 Mock、CAN 真机台架和实车验收的区别见[虚拟和现实链路说明](../docs/virtual-real-chain.md)。
+
 大屏使用 Vue 3、TypeScript、Vite 和 Three.js，可在矿区场景中驾驶和巡航，连接孪生服务后可查看两车遥测、派车和处理 AI 告警。离线时保留场景操作和本地车况样例。 [总项目与三端通信](../README.md) · [跨端协议契约](../docs/smartmine-contract.md)
 
 ## 启动与停止
@@ -22,7 +24,7 @@ npm run dev
 
 ## 本地开发管理大屏
 
-项目提供一个统一的本地控制入口。它会启动 Vue 页面和本地编排服务，在一个页面中显示 STM32、CAN、SU-03T、Android、Vue 和孪生服务的接入状态。页面可以启停 Vue、孪生 Mock 和 CAN 服务，也可以重启 CAN。CAN 默认使用虚拟设备，接入实板见[从管理大屏启动真机](../1-STM32/can-simulator/README.md#从管理大屏启动真机)。页面可执行 STM32 宿主测试、普通构建、台架构建和烧录 `-WhatIf` 预检查。SU-03T 可以从页面执行 Release/Debug 本地构建和 UART 烧录 `-WhatIf` 预检查。Android 车机可以从页面构建 Debug APK，启动并安装已连接设备上的应用，停止车机应用，或监听 `adb logcat` 调试日志。构建产物会显示文件名、大小和 SHA-256，其余模块显示依赖状态和待接入提示。
+项目提供一个统一的本地控制入口。它会启动 Vue 页面和本地编排服务，在一个页面中显示 STM32、CAN、SU-03T、Android、Vue 和孪生服务的接入状态。页面可以启停 Vue、孪生服务和 CAN 服务，也可以重启 CAN。孪生服务按 `twin-server/config.local.toml` 的 `mode` 启动，CAN 按 `can-simulator/config.local.toml` 选择虚拟或真机。接入实板见[从管理大屏启动真机](../1-STM32/can-simulator/README.md#从管理大屏启动真机)。页面可执行 STM32 宿主测试、普通构建、台架构建和烧录 `-WhatIf` 预检查。SU-03T 可以从页面执行 Release/Debug 本地构建和 UART 烧录 `-WhatIf` 预检查。Android 车机可以从页面构建 Debug APK，启动并安装已连接设备上的应用，停止车机应用，或监听 `adb logcat` 调试日志。构建产物会显示文件名、大小和 SHA-256，其余模块显示依赖状态和待接入提示。
 
 在仓库根目录运行：
 
