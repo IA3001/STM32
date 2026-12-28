@@ -164,10 +164,15 @@ onUnmounted(() => {
           </div>
           <span class="status-pill" :class="statusClass(service)">{{ statusText(service) }}</span>
         </div>
+        <div class="service-mode" :class="`mode-${service.mode}`">
+          <strong>{{ service.mode_label }}</strong>
+          <span>{{ service.source_label }}</span>
+        </div>
         <p class="service-detail">
           <span v-if="service.port">端口 {{ service.port }}</span>
           <span v-if="service.pid">PID {{ service.pid }}</span>
           <span v-if="!service.available">{{ service.availability_reason }}</span>
+          <span>能证明到：{{ service.verification_label }}</span>
           <span v-if="pendingActions.has(service.id)" role="status">正在{{ pendingActions.get(service.id) }}…</span>
           <span v-if="actionErrors.has(service.id)" class="action-error" role="alert">{{ actionErrors.get(service.id) }}</span>
         </p>

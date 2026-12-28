@@ -32,6 +32,11 @@ h2 { margin-bottom: 0; font-size: 22px; letter-spacing: -.02em; }
 .status-pill { padding: 5px 9px; border-radius: 999px; color: #aab6c8; background: #263446; font-size: 12px; white-space: nowrap; }
 .status-pill.running { color: #c9f7dd; background: #1a4b35; }
 .status-pill.pending { color: #f5d7a0; background: #4b3a1b; }
+.service-mode { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin-top: 14px; padding: 8px 10px; border: 1px solid #263446; border-radius: 8px; color: #aab6c8; background: #0e151f; font-size: 12px; }
+.service-mode strong { color: #dbe7f8; font-size: 13px; }
+.service-mode span { overflow-wrap: anywhere; }
+.service-mode.mode-hardware { border-color: #875f2a; background: #211b12; }
+.service-mode.mode-virtual { border-color: #315b79; }
 .service-detail { min-height: 40px; margin: 18px 0; color: #8392a8; font: 13px/1.6 "IBM Plex Mono", monospace; }
 .service-detail span { display: block; }
 .service-detail .action-error { color: #ffc4c4; overflow-wrap: anywhere; }

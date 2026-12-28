@@ -20,6 +20,10 @@ export interface DashboardService {
   last_exit_code: number | null
   last_error: string | null
   log_path: string
+  mode: string
+  mode_label: string
+  source_label: string
+  verification_label: string
   actions: DashboardAction[]
   artifacts: DashboardArtifact[]
 }
