@@ -6,7 +6,7 @@ import { emptyModuleLog, reduceEvents, reduceModuleLog } from './dashboardState'
 import type { ModuleLogState } from './dashboardState'
 
 const services = ref<DashboardService[]>([])
-const selectedId = ref('vue')
+const selectedId = ref('')
 const logs = ref(new Map<string, ModuleLogState>())
 const lastSeq = ref(new Map<string, number>())
 const pendingActions = ref(new Map<string, string>())
@@ -92,7 +92,10 @@ async function refresh() {
     const snapshot = await readStatus()
     services.value = snapshot.services
     statusError.value = ''
-    if (!services.value.some(item => item.id === selectedId.value) && services.value[0]) selectedId.value = services.value[0].id
+    if (!services.value.some(item => item.id === selectedId.value) && services.value[0]) {
+      selectedId.value = services.value[0].id
+      window.localStorage.setItem('smartmine-dashboard-selected-module', selectedId.value)
+    }
   } catch (cause) { statusError.value = cause instanceof Error ? cause.message : '无法连接本地启动器。' }
 }
 function connectEvents(after = 0) {
@@ -152,6 +155,7 @@ async function pollSelectedLogs() {
 function selectService(service: DashboardService) {
   if (selectedId.value === service.id) return
   selectedId.value = service.id
+  window.localStorage.setItem('smartmine-dashboard-selected-module', service.id)
   logQuery.value = ''
   logStream.value = 'all'
 }
@@ -190,6 +194,8 @@ function openService(service: DashboardService) { if (service.port) window.open(
 
 watch(selectedId, () => { if (selected.value) void loadService(selected.value) })
 onMounted(async () => {
+  const rememberedId = window.localStorage.getItem('smartmine-dashboard-selected-module')
+  if (rememberedId) selectedId.value = rememberedId
   await refresh()
   if (selected.value) await loadService(selected.value)
   statusPollTimer = window.setInterval(() => { void refresh() }, 1200)
