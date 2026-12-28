@@ -65,6 +65,56 @@ cmake --build build
 
 移动工作树或工具链后，用新构建目录重新生成 CMake 缓存。如果工具链打不开含中文的路径，把仓库放到全英文路径再编译。
 
+## SU-03T 本地 SDK 工具链与烧录
+
+SU-03T 使用独立的 Andes NDS32 工具链和通用 SDK。两者都需要在每台开发机上单独部署，由 Git 忽略，不提交二进制文件。工具链放在本目录的 `toolchains/Andestech/`，SDK 放在本目录的 `local/uni_hb_m_solution/`。
+
+SDK 的目录结构需要保持如下形式：
+
+```text
+1-STM32/
+  local/
+    uni_hb_m_solution/
+      unione_lite_app_hb_m/
+        build.sh
+        build/
+        tools/scripts/custom_config.json
+      image_demo/Hummingbird-M-Update-Tool/
+        UniOneUpdateTool.exe
+```
+
+从厂家下载 SDK 后，把整个 `uni_hb_m_solution` 目录解压或复制到 `1-STM32/local/`。构建前可以检查：
+
+```powershell
+Test-Path .\local\uni_hb_m_solution\unione_lite_app_hb_m\build.sh
+Test-Path .\local\uni_hb_m_solution\unione_lite_app_hb_m\tools\scripts\custom_config.json
+```
+
+准备 WSL、Python 2、32 位运行库和 Andes 工具链：
+
+```powershell
+.\setup-nds32-toolchain.ps1
+```
+
+本地编译语音板固件：
+
+```powershell
+Set-Location D:\Code\STM32\1-STM32
+.\build_su03t.ps1 -WhatIf
+.\build_su03t.ps1
+```
+
+默认只编译 release UART update 固件，并保留中间目标文件供后续增量编译。需要从头编译时加上 `-Clean`，需要同时生成 release 和 debug 时使用 `-Configuration Both`。编译产物位于 `local/uni_hb_m_solution/unione_lite_app_hb_m/output/uni_app_release_update.bin`。使用本目录的语音板烧录入口：
+
+```powershell
+Set-Location 1-STM32
+.\flash_su03t.ps1 -WhatIf
+.\flash_su03t.ps1
+```
+
+`flash.ps1` 仍然用于 STM32 战舰板的 ST-Link 烧录，`flash_su03t.ps1` 用于 SU-03T 的 UART 升级。
+烧录日志写入本目录的 `artifacts/su03t-flash/`，与本机 SDK 和工具链一样由 Git 忽略。
+
 ## 宿主测试
 
 在 `1-STM32/` 用本机 C++17 编译器运行 `test.bat` 或 `test.ps1`，无需 Arm 工具链、下载依赖、真实串口或云配置。MinGW 手动命令：
