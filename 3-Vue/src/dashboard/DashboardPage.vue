@@ -180,8 +180,8 @@ async function action(service: DashboardService, actionId: string) {
     at: Date.now(),
   } satisfies DashboardEvent))
   try {
-    await runAction(service.id, actionId)
     connectEvents(lastSeq.value.get(service.id) ?? 0)
+    await runAction(service.id, actionId)
     void refresh()
     void pollSelectedLogs()
   }
