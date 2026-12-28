@@ -16,6 +16,7 @@ const logError = ref('')
 const notice = ref('')
 const autoScroll = ref(true)
 const logQuery = ref('')
+const logStream = ref<'all' | 'stdout' | 'stderr'>('all')
 const logView = ref<HTMLElement | null>(null)
 let unsubscribe: (() => void) | undefined
 let reconnectTimer: number | undefined
@@ -26,9 +27,17 @@ const runningCount = computed(() => services.value.filter(service => service.sta
 const availableCount = computed(() => services.value.filter(service => service.available).length)
 const visibleEntries = computed(() => {
   const query = logQuery.value.trim().toLowerCase()
-  return query ? selectedLog.value.entries.filter(entry => entry.text.toLowerCase().includes(query)) : selectedLog.value.entries
+  return selectedLog.value.entries.filter(entry => {
+    const matchesStream = logStream.value === 'all' || entry.stream === logStream.value
+    const matchesQuery = !query || entry.text.toLowerCase().includes(query)
+    return matchesStream && matchesQuery
+  })
 })
 
+function tabLabel(service: DashboardService) {
+  const labels: Record<string, string> = { stm32: 'STM32', can: 'CAN', su03t: '\u8bed\u97f3\u677f', android: '\u8f66\u673a', vue: 'Vue', twin: '\u5b6a\u751f' }
+  return labels[service.id] ?? service.label
+}
 function statusText(service: DashboardService) {
   if (!service.available) return '待接入'
   return service.status === 'running' || logs.value.get(service.id)?.running ? '运行中' : '已停止'
@@ -41,6 +50,10 @@ function logStatusText() {
   if (selectedLog.value.status === 'success') return `完成 · 退出码 ${selectedLog.value.exitCode ?? 0}`
   if (selectedLog.value.status === 'failed') return `失败 · 退出码 ${selectedLog.value.exitCode ?? -1}`
   return '等待操作'
+}
+function formatTime(timestamp: number) {
+  const date = new Date(timestamp)
+  return Number.isNaN(date.getTime()) ? '--:--:--' : date.toLocaleTimeString([], { hour12: false })
 }
 function applyEvent(event: DashboardEvent) {
   const previous = lastSeq.value.get(event.service) ?? 0
@@ -88,7 +101,12 @@ async function loadService(service: DashboardService) {
     await scrollLog()
   } catch (cause) { logError.value = cause instanceof Error ? cause.message : '无法读取日志。' }
 }
-function selectService(service: DashboardService) { selectedId.value = service.id }
+function selectService(service: DashboardService) {
+  if (selectedId.value === service.id) return
+  selectedId.value = service.id
+  logQuery.value = ''
+  logStream.value = 'all'
+}
 async function action(service: DashboardService, actionId: string) {
   if (pendingActions.value.has(service.id)) return
   const label = service.actions.find(item => item.id === actionId)?.label ?? actionId
@@ -103,6 +121,14 @@ async function clearSelectedLogs() {
   try { await clearLogs(selected.value.id); logs.value.set(selected.value.id, emptyModuleLog()); logError.value = '' }
   catch (cause) { logError.value = cause instanceof Error ? cause.message : '无法清空日志。' }
 }
+async function copySelectedLogs() {
+  const content = selectedLog.value.entries.map(entry => '[' + formatTime(entry.at) + '] ' + entry.stream.toUpperCase() + ' ' + entry.text).join('\n')
+  if (!content) { notice.value = 'No logs to copy'; return }
+  try {
+    await navigator.clipboard.writeText(content)
+    notice.value = 'Logs copied to clipboard'
+  } catch { logError.value = 'Clipboard access failed. Select the log text manually.' }
+}
 async function scrollLog() { await nextTick(); if (autoScroll.value && logView.value) logView.value.scrollTop = logView.value.scrollHeight }
 function buttonHint(service: DashboardService, actionId: string) { return `执行${service.label}的“${service.actions.find(item => item.id === actionId)?.label ?? actionId}”操作，输出直接来自对应脚本。` }
 function openService(service: DashboardService) { if (service.port) window.open(`http://127.0.0.1:${service.port}/`, '_blank', 'noopener') }
@@ -115,29 +141,81 @@ onUnmounted(() => { unsubscribe?.(); if (reconnectTimer) window.clearTimeout(rec
 <template>
   <main class="dashboard-shell">
     <header class="dashboard-header">
-      <div><p class="eyebrow">SMARTMINE DEPLOYMENT CONSOLE</p><h1>项目部署管理大屏</h1><p class="subtitle">网页只负责展示和触发已有脚本；脚本的 stdout、stderr、退出码和设备回读直接显示。</p></div>
-      <div class="summary" aria-label="本地运行摘要"><span><strong>{{ runningCount }}</strong> 运行中</span><span><strong>{{ availableCount }}</strong> 已接入</span><span><strong>{{ services.length }}</strong> 模块</span></div>
+      <div class="title-block">
+        <p class="eyebrow">SMARTMINE DEPLOYMENT CONSOLE</p>
+        <h1>项目部署管理</h1>
+        <p class="subtitle">选择一个模块，查看状态、运行脚本和实时日志。</p>
+      </div>
+      <div class="summary" aria-label="本地运行摘要">
+        <span><strong>{{ runningCount }}</strong><small>运行中</small></span>
+        <span><strong>{{ availableCount }}</strong><small>已接入</small></span>
+        <span><strong>{{ services.length }}</strong><small>模块</small></span>
+      </div>
     </header>
     <p v-if="statusError" class="banner error" role="alert">状态刷新失败：{{ statusError }}</p>
     <p v-if="logError" class="banner error" role="alert">日志操作失败：{{ logError }}</p>
     <p v-if="notice" class="banner notice" role="status">{{ notice }}</p>
-    <section class="service-grid" aria-label="模块状态">
-      <article v-for="service in services" :key="service.id" class="service-card" :class="{ selected: selected?.id === service.id }" @click="selectService(service)">
-        <div class="card-heading"><div><p class="category">{{ service.category }}</p><h2>{{ service.label }}</h2></div><span class="status-pill" :class="statusClass(service)">{{ statusText(service) }}</span></div>
-        <div class="service-mode" :class="`mode-${service.mode}`"><strong>{{ service.mode_label }}</strong><span>{{ service.source_label }}</span></div>
-        <p class="service-detail"><span v-if="service.port">端口 {{ service.port }}</span><span v-if="service.pid">PID {{ service.pid }}</span><span v-if="!service.available">{{ service.availability_reason }}</span><span>能证明到：{{ service.verification_label }}</span><span v-if="pendingActions.has(service.id)" role="status">正在{{ pendingActions.get(service.id) }}…</span><span v-if="actionErrors.has(service.id)" class="action-error" role="alert">{{ actionErrors.get(service.id) }}</span><span v-else-if="service.last_error" class="action-error" role="alert">上次操作失败：{{ service.last_error }}</span></p>
-        <div v-if="service.artifacts.length" class="service-artifacts">
-          <div v-for="artifact in service.artifacts" :key="artifact.path" class="artifact-row" :title="artifact.path">
-            {{ artifactName(artifact.path) }} · {{ artifact.size }} bytes · {{ artifact.sha256.slice(0, 12) }}
-          </div>
+    <nav class="module-tabs" aria-label="部署模块">
+      <button v-for="service in services" :key="service.id" type="button" class="module-tab" :class="{ active: selected?.id === service.id }" :aria-current="selected?.id === service.id ? 'page' : undefined" @click="selectService(service)">
+        <span class="tab-dot" :class="statusClass(service)"></span><span>{{ tabLabel(service) }}</span><em>{{ statusText(service) }}</em>
+      </button>
+    </nav>
+    <section v-if="selected" class="module-workspace" :aria-label="selected.label + '模块'">
+      <article class="module-panel">
+        <div class="module-heading">
+          <div><p class="category">{{ selected.category }}</p><h2>{{ selected.label }}</h2></div>
+          <span class="status-pill" :class="statusClass(selected)">{{ statusText(selected) }}</span>
         </div>
-        <div class="card-actions" @click.stop><button v-for="item in service.actions" :key="item.id" type="button" class="quiet" :title="buttonHint(service, item.id)" :disabled="pendingActions.has(service.id) || !service.available" @click="action(service, item.id)">{{ item.label }}</button><button v-if="service.port" type="button" class="quiet open-button" :disabled="!service.available" @click="openService(service)">打开</button></div>
+        <div class="module-facts">
+          <div><span>模式</span><strong>{{ selected.mode_label }}</strong></div>
+          <div><span>来源</span><strong>{{ selected.source_label }}</strong></div>
+          <div v-if="selected.port"><span>端口</span><strong>{{ selected.port }}</strong></div>
+          <div v-if="selected.pid"><span>PID</span><strong>{{ selected.pid }}</strong></div>
+          <div v-if="!selected.available" class="fact-wide"><span>接入状态</span><strong>{{ selected.availability_reason }}</strong></div>
+        </div>
+        <div class="verification-note"><span>当前能证明到</span><strong>{{ selected.verification_label }}</strong></div>
+        <div class="module-actions" @click.stop>
+          <button v-for="item in selected.actions" :key="item.id" type="button" :title="buttonHint(selected, item.id)" :disabled="pendingActions.has(selected.id) || !selected.available" @click="action(selected, item.id)">{{ item.label }}</button>
+          <button v-if="selected.port" type="button" class="quiet" :disabled="!selected.available" @click="openService(selected)">打开页面</button>
+        </div>
+        <p v-if="pendingActions.has(selected.id)" class="action-message pending-action" role="status">正在执行 {{ pendingActions.get(selected.id) }}…</p>
+        <p v-if="actionErrors.has(selected.id)" class="action-message action-error" role="alert">{{ actionErrors.get(selected.id) }}</p>
+        <p v-else-if="selected.last_error" class="action-message action-error" role="alert">上次操作失败：{{ selected.last_error }}</p>
+        <div class="artifact-section">
+          <div class="section-label"><span>最近产物</span><span>{{ selected.artifacts.length }} 个</span></div>
+          <div v-if="selected.artifacts.length" class="artifact-list">
+            <div v-for="artifact in selected.artifacts" :key="artifact.path" class="artifact-row" :title="artifact.path">
+              <span>{{ artifactName(artifact.path) }}</span><small>{{ artifact.size }} bytes · {{ artifact.sha256.slice(0, 12) }}</small>
+            </div>
+          </div>
+          <p v-else class="muted">暂无产物记录</p>
+        </div>
       </article>
-    </section>
-    <section class="log-panel" aria-labelledby="log-title">
-      <header class="log-header"><div><p class="category">LIVE OUTPUT · {{ selectedLog.status.toUpperCase() }}</p><h2 id="log-title">{{ selected?.label ?? '选择模块' }} 日志</h2></div><div class="log-status" :class="selectedLog.status">{{ logStatusText() }}</div></header>
-      <div class="log-toolbar"><input v-model="logQuery" type="search" placeholder="筛选当前模块日志" aria-label="筛选日志" /><label><input v-model="autoScroll" type="checkbox" /> 自动滚动到底部</label><button type="button" class="quiet" @click="scrollLog">滚动到底部</button><button type="button" class="quiet" @click="clearSelectedLogs">清空日志</button></div>
-      <div ref="logView" class="log-view" role="log" aria-live="polite"><p v-for="(entry, index) in visibleEntries" :key="`${entry.at}-${index}`" class="log-line" :class="entry.stream"><span class="stream-label">{{ entry.stream }}</span><span>{{ entry.text }}</span></p><p v-if="!visibleEntries.length" class="empty-log">暂无日志。选择模块后，脚本的实时 stdout/stderr 会显示在这里；刷新页面会重新连接当前启动器。</p></div>
+      <section class="log-panel" aria-labelledby="log-title">
+        <header class="log-header">
+          <div><div class="log-title-row"><p class="category">LIVE OUTPUT</p><span class="entry-count">{{ visibleEntries.length }}/{{ selectedLog.entries.length }} 行</span></div><h2 id="log-title">{{ selected.label }}日志</h2></div>
+          <div class="log-status-block"><span class="log-status" :class="selectedLog.status">{{ logStatusText() }}</span><small v-if="selectedLog.action">动作：{{ selectedLog.action }}</small></div>
+        </header>
+        <div class="log-toolbar">
+          <label class="search-box"><span aria-hidden="true">⌕</span><input v-model="logQuery" type="search" placeholder="搜索日志内容" aria-label="搜索日志" /></label>
+          <div class="stream-filter" role="group" aria-label="日志流筛选">
+            <button type="button" :class="{ active: logStream === 'all' }" @click="logStream = 'all'">全部</button>
+            <button type="button" :class="{ active: logStream === 'stdout' }" @click="logStream = 'stdout'">stdout</button>
+            <button type="button" :class="{ active: logStream === 'stderr' }" @click="logStream = 'stderr'">stderr</button>
+          </div>
+          <label class="auto-scroll"><input v-model="autoScroll" type="checkbox" /> 自动跟随</label>
+          <button type="button" class="quiet" @click="scrollLog">到底部</button>
+          <button type="button" class="quiet" @click="copySelectedLogs">复制</button>
+          <button type="button" class="quiet danger-button" @click="clearSelectedLogs">清空</button>
+        </div>
+        <div ref="logView" class="log-view" role="log" aria-live="polite">
+          <p v-for="(entry, index) in visibleEntries" :key="entry.at + '-' + index" class="log-line" :class="entry.stream">
+            <time>{{ formatTime(entry.at) }}</time><span class="stream-label">{{ entry.stream }}</span><span class="log-text">{{ entry.text }}</span>
+          </p>
+          <p v-if="!visibleEntries.length" class="empty-log">暂无匹配日志。运行模块后，脚本的 stdout 和 stderr 会实时显示在这里。</p>
+        </div>
+        <footer class="log-footer"><span>日志来自本地启动器</span><span v-if="selectedLog.running" class="live-indicator"><i></i>实时接收中</span></footer>
+      </section>
     </section>
   </main>
 </template>
