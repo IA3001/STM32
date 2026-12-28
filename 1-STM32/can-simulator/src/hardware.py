@@ -120,8 +120,16 @@ def stm32_console(port_name):
                 raise DeviceCloseError(f"STM32 serial close failed: {error}") from error
 
 
-def read_heartbeat(port, accept, *, extended=False, detect_version=False, reject_boot=False):
-    deadline = time.monotonic() + 3
+def read_heartbeat(
+    port,
+    accept,
+    *,
+    extended=False,
+    detect_version=False,
+    reject_boot=False,
+    timeout_seconds=3,
+):
+    deadline = time.monotonic() + timeout_seconds
     pending = bytearray()
     discard_line = False
     legacy = None
@@ -162,3 +170,36 @@ def read_heartbeat(port, accept, *, extended=False, detect_version=False, reject
                     # v0.2 紧接旧兼容行输出扩展行；等一轮串口空读再判定为旧版。
                     legacy = report
     return legacy
+
+
+def find_stm32_port(timeout_seconds=1):
+    """Return the first serial port that emits a recognized STM32 heartbeat."""
+    try:
+        from serial import Serial
+        from serial.tools.list_ports import comports
+    except ImportError as error:
+        raise RuntimeError("请通过 uv 启动 CAN 台架，以加载串口回读依赖 pyserial。") from error
+
+    for info in sorted(comports(), key=lambda item: item.device):
+        port = None
+        try:
+            port = Serial(baudrate=115200, timeout=0.15)
+            port.port = info.device
+            port.dtr = False
+            port.rts = False
+            port.open()
+            port.reset_input_buffer()
+            report = read_heartbeat(
+                port,
+                lambda _: True,
+                detect_version=True,
+                timeout_seconds=timeout_seconds,
+            )
+            if report is not None:
+                return info.device
+        except (OSError, RuntimeError, ValueError):
+            pass
+        finally:
+            if port is not None and port.is_open:
+                port.close()
+    return None

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import sys
 
+from hardware import find_stm32_port
 from simulator import ACTUATOR_MODES, Truck
 
 
@@ -118,10 +119,19 @@ def main():
     actuator.add_argument("speed_limit_pct", type=int, help="20..100 percent")
     add_hardware_options(actuator)
     commands.add_parser("demo", help="Run off/on against one virtual truck and print JSON.")
+    commands.add_parser("find-port", help="Find a serial port that emits an STM32 heartbeat.")
     serve = commands.add_parser("serve", help="Serve the built Vue page on localhost.")
     serve.add_argument("--port", type=int, default=8765)
     add_hardware_options(serve)
     args = parser.parse_args()
+
+    if args.command == "find-port":
+        port = find_stm32_port()
+        if port is None:
+            print(json.dumps({"ok": False, "error": "No STM32 heartbeat found."}))
+            return 1
+        print(json.dumps({"ok": True, "port": port}))
+        return 0
 
     if args.command == "demo":
         truck = Truck()

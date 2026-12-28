@@ -22,7 +22,7 @@ npm run dev
 
 ## 本地开发管理大屏
 
-项目提供一个统一的本地控制入口。它会启动 Vue 页面和本地编排服务，在一个页面中显示 STM32、CAN、SU-03T、Android、Vue 和孪生服务的接入状态。页面可以启停 Vue、孪生 Mock 和 CAN 虚拟服务，可以重启 CAN，并执行 STM32 宿主测试、普通构建、台架构建和烧录 `-WhatIf` 预检查。SU-03T 可以从页面执行 Release/Debug 本地构建和 UART 烧录 `-WhatIf` 预检查。Android 车机可以从页面构建 Debug APK，启动并安装已连接设备上的应用，停止车机应用，或监听 `adb logcat` 调试日志。构建产物会显示文件名、大小和 SHA-256，其余模块显示依赖状态和待接入提示。
+项目提供一个统一的本地控制入口。它会启动 Vue 页面和本地编排服务，在一个页面中显示 STM32、CAN、SU-03T、Android、Vue 和孪生服务的接入状态。页面可以启停 Vue、孪生 Mock 和 CAN 服务，也可以重启 CAN。CAN 默认使用虚拟设备，接入实板见[从管理大屏启动真机](../1-STM32/can-simulator/README.md#从管理大屏启动真机)。页面可执行 STM32 宿主测试、普通构建、台架构建和烧录 `-WhatIf` 预检查。SU-03T 可以从页面执行 Release/Debug 本地构建和 UART 烧录 `-WhatIf` 预检查。Android 车机可以从页面构建 Debug APK，启动并安装已连接设备上的应用，停止车机应用，或监听 `adb logcat` 调试日志。构建产物会显示文件名、大小和 SHA-256，其余模块显示依赖状态和待接入提示。
 
 在仓库根目录运行：
 

@@ -4,7 +4,7 @@ param(
     [int]$Port = 8765,
     [switch]$Hardware,
     [string]$Dll,
-    [ValidatePattern('^COM[0-9]+$')]
+    [ValidatePattern('^(?i:COM[0-9]+|auto)')]
     [string]$VerifyPort,
     [switch]$Rebuild
 )
@@ -25,7 +25,7 @@ if ($listener -and !(Get-CanServiceProcess -Listener $listener)) {
 
 $vueDir = Join-Path $repo '3-Vue'
 if ($Rebuild -or !(Test-Path -LiteralPath (Join-Path $vueDir 'dist/can.html') -PathType Leaf)) {
-    $npm = (Get-Command npm.cmd -CommandType Application -TotalCount 1).Source
+    $npm = (Get-Command npm -CommandType Application -TotalCount 1).Source
     if (!(Test-Path -LiteralPath (Join-Path $vueDir 'node_modules/.bin/vite.cmd') -PathType Leaf)) {
         & $npm --prefix $vueDir ci
         if ($LASTEXITCODE -ne 0) { throw "Installing Vue dependencies failed (exit $LASTEXITCODE)." }
@@ -52,19 +52,34 @@ if ($Hardware) {
     }
     $dllPath = (Resolve-Path -LiteralPath $Dll).ProviderPath
     $serveArgs += '--mode', 'hardware', '--dll', ('"{0}"' -f $dllPath)
-    if ($VerifyPort) { $serveArgs += '--verify-port', $VerifyPort }
 }
 
 $uv = Get-Command uv.exe -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
 if (!$uv) { throw 'Install uv and add it to PATH.' }
 $python = & $uv.Source run --locked --project $canRoot python -E -c 'import sys; print(sys.executable)'
 if ($LASTEXITCODE -ne 0 -or !$python) { throw 'uv could not prepare the CAN simulator Python environment.' }
+if ($Hardware -and $VerifyPort -eq 'auto') {
+    $probe = & $uv.Source run --locked --project $canRoot python -E (Join-Path $canRoot 'src/can_tool.py') find-port
+    if ($LASTEXITCODE -ne 0 -or !$probe) {
+        throw 'No STM32 heartbeat port found. Power on the board and check the serial connection.'
+    }
+    try { $detectedPort = ($probe | ConvertFrom-Json).port } catch {
+        throw "Serial port auto-detection returned invalid JSON: $probe"
+    }
+    if (!$detectedPort -or $detectedPort -notmatch '^COM[0-9]+') {
+        throw "No STM32 heartbeat port found: $probe"
+    }
+    Write-Host "Detected STM32 serial port: $detectedPort"
+    $VerifyPort = $detectedPort
+}
+if ($Hardware -and $VerifyPort) { $serveArgs += '--verify-port', $VerifyPort }
 
 $logDir = Join-Path $canRoot '.runtime'
 $null = New-Item -ItemType Directory -Path $logDir -Force
 $log = Join-Path $logDir "serve-$Port.log"
+$outputLog = Join-Path $logDir "serve-$Port.stdout.log"
 $server = Start-Process -FilePath $python -ArgumentList $serveArgs -WorkingDirectory $repo `
-    -WindowStyle Hidden -RedirectStandardError $log -PassThru
+    -WindowStyle Hidden -RedirectStandardOutput $outputLog -RedirectStandardError $log -PassThru
 
 $deadline = (Get-Date).AddSeconds(10)
 while ((Get-Date) -lt $deadline -and !$server.HasExited) {
