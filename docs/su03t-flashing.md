@@ -26,14 +26,44 @@ C:\Users\N\.codex\worktrees\abd1\STM32\tools\flash_su03t.ps1
 
 ## 使用厂家 SDK 构建
 
-SDK 目录中的 `tools/scripts/custom_config.json` 已包含“欢迎使用智慧矿卡”。SDK 的 `build.sh update` 会先生成资源，再编译固件，最后产生：
+这个 SDK 是通用工程，不是一个产品对应一个 SDK。产品差异放在 SDK 内的 `tools/scripts/custom_config.json`、资源文件和 `user/` 代码中。当前 SDK 的配置已经包含“欢迎使用智慧矿卡”。
+
+仓库提供本地构建入口。它会检查 SDK 结构、读取启动语音配置，在 WSL 中调用 SDK 的 `build.sh update`，最后定位 UART 升级产物：
 
 ```text
 output/uni_app_release.bin
 output/uni_app_release_update.bin
 ```
 
-在 SDK 提供的 Linux 构建环境中执行：
+先做依赖检查，不修改 SDK：
+
+```powershell
+Set-Location D:\Code\STM32
+.\tools\build_su03t_local.ps1 -WhatIf
+```
+
+依赖齐全后本地编译：
+
+```powershell
+.\tools\build_su03t_local.ps1
+```
+
+编译并在编译完成后进入烧录流程：
+
+```powershell
+.\tools\build_su03t_local.ps1 -Flash
+```
+
+需要指定另一个通用 SDK 或配置文件时：
+
+```powershell
+.\tools\build_su03t_local.ps1 `
+  -SdkPath 'D:\path\to\unione_lite_app_hb_m' `
+  -ConfigPath 'D:\path\to\custom_config.json' `
+  -Flash
+```
+
+构建入口等价于 SDK 自带的 Linux 命令：
 
 ```bash
 cd /path/to/unione_lite_app_hb_m
@@ -41,15 +71,21 @@ export CROSS_COMPILE=/opt/Andestech/BSPv422/toolchains/nds32le-elf-mculib-v3s/bi
 bash build.sh update
 ```
 
-然后把生成的 `output/uni_app_release_update.bin` 交给本页的烧录脚本：
+本地环境需要 WSL 发行版、bash、make、Python 2 和 Andes NDS32 交叉编译器。脚本默认检查：
+
+```text
+/opt/Andestech/BSPv422/toolchains/nds32le-elf-mculib-v3s/bin/nds32le-elf-gcc
+```
+
+当前机器已确认 SDK、bash 和 make 存在，但 WSL 中没有 Python 2 和 Andes NDS32 工具链。因此当前可以完成自动预检查，安装这两个依赖后即可执行本地编译。现有 `D:\Code\STM32\local\jx_firm\jx_su_03t_release_update.bin` 仍是厂家基础固件，不能替代本地构建产物。
+
+编译产物可以直接交给烧录脚本：
 
 ```powershell
 .\tools\flash_su03t.ps1 `
-  -Firmware 'D:\path\to\unione_lite_app_hb_m\output\uni_app_release_update.bin' `
+  -Firmware 'D:\Code\STM32\local\uni_hb_m_solution\unione_lite_app_hb_m\output\uni_app_release_update.bin' `
   -WhatIf
 ```
-
-这份 SDK 的 `res_build_tool.py` 是 Python 2 语法，构建机还需要 Andes NDS32 交叉编译器。当前 Windows 本机只有 Python 3，WSL 中也没有 `/opt/Andestech` 工具链，因此本机暂时不能直接编译 SDK。没有这两个依赖时，继续烧录 `jx_su_03t_release_update.bin` 不会带入定制语音。
 
 官方基础工具目录可以使用下面的路径：
 
