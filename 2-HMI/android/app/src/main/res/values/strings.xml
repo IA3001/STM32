@@ -67,6 +67,7 @@
     <string name="twin_http_status">%1$s（HTTP %2$d）</string>
     <string name="twin_refresh">刷新孪生连接</string>
     <string name="command_status_label">回执状态</string>
+    <string name="command_readback_label">车端回读</string>
     <string name="last_command_label">最近命令</string>
     <string name="truck_id">车号</string>
     <string name="twin_url">孪生地址</string>
@@ -95,13 +96,19 @@
     <string name="command_section_policy">边缘策略</string>
     <string name="command_idle">暂无执行回执</string>
     <string name="command_waiting">等待车辆确认…</string>
-    <string name="command_confirmed">车辆已确认</string>
+    <string name="command_confirmed">云端命令回执已确认</string>
     <string name="command_unconfirmed">未确认执行，请检查车辆在线状态和物模型</string>
     <string name="command_rejected">车辆拒绝执行（result_code=%1$d）</string>
     <string name="command_offline">设备离线，命令未送达</string>
     <string name="command_timeout">设备在 20 秒内没有回执</string>
     <string name="command_forbidden">IAM 身份缺少命令下发权限</string>
     <string name="command_http_status">%1$s（HTTP %2$d）</string>
+    <string name="command_readback_idle">暂无车端回读</string>
+    <string name="command_readback_pending">云端已回执，等待 STM32 属性回读</string>
+    <string name="command_readback_confirmed">STM32 属性回读与命令一致</string>
+    <string name="command_readback_simulated">本地车辆模拟回读</string>
+    <string name="command_readback_mismatch">STM32 回读与命令不一致</string>
+    <string name="command_readback_unavailable">暂时无法读取 STM32 属性</string>
     <string name="ambient_on_confirmed">车辆已确认开灯</string>
     <string name="ambient_off_confirmed">车辆已确认关灯</string>
     <string name="ambient_unconfirmed">未确认执行，请检查车辆在线状态和物模型</string>

@@ -112,6 +112,10 @@ function lockMotor() {
   void submit({ kind: 'motion', armed: false, throttle: 0, steer: 0, ttl_100ms: 1 }, '急停 / 锁定')
 }
 
+function stopMotor() {
+  void submit({ kind: 'motion', armed: true, throttle: 0, steer: 0, ttl_100ms: 1 }, '停车')
+}
+
 function testMotion() {
   if (!inRange(throttle.value, -100, 100) || !inRange(steer.value, -100, 100) || !inRange(ttl.value, 1, 20)) return
   void submit({ kind: 'motion', armed: true, throttle: throttle.value, steer: steer.value, ttl_100ms: ttl.value }, '解锁 / 运动')
@@ -185,6 +189,7 @@ async function submit(request: CanCommand, command: string) {
               <label>TTL × 100 ms<input v-model.number="ttl" type="number" min="1" max="20" step="1" required /></label>
             </div>
             <div class="button-row">
+              <button type="button" :disabled="busy || !selected" @click="stopMotor">停车</button>
               <button type="button" :disabled="busy || !selected" @click="lockMotor">急停 / 锁定</button>
               <button type="submit" class="primary" :disabled="busy || !selected || !motionValid">解锁 / 运动</button>
             </div>

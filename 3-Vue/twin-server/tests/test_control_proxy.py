@@ -22,6 +22,10 @@ def test_control_proxy_mock_applies_motion_and_echoes_paras(twin):
     assert body["result_code"] == 0
     assert body["response_paras"] == {"throttle": 40, "steer": 0, "duration_ms": 300}
     assert body["completed_at"].endswith("Z")
+    assert body["execution"]["delivery_status"] == "accepted"
+    assert body["execution"]["readback_status"] == "simulated"
+    assert body["execution"]["physical_status"] == "simulated"
+    assert body["execution"]["telemetry"]["MotorArmed"] is True
 
     demo = twin.get("/api/v1/fleet").json()["trucks"][0]
     assert demo["telemetry"]["SpeedPct"] == 40

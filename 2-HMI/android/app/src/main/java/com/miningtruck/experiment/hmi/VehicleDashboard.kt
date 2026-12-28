@@ -960,6 +960,7 @@ private fun ControlsPanel(cloud: VehicleCloudViewModel) {
     Panel {
         val statusLine = commandStatus(cloud)
         InfoLine(stringResource(R.string.command_status_label), statusLine)
+        InfoLine(stringResource(R.string.command_readback_label), stringResource(cloud.commandReadbackStatus))
         cloud.commandLabelRes?.let { label ->
             HorizontalDivider()
             InfoLine(stringResource(R.string.last_command_label), stringResource(label))

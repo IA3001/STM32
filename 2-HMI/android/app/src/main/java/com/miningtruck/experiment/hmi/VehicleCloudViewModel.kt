@@ -62,6 +62,9 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     @get:StringRes
     var commandStatus by mutableStateOf(R.string.command_idle)
         private set
+    @get:StringRes
+    var commandReadbackStatus by mutableStateOf(R.string.command_readback_idle)
+        private set
     var commandLabelRes by mutableStateOf<Int?>(null)
         private set
     var commandResultCode by mutableStateOf<Int?>(null)
@@ -209,6 +212,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             val result = sampleVehicle.send(command) as GatewayResult.Success
             sampleReading = sampleVehicle.telemetry
             applyReceipt(command, result.value)
+            commandReadbackStatus = R.string.command_readback_simulated
             return
         }
         val activeGateway = gateway ?: return
@@ -216,6 +220,8 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         if (command is VehicleCommand.AmbientStrip) lampCheck = null
         val sent = java.time.Instant.now()
         commandStatus = R.string.command_waiting
+        commandReadbackStatus = R.string.command_readback_pending
+        val previousSample = cloudTelemetry?.sampledAt
         val requestGeneration = generation
         viewModelScope.launch {
             try {
@@ -223,6 +229,11 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
                     is GatewayResult.Success -> {
                         if (requestGeneration != generation) return@launch
                         applyReceipt(command, result.value)
+                        if (result.value == CommandReceipt.Confirmed) {
+                            readCommandReadback(activeGateway, command, previousSample, requestGeneration)
+                        } else {
+                            commandReadbackStatus = R.string.command_readback_unavailable
+                        }
                         if (command is VehicleCommand.AmbientStrip && result.value == CommandReceipt.Confirmed) {
                             lampCheck = LampReadback(command.on, sent, cloudTelemetry?.sampledAt)
                         }
@@ -236,10 +247,12 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
                             404 -> R.string.cloud_device_not_found
                             else -> R.string.cloud_request_error
                         }
+                        commandReadbackStatus = R.string.command_readback_unavailable
                     }
                     is GatewayResult.TransportError -> {
                         if (requestGeneration == generation) {
                             commandStatus = R.string.command_unconfirmed
+                            commandReadbackStatus = R.string.command_readback_unavailable
                         }
                     }
                 }
@@ -256,6 +269,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         this.sampleReading = sampleVehicle.telemetry
         commandLabelRes = null
         commandStatus = R.string.command_idle
+        commandReadbackStatus = R.string.command_readback_idle
         commandResultCode = null
         commandHttpStatus = null
     }
@@ -276,6 +290,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         httpStatus = null
         commandLabelRes = null
         commandStatus = R.string.command_idle
+        commandReadbackStatus = R.string.command_readback_idle
         commandResultCode = null
         commandHttpStatus = null
         currentTask = null
@@ -378,6 +393,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         busy = false
         commandLabelRes = null
         commandStatus = R.string.command_idle
+        commandReadbackStatus = R.string.command_readback_idle
         commandResultCode = null
         commandHttpStatus = null
         if (persist) configStore.save(config)
@@ -470,6 +486,44 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
                 else -> R.string.command_unconfirmed
             }
         }
+    }
+
+    private suspend fun readCommandReadback(
+        activeGateway: VehicleGateway,
+        command: VehicleCommand,
+        previousSample: String?,
+        requestGeneration: Int,
+    ) {
+        val result = withContext(Dispatchers.IO) { activeGateway.readTelemetry() }
+        if (requestGeneration != generation) return
+        val reading = (result as? GatewayResult.Success)?.value
+        val incoming = shadowTime(reading?.sampledAt)
+        val previous = shadowTime(previousSample)
+        val fresh = reading != null && incoming != null && (previous == null || incoming.isAfter(previous))
+        commandReadbackStatus = when {
+            reading == null && result is GatewayResult.Success -> R.string.command_readback_pending
+            reading == null -> R.string.command_readback_unavailable
+            !fresh -> R.string.command_readback_pending
+            matchesCommandReadback(command, reading) -> {
+                cloudTelemetry = reading
+                R.string.command_readback_confirmed
+            }
+            else -> {
+                cloudTelemetry = reading
+                R.string.command_readback_mismatch
+            }
+        }
+    }
+
+    private fun matchesCommandReadback(command: VehicleCommand, reading: VehicleTelemetry): Boolean = when (command) {
+        is VehicleCommand.CarEnable -> reading.motorArmed == command.armed &&
+            (command.armed || reading.speedPct == 0)
+        is VehicleCommand.VehicleMotion -> {
+            if (reading.safetyHold || !reading.motorArmed) false
+            else if (command.throttle == 0) reading.speedPct == 0
+            else reading.speedPct != 0 && (reading.speedPct > 0) == (command.throttle > 0)
+        }
+        else -> true
     }
 
     private companion object {

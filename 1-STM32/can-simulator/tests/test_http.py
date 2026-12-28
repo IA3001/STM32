@@ -75,6 +75,15 @@ def test_virtual_motion_encodes_signed_commands_and_can_lock(request_can):
     assert (result["armed"], result["throttle"], result["steer"]) == (False, 0, 0)
 
 
+def test_virtual_stop_zeroes_output_without_locking_motor(request_can):
+    assert request_can("motion", {"armed": True, "throttle": 55, "steer": 10, "ttl_100ms": 5})[0] == HTTPStatus.OK
+    status, result = request_can("motion", {"armed": True, "throttle": 0, "steer": 0, "ttl_100ms": 1})
+    assert status == HTTPStatus.OK
+    assert result["frame"]["data"] == "01000001"
+    assert (result["armed"], result["throttle"], result["steer"]) == (True, 0, 0)
+    assert request_can("status")[1]["virtual"]["armed"] is True
+
+
 def test_virtual_actuator_applies_limit_and_latches_alarm(request_can):
     motion = {"armed": True, "throttle": 60, "steer": 20, "ttl_100ms": 5}
     load = {"actuator_mode": "LOAD", "alarm": False, "speed_limit_pct": 40}

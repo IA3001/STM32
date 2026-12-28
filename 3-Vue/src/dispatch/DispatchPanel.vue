@@ -85,7 +85,16 @@ function release() {
 function control(name: CommandName, parameters: Record<string, unknown>) {
   void run(async () => {
     const response = await props.api.controlProxy(selected.value, name, parameters)
-    return `${response.command_name} · 回执 ${response.result_code} · ${response.completed_at}`
+    const execution = response.execution
+    if (!execution) return `${response.command_name} · 回执 ${response.result_code} · ${response.completed_at}`
+    const readback = {
+      simulated: '本地模拟回读',
+      confirmed: '车端属性已回读',
+      pending: '等待车端属性回读',
+      not_applicable: '未产生回读',
+    }[execution.readback_status]
+    const physical = execution.physical_status === 'simulated' ? '实物动作=模拟' : '实物动作待现场确认'
+    return `${response.command_name} · 云端回执 ${response.result_code} · ${readback} · ${physical}`
   })
 }
 
