@@ -20,6 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import com.miningtruck.experiment.hmi.vision.CameraFacing
+import com.miningtruck.experiment.hmi.vision.ModelLoadState
 import com.miningtruck.experiment.hmi.vision.SceneMode
 import androidx.compose.foundation.layout.RowScope
 import com.miningtruck.experiment.hmi.vision.VisionScenario
@@ -429,7 +430,7 @@ private fun VisionControlRail(
     modifier: Modifier,
 ) {
     Column(
-        modifier = modifier,
+        modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         CompactPanel(color = bannerColor) {
@@ -498,30 +499,41 @@ private fun VisionControlRail(
             }
         }
         CompactPanel {
-            Text(stringResource(R.string.vision_scenario), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                ModeButton(R.string.scenario_adas, vision.scenario == VisionScenario.ADAS) {
-                    vision.selectScenario(VisionScenario.ADAS)
-                }
-                ModeButton(R.string.scenario_dms, vision.scenario == VisionScenario.DMS) {
-                    vision.selectScenario(VisionScenario.DMS)
-                }
-                ModeButton(R.string.scenario_helmet, vision.scenario == VisionScenario.HELMET) {
-                    vision.selectScenario(VisionScenario.HELMET)
-                }
+            Text("检测能力（可同时启用）", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CapabilitySwitch("ADAS 矿道", VisionScenario.ADAS in vision.enabledScenarios) {
+                vision.toggleCapability(VisionScenario.ADAS)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                androidx.compose.material3.Switch(
-                    checked = vision.usesYolo11,
-                    onCheckedChange = { vision.toggleModel() },
-                )
-                Text(if (vision.usesYolo11) "YOLO11" else "YOLOv8", style = MaterialTheme.typography.bodySmall)
+            CapabilitySwitch("DMS 驾驶", VisionScenario.DMS in vision.enabledScenarios) {
+                vision.toggleCapability(VisionScenario.DMS)
+            }
+            CapabilitySwitch("HELMET 安全帽", VisionScenario.HELMET in vision.enabledScenarios) {
+                vision.toggleCapability(VisionScenario.HELMET)
             }
             Text(
-                text = "切换画面来源保留场景、模型开关、车辆和任务",
+                text = "检测能力可同时启用；切换不会改变画面源、车辆或任务",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+        CompactPanel {
+            Text("统一模型状态", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = "${vision.modelProfile.displayName} · ${vision.modelProfile.version}",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = "${vision.modelProfile.format} · ${vision.modelProfile.inputShape} → ${vision.modelProfile.outputShape}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            val modelState = when (vision.modelLoadState) {
+                ModelLoadState.IDLE -> "未开始"
+                ModelLoadState.LOADING -> "加载中"
+                ModelLoadState.READY -> "就绪"
+                ModelLoadState.ERROR -> "错误"
+            }
+            Text("状态：$modelState", color = if (vision.modelLoadState == ModelLoadState.ERROR) Color(0xFFFF8779) else MaterialTheme.colorScheme.primary)
+            vision.modelError?.let { Text(it, color = Color(0xFFFF8779), style = MaterialTheme.typography.bodySmall) }
         }
         CompactPanel {
             Text(
@@ -700,6 +712,18 @@ private fun SourceCellButton(label: String, active: Boolean, modifier: Modifier,
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelMedium,
         )
+    }
+}
+
+@Composable
+private fun CapabilitySwitch(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        androidx.compose.material3.Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

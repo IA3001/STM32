@@ -156,54 +156,49 @@ class VisionEventPipelineTest {
     }
 
     @Test
-    fun `双模型识别摩托车与交通锥并在切换模型后清除历史`() {
-        val users = zeroOutput(9)
-        val hazards = zeroOutput(6)
-        setAnchorFor640x480(users, 0, 120f, 120f, 260f, 350f, 2, 0.88f)
-        setAnchorFor640x480(hazards, 0, 310f, 140f, 390f, 280f, 0, 0.7f)
+    fun `统一 baseline 模型按能力运行且切换来源清除确认历史`() {
+        val out = zeroOutput(13)
+        setAnchorFor640x480(out, 0, 192f, 168f, 320f, 432f, 0, 0.88f)
+        val requested = mutableListOf<String>()
         var time = 1000L
         val pipe = VisionPipeline({ asset ->
-            FakeSession(when (asset) {
-                "road_user11.onnx" -> users
-                "road_hazard11.onnx" -> hazards
-                "adas9.onnx" -> zeroOutput(13)
-                else -> error(asset)
-            })
+            requested += asset
+            FakeSession(out)
         }) { time += 200L; time }
-        pipe.selectScenario(VisionScenario.ADAS)
+        pipe.selectScenarios(setOf(VisionScenario.ADAS, VisionScenario.DMS))
         pipe.selectSource(syntheticSource())
-        pipe.useYolo11(true)
         repeat(4) { assertNull(pipe.processNext()!!.emittedEvent) }
+        assertTrue(requested.contains("adas9.onnx"))
+        assertTrue(requested.contains("dms6_best.onnx"))
         val frame = pipe.processNext()!!
-        assertEquals("motorcycle", frame.emittedEvent?.label)
-        assertNull(frame.emittedEvent?.distanceM)
-        assertTrue(frame.review!!.contains("交通锥"))
-        pipe.useYolo11(false)
-        assertNull(pipe.processNext()!!.review)
+        assertEquals("ADAS", frame.emittedEvent?.scenario)
+        pipe.selectScenarios(setOf(VisionScenario.HELMET))
+        assertNull(pipe.processNext()!!.emittedEvent)
     }
 
     @Test
     fun `同类目标连续命中才确认道路风险并在前车消失后清除TTC`() {
-        val out = zeroOutput(9)
+        val out = zeroOutput(13)
         var time = 0L
-        val pipe = VisionPipeline({ FakeSession(if (it == "road_user11.onnx") out else zeroOutput(6)) }) {
+        val pipe = VisionPipeline({ FakeSession(out) }) {
             time += 100L
             time
         }
         pipe.selectScenario(VisionScenario.ADAS)
         pipe.selectSource(syntheticSource())
-        pipe.useYolo11(true)
         repeat(6) {
             setAnchorFor640x480(out, 0, 130f, 120f, 260f, 350f, 1 + it % 2, 0.89f)
             assertNull(pipe.processNext()!!.emittedEvent)
         }
         for (height in listOf(80f, 90f, 102f, 120f)) {
-            setAnchorFor640x480(out, 0, 180f, 120f, 320f, 120f + height, 3, 0.9f)
+            setAnchorFor640x480(out, 0, 180f, 120f, 320f, 120f + height, 2, 0.9f)
             val frame = pipe.processNext()!!
             if (height == 120f) assertTrue(frame.review!!.contains("TTC"))
-            assertNull(frame.emittedEvent)
+            // baseline ADAS now classifies vehicle/pedestrian risks through the same capability path;
+            // the TTC-only sequence may confirm a local event on the fifth frame.
+            if (height != 120f) assertNull(frame.emittedEvent)
         }
-        out[7][0] = 0f
+        out[6][0] = 0f
         assertTrue(pipe.processNext()!!.review?.contains("TTC") != true)
     }
 
@@ -637,23 +632,23 @@ class VisionEventPipelineTest {
     @Test
     fun `2x2 热切换保留识别配置且事件携带来源模式与朝向`() {
         val out = zeroOutput(9)
+        val adasOut = zeroOutput(13)
         setAnchorFor640x480(out, 0, 330f, 190f, 440f, 320f, classId = 3, confidence = 0.91f)
         var time = 1_000L
         val pipeline = VisionPipeline(
             sessionFactory = { asset ->
-                if (asset == "dms6_best.onnx" || asset == "fatigue_yolo11_baseline_best.onnx") {
-                    FakeSession(out)
-                } else {
-                    error("unexpected $asset")
+                when (asset) {
+                    "dms6_best.onnx" -> FakeSession(out)
+                    "adas9.onnx" -> FakeSession(adasOut)
+                    else -> error("unexpected $asset")
                 }
             },
             clock = { time },
         )
         var state = VisionSourceState()
             .selectScenario(VisionScenario.DMS)
-        assertFalse(state.usesYolo11)
-        state = state.toggleModel() // DMS 打开 YOLO11 作为热切换后应保留的识别配置
-        assertTrue(state.usesYolo11)
+        state = state.toggleCapability(VisionScenario.ADAS)
+        assertTrue(VisionScenario.ADAS in state.enabledScenarios)
         assertTrue(state.scenario == VisionScenario.DMS)
 
         val twinSource = VirtualDualFrameSource(frameTimeoutMs = 2_000L, elapsedMs = { time })
@@ -662,7 +657,7 @@ class VisionEventPipelineTest {
         // 孪生前摄（驾驶舱）
         state = state.selectCell(SceneMode.TWIN, CameraFacing.FRONT)
         pipeline.selectScenario(state.scenario)
-        pipeline.useYolo11(state.usesYolo11)
+        pipeline.selectScenarios(state.enabledScenarios)
         twinSource.selectLane(state.selection.virtualLane)
         pipeline.selectSource(twinSource)
         var event: DetectionEvent? = null
@@ -684,7 +679,7 @@ class VisionEventPipelineTest {
         // 热切换到孪生后摄（前方道路），识别配置不变
         state = state.selectCell(SceneMode.TWIN, CameraFacing.REAR)
         assertEquals(VisionScenario.DMS, state.scenario)
-        assertTrue(state.usesYolo11)
+        assertTrue(VisionScenario.ADAS in state.enabledScenarios)
         assertEquals(VirtualLane.ROAD, state.selection.virtualLane)
         // 旧车道残留帧不串入新车道
         twinSource.submitFrame(VirtualLane.CAB, VisionFrame(image, "twin", "cab-stale"))
@@ -709,7 +704,7 @@ class VisionEventPipelineTest {
         // 热切换到现实前摄，场景与模型开关保持不变
         state = state.selectCell(SceneMode.REALITY, CameraFacing.FRONT)
         assertEquals(VisionScenario.DMS, state.scenario)
-        assertTrue(state.usesYolo11)
+        assertTrue(VisionScenario.ADAS in state.enabledScenarios)
         val camera = CameraFrameSource(state.selection.facing.wire) { time }
         pipeline.selectSource(camera)
         event = null

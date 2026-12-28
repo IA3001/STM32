@@ -16,6 +16,7 @@ import com.miningtruck.experiment.hmi.vision.CameraXFrameBinder
 import com.miningtruck.experiment.hmi.vision.FrameOutcome
 import com.miningtruck.experiment.hmi.vision.FrameSource
 import com.miningtruck.experiment.hmi.vision.LocalAlarmAlert
+import com.miningtruck.experiment.hmi.vision.ModelLoadState
 import com.miningtruck.experiment.hmi.vision.OnnxYoloSession
 import com.miningtruck.experiment.hmi.vision.OverlayBox
 import com.miningtruck.experiment.hmi.vision.RawImage
@@ -23,6 +24,8 @@ import com.miningtruck.experiment.hmi.vision.SampleFrameSource
 import com.miningtruck.experiment.hmi.vision.SamplePlayback
 import com.miningtruck.experiment.hmi.vision.SceneMode
 import com.miningtruck.experiment.hmi.vision.SourceSelection
+import com.miningtruck.experiment.hmi.vision.UnifiedModelProfile
+import com.miningtruck.experiment.hmi.vision.UnifiedModelRegistry
 import com.miningtruck.experiment.hmi.vision.VirtualDualFrameSource
 import com.miningtruck.experiment.hmi.vision.VirtualLane
 import com.miningtruck.experiment.hmi.vision.VisionFrame
@@ -82,7 +85,7 @@ internal class VisionController(
     var state by mutableStateOf(VisionSourceState())
         private set
     val scenario: VisionScenario get() = state.scenario
-    val usesYolo11: Boolean get() = state.usesYolo11
+    val enabledScenarios: Set<VisionScenario> get() = state.enabledScenarios
     val sourceKind: String get() = state.sourceKind.wire
     val selection: SourceSelection get() = state.selection
     val usingSample: Boolean get() = state.usingSample
@@ -95,6 +98,11 @@ internal class VisionController(
 
     var loading by mutableStateOf(false)
         private set
+    var modelLoadState by mutableStateOf(ModelLoadState.IDLE)
+        private set
+    var modelError by mutableStateOf<String?>(null)
+        private set
+    val modelProfile: UnifiedModelProfile get() = UnifiedModelRegistry.production
     var sourceStatus by mutableStateOf<String?>(null)
         private set
     var statusText by mutableStateOf<String?>(null)
@@ -117,13 +125,15 @@ internal class VisionController(
     var frameId by mutableStateOf<String?>(null)
         private set
 
-    fun toggleModel() {
-        state = state.toggleModel()
+    fun toggleCapability(capability: VisionScenario) {
+        state = state.toggleCapability(capability)
+        cloud.selectScenario(scenario.name)
         restartLoop()
     }
 
+    /** 兼容旧入口：改为只启用指定能力。 */
     fun selectScenario(next: VisionScenario) {
-        if (scenario == next) return
+        if (state.enabledScenarios == setOf(next)) return
         state = state.selectScenario(next)
         sampleIndex = 0
         cloud.selectScenario(next.name)
@@ -276,6 +286,7 @@ internal class VisionController(
         cloud.clearVisionReportStatus()
         clearFrame()
         statusText = null
+        modelError = null
         loading = false
         if (!running) {
             sourceStatus = null
@@ -299,8 +310,9 @@ internal class VisionController(
         }
         sourceStatus = waitingStatus()
         val activeScenario = scenario
-        val activeModel = usesYolo11
+        val activeCapabilities = enabledScenarios
         loading = kind == VisionSourceKind.SAMPLE && activeScenario !in renderedScenarios
+        modelLoadState = if (activeCapabilities.isEmpty()) ModelLoadState.READY else ModelLoadState.LOADING
         val activeSampleIndex = sampleIndex
         loopJob = scope.launch {
             withContext(workerDispatcher) {
@@ -308,7 +320,7 @@ internal class VisionController(
                     pipeline.selectScenario(activeScenario)
                     workerScenario = activeScenario
                 }
-                pipeline.useYolo11(activeModel)
+                pipeline.selectScenarios(activeCapabilities)
                 pipeline.selectSource(source)
                 pipeline.resetConfirmation()
                 if (kind == VisionSourceKind.SAMPLE) sampleSource.selectIndex(activeSampleIndex)
@@ -333,7 +345,9 @@ internal class VisionController(
                 } catch (error: Exception) {
                     Log.w(TAG, "视觉处理失败", error)
                     loading = false
-                    statusText = "视觉推理失败：${error.message ?: error.javaClass.simpleName}"
+                    modelLoadState = ModelLoadState.ERROR
+                    modelError = "${modelProfile.displayName} 加载/推理失败：${error.message ?: error.javaClass.simpleName}"
+                    statusText = modelError
                     null
                 }
                 if (outcome != null && isSourceStreaming(source, lane, outcome.streamEpoch)) {
@@ -352,6 +366,8 @@ internal class VisionController(
                     }
                     sourceStatus = null
                     statusText = null
+                    modelLoadState = if (activeCapabilities.isEmpty()) ModelLoadState.READY else ModelLoadState.READY
+                    modelError = null
                     loading = false
                     renderedScenarios += activeScenario
                     framesInWindow++
@@ -422,7 +438,10 @@ internal class VisionController(
             banner = null
             cloud.showVisionAlert(null)
         }
-        outcome.emittedEvent?.let { event ->
+        val events = if (outcome.emittedEvents.isNotEmpty()) outcome.emittedEvents else {
+            listOfNotNull(outcome.emittedEvent)
+        }
+        events.forEach { event ->
             alarm.alert(outcome.alarmLevel)
             alarm.speak(when (event.label) {
                 "head" -> "f_helmet_no"
