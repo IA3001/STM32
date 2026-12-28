@@ -5,7 +5,7 @@ param(
     [string]$Port,
 
     [Parameter()]
-    [string]$Firmware = 'D:\Code\STM32\local\jx_firm\jx_su_03t_release_update.bin',
+    [string]$Firmware,
 
     [Parameter()]
     [string]$ToolDirectory = 'D:\Code\STM32\local\uni_hb_m_solution\image_demo\Hummingbird-M-Update-Tool',
@@ -123,6 +123,9 @@ function Get-WindowText {
 }
 
 try {
+    if ([string]::IsNullOrWhiteSpace($Firmware)) {
+        throw '必须传入智能公元平台根据产品版本生成的固件路径，例如 -Firmware D:\path\to\智慧矿卡_update.bin。'
+    }
     $resolvedFirmware = (Resolve-Path -LiteralPath $Firmware).Path
     $resolvedToolDirectory = (Resolve-Path -LiteralPath $ToolDirectory).Path
     $toolPath = Join-Path $resolvedToolDirectory 'UniOneUpdateTool.exe'
@@ -141,6 +144,9 @@ try {
     }
     if ($firmwareName -match '(?i)^jx_su_03t_release\.bin$') {
         throw '检测到烧录器专用 release.bin。请改用 jx_su_03t_release_update.bin。'
+    }
+    if ($firmwareName -match '(?i)^jx_su_03t_release_update\.bin$') {
+        throw '检测到厂家基础升级固件 jx_su_03t_release_update.bin。请先在智能公元平台发布产品版本并下载该版本固件，再把生成的固件路径传给 -Firmware。'
     }
 
     $firmwareInfo = Get-Item -LiteralPath $resolvedFirmware
