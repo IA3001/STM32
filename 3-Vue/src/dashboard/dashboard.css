@@ -267,6 +267,8 @@ h2 { margin: 0; font-size: 19px; letter-spacing: -.025em; }
 .stream-label { color: #72d7ad; font-size: 9px; text-transform: uppercase; }
 .log-line.stderr .stream-label { color: #f08080; }
 .log-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.log-link { color: #8db5ff; text-decoration: underline; text-decoration-color: rgba(141, 181, 255, .45); text-underline-offset: 2px; }
+.log-link:hover { color: #c2d7ff; text-decoration-color: currentColor; }
 .empty-log { margin: 0; padding: 30px 10px; color: #718096; text-align: center; }
 .log-footer { display: flex; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid #22354b; }
 .live-indicator { color: #65dca8; }

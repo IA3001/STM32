@@ -55,6 +55,23 @@ function formatTime(timestamp: number) {
   const date = new Date(timestamp)
   return Number.isNaN(date.getTime()) ? '--:--:--' : date.toLocaleTimeString([], { hour12: false })
 }
+function linkifyLogText(text: string) {
+  const parts: Array<{ text: string; url?: string }> = []
+  const pattern = /(https?|file):\/\/[^\s<>"']+/gi
+  let cursor = 0
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(text)) !== null) {
+    let url = match[0]
+    const trailing = url.match(/[),.;:!?}\]]+$/)?.[0] ?? ''
+    if (trailing) url = url.slice(0, -trailing.length)
+    if (match.index > cursor) parts.push({ text: text.slice(cursor, match.index) })
+    parts.push({ text: url, url })
+    if (trailing) parts.push({ text: trailing })
+    cursor = match.index + match[0].length
+  }
+  if (cursor < text.length) parts.push({ text: text.slice(cursor) })
+  return parts.length ? parts : [{ text }]
+}
 function applyEvent(event: DashboardEvent) {
   const previous = lastSeq.value.get(event.service) ?? 0
   if (event.seq !== undefined && event.seq <= previous) return
@@ -210,7 +227,7 @@ onUnmounted(() => { unsubscribe?.(); if (reconnectTimer) window.clearTimeout(rec
         </div>
         <div ref="logView" class="log-view" role="log" aria-live="polite">
           <p v-for="(entry, index) in visibleEntries" :key="entry.at + '-' + index" class="log-line" :class="entry.stream">
-            <time>{{ formatTime(entry.at) }}</time><span class="stream-label">{{ entry.stream }}</span><span class="log-text">{{ entry.text }}</span>
+            <time>{{ formatTime(entry.at) }}</time><span class="stream-label">{{ entry.stream }}</span><span class="log-text"><template v-for="(part, partIndex) in linkifyLogText(entry.text)" :key="partIndex"><a v-if="part.url" class="log-link" :href="part.url" target="_blank" rel="noopener noreferrer">{{ part.text }}</a><span v-else>{{ part.text }}</span></template></span>
           </p>
           <p v-if="!visibleEntries.length" class="empty-log">暂无匹配日志。运行模块后，脚本的 stdout 和 stderr 会实时显示在这里。</p>
         </div>
