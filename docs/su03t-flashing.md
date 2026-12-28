@@ -4,23 +4,25 @@
 
 ## 使用
 
+把要烧录的产品固件放到一个单独目录。脚本默认读取当前目录的 `.bin` 文件。只有一个文件时自动使用它，多个文件时让你选择。
+
 先确认语音板未上电，再做无写入预检查：
 
 ```powershell
-Set-Location D:\Code\STM32
-.\tools\flash_su03t.ps1 `
-  -Firmware 'D:\path\to\智能公元平台下载的智慧矿卡固件_update.bin' `
+Set-Location D:\path\to\固件目录
+C:\Users\N\.codex\worktrees\abd1\STM32\tools\flash_su03t.ps1 `
   -WhatIf
 ```
 
 预检查通过后运行：
 
 ```powershell
-.\tools\flash_su03t.ps1 `
-  -Firmware 'D:\path\to\智能公元平台下载的智慧矿卡固件_update.bin'
+C:\Users\N\.codex\worktrees\abd1\STM32\tools\flash_su03t.ps1
 ```
 
-脚本会列出当前串口。只有一个串口时自动使用它，有多个串口时输入连接 SU-03T 的端口编号。也可以显式传入 `-Port COMx`。选择成功后按提示确认语音板未上电，再按 Enter。此时给语音板上电，官方工具会自动开始升级。
+脚本先选择当前目录的 `.bin` 文件，再列出当前串口。只有一个串口时自动使用它，有多个串口时输入连接 SU-03T 的端口编号。选择成功后按提示确认语音板未上电，再按 Enter。此时给语音板上电，官方工具会自动开始升级。
+
+需要时仍可显式传入 `-Firmware` 和 `-Port COMx`。
 
 ## 使用厂家 SDK 构建
 

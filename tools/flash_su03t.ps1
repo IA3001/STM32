@@ -125,7 +125,30 @@ function Get-WindowText {
 
 try {
     if ([string]::IsNullOrWhiteSpace($Firmware)) {
-        throw '必须传入智能公元平台根据产品版本生成的固件路径，例如 -Firmware D:\path\to\智慧矿卡_update.bin。'
+        $currentDirectory = (Get-Location).Path
+        $binCandidates = @(Get-ChildItem -LiteralPath $currentDirectory -Filter '*.bin' -File | Sort-Object Name)
+        if ($binCandidates.Count -eq 0) {
+            throw "当前目录没有 .bin 文件：$currentDirectory"
+        }
+        if ($binCandidates.Count -eq 1) {
+            $Firmware = $binCandidates[0].FullName
+            Write-Host "自动选择固件：$($binCandidates[0].Name)"
+        } else {
+            Write-Host '当前目录有多个 .bin 文件，请选择要烧录的产品固件。'
+            for ($index = 0; $index -lt $binCandidates.Count; $index++) {
+                Write-Host ("[{0}] {1}" -f ($index + 1), $binCandidates[$index].Name)
+            }
+            do {
+                $selection = Read-Host '输入固件编号'
+                $selectedIndex = 0
+                $validSelection = [int]::TryParse($selection, [ref]$selectedIndex) -and
+                    $selectedIndex -ge 1 -and $selectedIndex -le $binCandidates.Count
+                if (-not $validSelection) {
+                    Write-Host '编号无效，请重新输入。'
+                }
+            } while (-not $validSelection)
+            $Firmware = $binCandidates[$selectedIndex - 1].FullName
+        }
     }
     $resolvedFirmware = (Resolve-Path -LiteralPath $Firmware).Path
     $resolvedToolDirectory = (Resolve-Path -LiteralPath $ToolDirectory).Path
