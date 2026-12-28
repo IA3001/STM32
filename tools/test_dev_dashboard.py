@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+
+sys.path.insert(0, str(Path(__file__).parent))
+from dev_dashboard import DashboardRuntime, build_specs  # noqa: E402
+
+
+class DashboardRuntimeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.log_root = Path(self.temp_dir.name)
+        self.runtime = DashboardRuntime(build_specs())
+        self.log_patch = patch("dev_dashboard.LOG_ROOT", self.log_root)
+        self.log_patch.start()
+
+    def tearDown(self) -> None:
+        self.runtime.close()
+        self.log_patch.stop()
+        self.temp_dir.cleanup()
+
+    def test_status_exposes_all_dashboard_modules(self) -> None:
+        status = self.runtime.status()
+        self.assertEqual(
+            {service["id"] for service in status["services"]},
+            {"stm32", "can", "su03t", "android", "vue", "twin"},
+        )
+
+    def test_unsupported_module_cannot_run_an_action(self) -> None:
+        with self.assertRaises(ValueError):
+            self.runtime.start("stm32")
+
+    def test_logs_return_only_the_tail(self) -> None:
+        path = self.log_root / "vue.log"
+        path.write_text("\n".join(f"line-{index}" for index in range(5)), encoding="utf-8")
+        result = self.runtime.logs("vue", limit=2)
+        self.assertEqual(result["lines"], ["line-3", "line-4"])
+
+
+if __name__ == "__main__":
+    unittest.main()

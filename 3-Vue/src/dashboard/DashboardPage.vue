@@ -1,0 +1,150 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { readLogs, readStatus, runAction } from './dashboardApi'
+import type { DashboardService } from './dashboardApi'
+
+const services = ref<DashboardService[]>([])
+const selectedId = ref('vue')
+const lines = ref<string[]>([])
+const logPath = ref('')
+const error = ref('')
+const notice = ref('')
+const busy = ref<string | null>(null)
+let refreshTimer: number | undefined
+
+const selected = computed(() => services.value.find(service => service.id === selectedId.value) ?? services.value[0])
+const runningCount = computed(() => services.value.filter(service => service.status === 'running').length)
+const availableCount = computed(() => services.value.filter(service => service.available).length)
+
+function statusText(service: DashboardService) {
+  if (!service.available) return '待接入'
+  return service.status === 'running' ? '运行中' : '已停止'
+}
+
+function statusClass(service: DashboardService) {
+  if (!service.available) return 'pending'
+  return service.status === 'running' ? 'running' : 'stopped'
+}
+
+async function refresh() {
+  try {
+    const snapshot = await readStatus()
+    services.value = snapshot.services
+    error.value = ''
+    const firstService = snapshot.services[0]
+    if (!selected.value && firstService) selectedId.value = firstService.id
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '无法连接本地编排服务。'
+  }
+}
+
+async function selectService(service: DashboardService) {
+  selectedId.value = service.id
+  try {
+    const result = await readLogs(service.id)
+    lines.value = result.lines
+    logPath.value = result.path
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '无法读取日志。'
+  }
+}
+
+async function action(service: DashboardService, next: 'start' | 'stop') {
+  if (!service.capabilities.includes(next) || busy.value) return
+  busy.value = service.id
+  notice.value = ''
+  error.value = ''
+  try {
+    await runAction(service.id, next)
+    notice.value = `${service.label}已${next === 'start' ? '启动' : '停止'}`
+    await refresh()
+    if (selected.value) await selectService(selected.value)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '操作失败。'
+  } finally {
+    busy.value = null
+  }
+}
+
+function openService(service: DashboardService) {
+  if (service.port) window.open(`http://127.0.0.1:${service.port}/`, '_blank', 'noopener')
+}
+
+onMounted(async () => {
+  await refresh()
+  refreshTimer = window.setInterval(refresh, 2000)
+  if (selected.value) await selectService(selected.value)
+})
+
+onUnmounted(() => {
+  if (refreshTimer) window.clearInterval(refreshTimer)
+})
+</script>
+
+<template>
+  <main class="dashboard-shell">
+    <header class="dashboard-header">
+      <div>
+        <p class="eyebrow">SMARTMINE LOCAL CONTROL</p>
+        <h1>一键启动管理大屏</h1>
+        <p class="subtitle">统一观测本地构建、服务、模拟器和设备入口</p>
+      </div>
+      <div class="summary" aria-label="本地运行摘要">
+        <span><strong>{{ runningCount }}</strong> 运行中</span>
+        <span><strong>{{ availableCount }}</strong> 已接入</span>
+        <span><strong>{{ services.length }}</strong> 模块</span>
+      </div>
+    </header>
+
+    <p v-if="error" class="banner error" role="alert">{{ error }}</p>
+    <p v-if="notice" class="banner notice" role="status">{{ notice }}</p>
+
+    <section class="service-grid" aria-label="模块状态">
+      <article
+        v-for="service in services"
+        :key="service.id"
+        class="service-card"
+        :class="{ selected: selected?.id === service.id }"
+        @click="selectService(service)"
+      >
+        <div class="card-heading">
+          <div>
+            <p class="category">{{ service.category }}</p>
+            <h2>{{ service.label }}</h2>
+          </div>
+          <span class="status-pill" :class="statusClass(service)">{{ statusText(service) }}</span>
+        </div>
+        <p class="service-detail">
+          <span v-if="service.port">端口 {{ service.port }}</span>
+          <span v-if="service.pid">PID {{ service.pid }}</span>
+          <span v-if="!service.available">{{ service.availability_reason }}</span>
+        </p>
+        <div class="card-actions" @click.stop>
+          <button
+            type="button"
+            :disabled="busy !== null || !service.capabilities.includes('start') || service.status === 'running'"
+            @click="action(service, 'start')"
+          >启动</button>
+          <button
+            type="button"
+            :disabled="busy !== null || !service.capabilities.includes('stop') || service.status !== 'running'"
+            @click="action(service, 'stop')"
+          >停止</button>
+          <button v-if="service.port" type="button" class="quiet" @click="openService(service)">打开</button>
+        </div>
+      </article>
+    </section>
+
+    <section class="log-panel" aria-labelledby="log-title">
+      <header class="log-header">
+        <div>
+          <p class="category">LIVE OUTPUT</p>
+          <h2 id="log-title">{{ selected?.label ?? '选择模块' }} 日志</h2>
+        </div>
+        <code v-if="logPath">{{ logPath }}</code>
+      </header>
+      <pre v-if="lines.length" class="log-view">{{ lines.join('\n') }}</pre>
+      <p v-else class="empty-log">暂无日志。选择一个模块后，启动或刷新即可查看本机输出。</p>
+    </section>
+  </main>
+</template>

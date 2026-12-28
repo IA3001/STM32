@@ -11,7 +11,7 @@
 .\stop.ps1
 ```
 
-启动后打开脚本输出的地址，默认是 `http://127.0.0.1:5173/`。本机缺少 Vite 时，脚本会执行 `npm ci`。切换分支后若已有 `node_modules` 但构建报告缺少依赖，先在 `3-Vue/` 运行 `npm.cmd ci` 按当前锁文件重装。临时指定端口时，启动和停止都传入同一个 `-Port`。日志在 `.runtime/`。
+启动后打开脚本输出的地址，默认是 `http://127.0.0.1:5173/`。本机缺少 Vite 时，脚本会执行 `npm ci`。切换分支后若已有 `node_modules` 但构建报告缺少依赖，先在 `3-Vue/` 运行 `npm.cmd ci` 按当前锁文件重装。临时指定端口时，启动和停止都传入同一个 `-Port`。日志在 `.runtime/`。统一管理大屏已经占用 Vite 时，管理页会给第二个开发实例传入 `-BypassLock`，仍使用 `5173` 提供 Vue 页面。
 
 用终端直接运行 Vite 时执行下面两条命令，然后用 Ctrl+C 停止。
 
@@ -19,6 +19,24 @@
 npm ci
 npm run dev
 ```
+
+## 本地开发管理大屏
+
+项目提供一个统一的本地控制入口。它会启动 Vue 页面和本地编排服务，在一个页面中显示 STM32、CAN、SU-03T、Android、Vue 和孪生服务的接入状态。当前第一版可以从页面启停 Vue、孪生 Mock 和 CAN 虚拟服务，其余模块显示依赖状态和待接入提示。
+
+在仓库根目录运行：
+
+```powershell
+.\tools\start_dashboard.ps1
+```
+
+大屏约定使用网页端口 `5678`，本地编排 API 使用 `5679`，因此不会占用 Vue 独立开发默认的 `5173`。浏览器打开 `http://127.0.0.1:5678/dashboard.html`。不自动打开浏览器时使用 `-NoBrowser`。结束本地服务：
+
+```powershell
+.\tools\stop_dashboard.ps1
+```
+
+编排日志写入 `1-STM32/artifacts/dashboard/`。管理页面只绑定本机回环地址，不能替代真实设备的烧录确认和现场验收。
 
 离线仿真只需启动 Vite。在线演示先在 `3-Vue/twin-server/` 执行 `uv run --locked twin-server --mode mock`，再在 `3-Vue/` 执行 `npm ci` 和 `npm run dev`，打开 `http://127.0.0.1:5173/`。需要台架时，另行启动 [`1-STM32/can-simulator`](../1-STM32/can-simulator/README.md#网页) 的 Python 服务，再打开台架脚本给出的地址。
 
@@ -38,7 +56,7 @@ Copy-Item .env.example .env.local
 
 | 配置项 | 填写内容 |
 | --- | --- |
-| `VUE_DEV_PORT` | Vite 开发端口，默认 `5173`。Windows 启停脚本依次读取 `-Port`、当前终端的 `VUE_DEV_PORT`、`.env.local`。 |
+| `VUE_DEV_PORT` | Vite 独立开发端口，默认 `5173`。Windows 启停脚本依次读取 `-Port`、当前终端的 `VUE_DEV_PORT`、`.env.local`。统一管理大屏通过 `tools/start_dashboard.ps1` 固定使用 `5678`。 |
 | `VITE_CAN_BENCH_URL` | 首页导航的 CAN 台架地址，例如 `http://127.0.0.1:8765/can.html`。留空隐藏入口。台架使用自己的[启动脚本](../1-STM32/can-simulator/README.md#网页)。 |
 
 Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `stop.ps1 -Port <旧端口>` 停止，再按新配置启动。静态部署需重新构建才能更新导航链接。`VITE_*` 是浏览器可见的配置，只填写可公开的信息。IoTDA 凭据仅在孪生服务的本机配置中填写。 [华为云控制台取值指南](../docs/iotda-console-guide.md) · [Vite 环境变量文档](https://vite.dev/guide/env-and-mode)
