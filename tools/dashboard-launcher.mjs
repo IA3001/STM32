@@ -221,6 +221,32 @@ function commandFor(service, spec, actionId) {
   return [powershell, '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `& '${stop}' -Port 8765; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & '${start}' -Port 8765 ${args}`]
 }
 
+function runStopCommand(serviceId, service, spec) {
+  const state = states.get(serviceId)
+  const [executable, ...args] = spec.command
+  state.action = 'stop'
+  state.stopRequested = true
+  state.running = true
+  publish(serviceId, { type: 'start', action: 'stop', status: 'stopping' })
+  const child = spawn(executable, args, { cwd: service.workingDir ?? ROOT, windowsHide: true })
+  child.stdout?.on('data', chunk => emitChunk(serviceId, 'stdout', chunk))
+  child.stderr?.on('data', chunk => emitChunk(serviceId, 'stderr', chunk))
+  child.on('error', error => publish(serviceId, { type: 'line', stream: 'stderr', text: error.message }))
+  child.on('close', code => {
+    flushChunk(serviceId, 'stdout')
+    flushChunk(serviceId, 'stderr')
+    const exitCode = code ?? -1
+    const failed = exitCode !== 0
+    if (!failed) closeChild(serviceId)
+    state.last = { action: 'stop', exitCode, error: failed ? 'stop command exited with ' + exitCode : null }
+    state.action = null
+    state.stopRequested = false
+    state.running = failed
+    publish(serviceId, { type: 'end', action: 'stop', exitCode, status: failed ? 'failed' : 'stopped' })
+  })
+  return { service: serviceId, action: 'stop', pid: child.pid, stopping: true }
+}
+
 function runAction(serviceId, actionId) {
   const service = serviceMap.get(serviceId)
   const state = states.get(serviceId)
@@ -229,6 +255,7 @@ function runAction(serviceId, actionId) {
   if (!spec) throw new Error(`${service.label} 不支持动作：${actionId}`)
   const availabilityResult = availability(service)
   if (!availabilityResult.available) throw new Error(`${service.label} 不可用：${availabilityResult.reason}`)
+  if (actionId === 'stop' && spec.command.length && !spec.stopBackground) return runStopCommand(serviceId, service, spec)
   if (spec.stopBackground) {
     if (!state.child) {
       state.running = false

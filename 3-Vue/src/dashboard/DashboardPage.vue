@@ -113,6 +113,12 @@ async function loadService(service: DashboardService) {
     logs.value.set(service.id, reduceEvents(result.events))
     const latest = result.latest_seq ?? result.events.at(-1)?.seq ?? 0
     lastSeq.value.set(service.id, latest)
+    if (result.running && result.action) {
+      const runningLabel = service.actions.find(item => item.id === result.action)?.label ?? result.action
+      pendingActions.value.set(service.id, runningLabel)
+    } else {
+      pendingActions.value.delete(service.id)
+    }
     logError.value = ''
     connectEvents(latest)
     await scrollLog()
@@ -124,8 +130,17 @@ function selectService(service: DashboardService) {
   logQuery.value = ''
   logStream.value = 'all'
 }
+function actionDisabled(service: DashboardService, actionId: string) {
+  if (!service.available) return true
+  const pending = pendingActions.value.get(service.id)
+  if (!pending) return false
+  const stopLabel = service.actions.find(item => item.id === 'stop')?.label
+  return !(actionId === 'stop' && pending !== stopLabel)
+}
 async function action(service: DashboardService, actionId: string) {
-  if (pendingActions.value.has(service.id)) return
+  const pending = pendingActions.value.get(service.id)
+  const stopLabel = service.actions.find(item => item.id === 'stop')?.label
+  if (pending && !(actionId === 'stop' && pending !== stopLabel)) return
   const label = service.actions.find(item => item.id === actionId)?.label ?? actionId
   pendingActions.value.set(service.id, label)
   actionErrors.value.delete(service.id)
@@ -192,7 +207,7 @@ onUnmounted(() => { unsubscribe?.(); if (reconnectTimer) window.clearTimeout(rec
         </div>
         <div class="verification-note"><span>当前能证明到</span><strong>{{ selected.verification_label }}</strong></div>
         <div class="module-actions" @click.stop>
-          <button v-for="item in selected.actions" :key="item.id" type="button" :title="buttonHint(selected, item.id)" :disabled="pendingActions.has(selected.id) || !selected.available" @click="action(selected, item.id)">{{ item.label }}</button>
+          <button v-for="item in selected.actions" :key="item.id" type="button" :title="buttonHint(selected, item.id)" :disabled="actionDisabled(selected, item.id)" @click="action(selected, item.id)">{{ item.label }}</button>
           <button v-if="selected.port" type="button" class="quiet" :disabled="!selected.available" @click="openService(selected)">打开页面</button>
         </div>
         <p v-if="pendingActions.has(selected.id)" class="action-message pending-action" role="status">正在执行 {{ pendingActions.get(selected.id) }}…</p>
