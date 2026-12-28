@@ -7,7 +7,8 @@ const services = ref<DashboardService[]>([])
 const selectedId = ref('vue')
 const lines = ref<string[]>([])
 const logPath = ref('')
-const error = ref('')
+const statusError = ref('')
+const logError = ref('')
 const notice = ref('')
 const busy = ref<string | null>(null)
 let refreshTimer: number | undefined
@@ -67,11 +68,11 @@ async function refresh() {
   try {
     const snapshot = await readStatus()
     services.value = snapshot.services
-    error.value = ''
+    statusError.value = ''
     const firstService = snapshot.services[0]
     if (!selected.value && firstService) selectedId.value = firstService.id
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法连接本地编排服务。'
+    statusError.value = cause instanceof Error ? cause.message : '无法连接本地编排服务。'
   }
 }
 
@@ -81,8 +82,9 @@ async function selectService(service: DashboardService) {
     const result = await readLogs(service.id)
     lines.value = result.lines
     logPath.value = result.path
+    logError.value = ''
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法读取日志。'
+    logError.value = cause instanceof Error ? cause.message : '无法读取日志。'
   }
 }
 
@@ -91,7 +93,8 @@ async function action(service: DashboardService, next: string) {
   if (!supported || busy.value) return
   busy.value = service.id
   notice.value = ''
-  error.value = ''
+  statusError.value = ''
+  logError.value = ''
   try {
     await runAction(service.id, next)
     const label = next === 'start'
@@ -103,7 +106,7 @@ async function action(service: DashboardService, next: string) {
     await refresh()
     if (selected.value) await selectService(selected.value)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '操作失败。'
+    statusError.value = cause instanceof Error ? cause.message : '操作失败。'
   } finally {
     busy.value = null
   }
@@ -139,7 +142,8 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <p v-if="error" class="banner error" role="alert">{{ error }}</p>
+    <p v-if="statusError" class="banner error" role="alert">状态刷新失败：{{ statusError }}</p>
+    <p v-if="logError" class="banner error" role="alert">日志读取失败：{{ logError }}</p>
     <p v-if="notice" class="banner notice" role="status">{{ notice }}</p>
 
     <section class="service-grid" aria-label="模块状态">
