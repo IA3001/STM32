@@ -53,7 +53,7 @@ public:
 
     // 验证并原子执行整帧；返回 true 表示可记入该帧的业务回读计数。
     bool onCanFrame(const CanFrame &frame, uint32_t nowMs);
-    void reportCanHeartbeat() const;
+    void reportCanHeartbeat(std::string_view canMode, uint32_t canErrors, uint32_t canLastError) const;
 
     // 上报当前快照。由链路适配器在订阅成功时和在线期间调用。
     void reportProperties(uint32_t nowMs);

@@ -12,6 +12,11 @@ DEVICE_INDEX = 0
 CAN_CHANNEL = 0
 HEARTBEAT = re.compile(rb"heartbeat can_rx=(\d+) ambient_cmds=(\d+) last_ambient=(none|[0-9A-F]{8}#[0-9A-F]{2})\r?\n")
 EXTENDED_HEARTBEAT = re.compile(
+    rb"heartbeat can_mode=(normal|silent|unavailable) can_rx=(\d+) can_errors=(\d+) can_last_error=0x([0-9A-F]{8}) "
+    rb"ambient_cmds=(\d+) motor_cmds=(\d+) actuator_cmds=(\d+) "
+    rb"last_frame=(none|[0-9A-F]{8}#(?:[0-9A-F]{2}|[0-9A-F]{6}|[0-9A-F]{8}))\r?\n"
+)
+LEGACY_EXTENDED_HEARTBEAT = re.compile(
     rb"heartbeat can_rx=(\d+) ambient_cmds=(\d+) motor_cmds=(\d+) actuator_cmds=(\d+) "
     rb"last_frame=(none|[0-9A-F]{8}#(?:[0-9A-F]{2}|[0-9A-F]{6}|[0-9A-F]{8}))\r?\n"
 )
@@ -154,9 +159,17 @@ def read_heartbeat(
         if extended or detect_version:
             match = EXTENDED_HEARTBEAT.fullmatch(line)
             if match:
-                report = {"can_rx": int(match[1]), "ambient_cmds": int(match[2]),
-                          "motor_cmds": int(match[3]), "actuator_cmds": int(match[4]),
-                          "last_frame": match[5].decode("ascii")}
+                report = {"can_mode": match[1].decode("ascii"), "can_rx": int(match[2]),
+                          "can_errors": int(match[3]), "can_last_error": int(match[4], 16),
+                          "ambient_cmds": int(match[5]), "motor_cmds": int(match[6]),
+                          "actuator_cmds": int(match[7]), "last_frame": match[8].decode("ascii")}
+                if accept(report):
+                    return report
+            legacy_match = LEGACY_EXTENDED_HEARTBEAT.fullmatch(line)
+            if legacy_match:
+                report = {"can_rx": int(legacy_match[1]), "ambient_cmds": int(legacy_match[2]),
+                          "motor_cmds": int(legacy_match[3]), "actuator_cmds": int(legacy_match[4]),
+                          "last_frame": legacy_match[5].decode("ascii")}
                 if accept(report):
                     return report
         if not extended:

@@ -12,7 +12,7 @@
 
 | 入口 | 负责什么 | 第一次运行 |
 | --- | --- | --- |
-| [1-STM32](1-STM32/README.md) | 战舰板固件、外设自治、CAN 三帧与设备侧 IoTDA | 先装工具链，跑宿主测试并构建默认及台架 ACK 固件；软件回归不烧录。需要写入实板时，按 [STM32 烧录教程](docs/firmware-flashing.md) 操作。 |
+| [1-STM32](1-STM32/README.md) | 战舰板固件、外设自治、CAN 三帧与设备侧 IoTDA | 先装工具链，跑宿主测试并构建默认正常节点及可选静默诊断固件；软件回归不烧录。需要写入实板时，按 [STM32 烧录教程](docs/firmware-flashing.md) 操作。 |
 | [2-HMI](2-HMI/README.md) | Android 车况、车辆控制、三场景 ONNX 和孪生上报 | 在 Android Studio 打开 `2-HMI/android/`，用 JDK 17 和 Android SDK 36 构建；先用离线样例。 |
 | [3-Vue](3-Vue/README.md) | 矿区仿真、两车遥测、电子围栏与调度 | 先在 `3-Vue/twin-server/` 运行 `uv run --locked twin-server --mode mock`，再从 `3-Vue/` 启动大屏；单独启动大屏可离线仿真。 |
 | [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器发送氛围灯、动力、装卸/告警与限速帧并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |

@@ -6,6 +6,14 @@ namespace {
 
 constexpr uint32_t kLoopbackTimeoutMs = 20;
 CAN_HandleTypeDef can{};
+uint32_t canErrors = 0;
+uint32_t canLastError = 0;
+
+void recordReceiveFailure()
+{
+    ++canErrors;
+    canLastError = HAL_CAN_GetError(&can);
+}
 
 bool startInMode(uint32_t mode)
 {
@@ -83,11 +91,15 @@ extern "C" void HAL_CAN_MspInit(CAN_HandleTypeDef *handle)
     HAL_GPIO_Init(GPIOA, &pin);
 }
 
-CanBus::StartupResult CanBus::start(bool benchAck)
+CanBus::StartupResult CanBus::start(bool silent)
 {
     const bool loopbackPassed = checkLoopback();
     HAL_CAN_DeInit(&can);
-    return {loopbackPassed, startInMode(benchAck ? CAN_MODE_NORMAL : CAN_MODE_SILENT)};
+    canErrors = 0;
+    canLastError = 0;
+    const Mode mode = silent ? Mode::Silent : Mode::Normal;
+    const bool listening = startInMode(silent ? CAN_MODE_SILENT : CAN_MODE_NORMAL);
+    return {loopbackPassed, listening, mode};
 }
 
 bool CanBus::receive(Frame &frame)
@@ -98,6 +110,7 @@ bool CanBus::receive(Frame &frame)
 
     CAN_RxHeaderTypeDef header{};
     if (HAL_CAN_GetRxMessage(&can, CAN_RX_FIFO0, &header, frame.data) != HAL_OK) {
+        recordReceiveFailure();
         return false;
     }
 
@@ -106,4 +119,19 @@ bool CanBus::receive(Frame &frame)
     frame.remote = header.RTR == CAN_RTR_REMOTE;
     frame.size = header.DLC;
     return true;
+}
+
+uint32_t CanBus::errorCount()
+{
+    return canErrors;
+}
+
+uint32_t CanBus::lastError()
+{
+    return canLastError;
+}
+
+const char *CanBus::modeName(Mode mode)
+{
+    return mode == Mode::Silent ? "silent" : "normal";
 }

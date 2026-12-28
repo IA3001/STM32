@@ -4,7 +4,7 @@
 
 ## 第一次上手
 
-1. [安装本机工具链](#安装工具链)，先跑[宿主测试](#宿主测试)，再分别[构建默认和台架 ACK 固件](#构建)，确认 ELF、HEX 和 MAP 均生成，Flash / RAM 未超限。软件回归不需要烧录或云配置。
+1. [安装本机工具链](#安装工具链)，先跑[宿主测试](#宿主测试)，再分别[构建默认和静默诊断固件](#构建)，确认 ELF、HEX 和 MAP 均生成，Flash / RAM 未超限。软件回归不需要烧录或云配置。
 2. 烧录、真实 CAN、外设和云联动仅由现场人员按[手动清单](../docs/t9-regression.txt)在授权设备上验收，并分别记录串口、波形及实物证据。
 
 ## 模块与通信
@@ -49,10 +49,10 @@ CAN 收帧只提供 ID、帧类型、长度和载荷，灯怎么动作取决于�
 
 ```powershell
 .\build.ps1
-.\build.ps1 -BenchCanAck
+.\build.ps1 -SilentCan
 ```
 
-也可以用 `.\build.bat`，参数相同。默认生成静默监听版本，产物位于 `build/`。`-BenchCanAck` 生成台架 ACK 版本，产物位于 `build-bench/`。可用 `-BuildDir` 指定构建目录。脚本会输出 ELF、HEX 和 MAP 的实际路径。
+也可以用 `.\build.bat`，参数相同。默认生成正常 CAN 节点版本，产物位于 `build/`。只有抓包或诊断时显式传入 `-SilentCan`，才生成静默版本，产物位于 `build-silent/`。可用 `-BuildDir` 指定构建目录。脚本会输出 ELF、HEX 和 MAP 的实际路径。
 
 手动运行 CMake 时，把 Arm 工具链的 `bin` 加到当前终端的 `PATH`，在 `1-STM32/` 执行。
 
@@ -144,7 +144,7 @@ cmake -S tests -B build-host -G "MinGW Makefiles" -DSMARTMINE_TEST_PAHO_SOURCE_D
 .\flash.ps1
 ```
 
-`-WhatIf` 会检查固件路径和 OpenOCD 能否找到。执行 `flash.ps1` 或 `flash.bat` 后，OpenOCD 才通过 ST-Link/SWD 烧录、校验并复位。使用台架 ACK 固件或自定义构建目录时，烧录传入与构建相同的 `-BenchCanAck` 或 `-BuildDir`。电脑接了多只 ST-Link 时，用 `-ProbeSerial` 指定目标探针。
+`-WhatIf` 会检查固件路径和 OpenOCD 能否找到。执行 `flash.ps1` 或 `flash.bat` 后，OpenOCD 才通过 ST-Link/SWD 烧录、校验并复位。烧录静默诊断固件或自定义构建目录时，传入与构建相同的 `-SilentCan` 或 `-BuildDir`。电脑接了多只 ST-Link 时，用 `-ProbeSerial` 指定目标探针。
 
 ## 配置 IoTDA
 
@@ -181,13 +181,13 @@ USART3 中断发送队列中的固定长度缓存，TX 超时为 110 ms，主循
 
 ### 台架测试帧
 
-v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-contract.md)。将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。默认构建使用静默监听，由总线上另一个正常模式节点给发送端提供 ACK。台架只有适配器和 STM32 时，配置一个独立构建目录并加上 `-DMINING_TRUCK_BENCH_CAN_ACK=ON`，烧录后由 STM32 提供 ACK。复位时串口会显示 `can listen: 500 kbit/s bench ACK`。
+v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-contract.md)。将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。普通构建就是正式 CAN 节点，会参与总线 ACK 和错误处理；适配器和 STM32 两个节点即可直接验证。只有抓包或诊断时才使用 `-SilentCan`，复位后串口会明确显示 `can listen: 500 kbit/s normal` 或 `can listen: 500 kbit/s silent`。
 
 发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。未知 ID、标准帧、远程帧、错误长度和非法载荷只计入 `can_rx`。有效 `1ABCDE02`、`1ABCDE03` 通过已接入 HAL 的 `TruckCore` 执行动力、动作和限速，与 MQTT 共用状态机和安全联锁。 [CAN 台架 CLI 和网页](can-simulator/README.md)
 
 每个外设的非阻塞驱动在主循环内推进：DHT11 2000 ms 周期、光敏每约 100 ms 取一次原始样本并聚合 10 次、蜂鸣器按核心 200/300 ms 脉冲、语音串口发送队列逐字节送出。主循环不使用 `HAL_Delay()`。
 
-每秒同时输出两行：旧台架使用原格式 `heartbeat can_rx=… ambient_cmds=… last_ambient=…`；契约行另含 `motor_cmds`、`actuator_cmds` 和 `last_frame`，供 v0.2 台架比对执行计数和最近执行帧。`ambient_cmds` 统计被执行的氛围灯命令。`last_ambient` 记录最近一次有效命令的 ID 和数据，例如 `1ABCDE01#00`。如果 `can_rx` 有变化而 `ambient_cmds` 没变化，核对帧格式、ID、DLC 和数据。适配器受理和总线 ACK 各自只能证明该层接收，业务成功看串口回执和实物。
+每秒同时输出两行：旧台架使用原格式 `heartbeat can_rx=… ambient_cmds=… last_ambient=…`；契约行含 `can_mode`、`can_errors`、`can_last_error`、`motor_cmds`、`actuator_cmds` 和 `last_frame`，供 v0.2 台架比对模式、错误、执行计数和最近执行帧。`ambient_cmds` 统计被执行的氛围灯命令。`last_ambient` 记录最近一次有效命令的 ID 和数据，例如 `1ABCDE01#00`。如果 `can_rx` 有变化而 `ambient_cmds` 没变化，核对帧格式、ID、DLC 和数据。适配器受理和总线 ACK 各自只能证明该层接收，业务成功看串口回执和实物。
 
 ## 实板验证
 
@@ -196,7 +196,7 @@ v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-c
 ```text
 STM32F103ZET6 boot
 can loopback: ok
-can listen: 500 kbit/s silent
+can listen: 500 kbit/s normal
 heartbeat can_rx=0 ambient_cmds=0 last_ambient=none
 ```
 

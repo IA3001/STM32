@@ -44,8 +44,8 @@ function buttonHint(service: DashboardService, actionId: string) {
       return '运行 STM32 宿主机测试，不连接真实设备。'
     case 'build':
       return '构建 STM32 普通固件，生成 ELF、HEX 和 MAP 文件。'
-    case 'build-bench':
-      return '构建带台架 CAN ACK 的 STM32 固件。'
+    case 'build-silent':
+      return '构建仅用于抓包或诊断的 STM32 静默 CAN 固件。'
     case 'flash-whatif':
       return '检查烧录命令和参数，不会实际烧录设备。'
     case 'restart':

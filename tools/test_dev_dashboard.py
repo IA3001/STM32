@@ -47,7 +47,7 @@ class DashboardRuntimeTests(unittest.TestCase):
         service = next(item for item in self.runtime.status()["services"] if item["id"] == "stm32")
         self.assertEqual(
             [action["id"] for action in service["actions"]],
-            ["host-test", "build", "build-bench", "flash-whatif"],
+            ["host-test", "build", "build-silent", "flash-whatif"],
         )
 
     def test_can_starts_virtual_without_local_config(self) -> None:

@@ -51,7 +51,7 @@ TEST(failed_motor_initialization_keeps_mqtt_can_lamps_and_telemetry_locked)
     CHECK_EQ(motion(core, 40, 0, 500, 20).code, ResultCode::Rejected);
     CHECK_EQ(port.lastReceipt(), R"({"result_code":2})");
     CHECK(!core.onCanFrame(test::canFrame(0x1ABCDE02, "013C0005"), 30));
-    core.reportCanHeartbeat();
+    core.reportCanHeartbeat("normal", 0, 0);
     CHECK(port.lastLine().find("motor_cmds=0") != std::string::npos);
     CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
     CHECK_EQ(port.outputs().rightWheel, WheelOutput{});

@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 project(mining_truck_firmware LANGUAGES C CXX ASM)
 
-option(MINING_TRUCK_BENCH_CAN_ACK "Acknowledge CAN frames on the isolated bench" OFF)
+option(MINING_TRUCK_CAN_SILENT "Use CAN silent mode for capture/diagnostics" OFF)
+option(MINING_TRUCK_BENCH_CAN_ACK "Deprecated compatibility alias; normal mode is now the default" OFF)
+if(MINING_TRUCK_BENCH_CAN_ACK)
+    message(WARNING "MINING_TRUCK_BENCH_CAN_ACK is deprecated; the default firmware already uses CAN_MODE_NORMAL.")
+endif()
 
 if(NOT CMAKE_C_COMPILER MATCHES "arm-none-eabi-gcc(\\.exe)?$")
     message(FATAL_ERROR "Select cmake/arm-none-eabi.cmake as the CMake toolchain file.")
@@ -97,7 +101,7 @@ target_include_directories(mining_truck PRIVATE
     "${hal}/Inc"
 )
 target_compile_definitions(mining_truck PRIVATE STM32F103xE USE_HAL_DRIVER USER_VECT_TAB_ADDRESS)
-target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_BENCH_CAN_ACK=$<BOOL:${MINING_TRUCK_BENCH_CAN_ACK}>)
+target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_CAN_SILENT=$<BOOL:${MINING_TRUCK_CAN_SILENT}>)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/deployment_config.local.h")
     target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_DEPLOYMENT_CONFIG="deployment_config.local.h")
 endif()

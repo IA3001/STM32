@@ -133,17 +133,19 @@ TEST(can_readback_preserves_the_old_ambient_line_and_counts_only_executed_frames
     FakePort port;
     TruckCore core(port);
     core.init(0);
-    core.reportCanHeartbeat();
+    core.reportCanHeartbeat("normal", 0, 0);
     CHECK_EQ(port.lastLine(),
              "heartbeat can_rx=0 ambient_cmds=0 last_ambient=none\r\n"
-             "heartbeat can_rx=0 ambient_cmds=0 motor_cmds=0 actuator_cmds=0 last_frame=none\r\n");
+             "heartbeat can_mode=normal can_rx=0 can_errors=0 can_last_error=0x00000000 "
+             "ambient_cmds=0 motor_cmds=0 actuator_cmds=0 last_frame=none\r\n");
     CHECK(core.onCanFrame(canFrame(0x1ABCDE01, "00"), 1));
     CHECK(!core.onCanFrame(canFrame(0x1ABCDE01, "02"), 2));
     CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "01C4CE03"), 3));
     CHECK(core.onCanFrame(canFrame(0x1ABCDE03, "030128"), 4));
     CHECK(!core.onCanFrame(canFrame(0x1ABCDE02, "00000001"), 5));
-    core.reportCanHeartbeat();
+    core.reportCanHeartbeat("silent", 2, 0x00000020);
     CHECK_EQ(port.lastLine(),
              "heartbeat can_rx=5 ambient_cmds=1 last_ambient=1ABCDE01#00\r\n"
-             "heartbeat can_rx=5 ambient_cmds=1 motor_cmds=1 actuator_cmds=1 last_frame=1ABCDE03#030128\r\n");
+             "heartbeat can_mode=silent can_rx=5 can_errors=2 can_last_error=0x00000020 "
+             "ambient_cmds=1 motor_cmds=1 actuator_cmds=1 last_frame=1ABCDE03#030128\r\n");
 }

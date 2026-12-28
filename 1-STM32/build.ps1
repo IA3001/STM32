@@ -1,19 +1,21 @@
 [CmdletBinding()]
 param(
+    [switch]$SilentCan,
     [switch]$BenchCanAck,
     [string]$BuildDir
 )
 
 $ErrorActionPreference = 'Stop'
+if ($BenchCanAck) { Write-Warning '-BenchCanAck is deprecated; the default build is already a normal CAN node.' }
 . (Join-Path $PSScriptRoot 'stm32-paths.ps1')
 
-$paths = Get-Stm32Paths -BenchCanAck:$BenchCanAck -BuildDir $BuildDir
+$paths = Get-Stm32Paths -SilentCan:$SilentCan -BenchCanAck:$BenchCanAck -BuildDir $BuildDir
 $cmake = (Get-Command cmake -CommandType Application -TotalCount 1).Source
-$ack = if ($BenchCanAck) { 'ON' } else { 'OFF' }
+$silent = if ($SilentCan) { 'ON' } else { 'OFF' }
 $configure = @(
     '-S', $paths.Source, '-B', $paths.Build
     '-DCMAKE_BUILD_TYPE=MinSizeRel'
-    "-DMINING_TRUCK_BENCH_CAN_ACK=$ack"
+    "-DMINING_TRUCK_CAN_SILENT=$silent"
 )
 
 <# 已配置的构建目录会记录所用的生成器和编译器。 #>
@@ -60,7 +62,7 @@ try {
     $env:Path = $previousPath
 }
 
-Write-Host "Bench CAN ACK: $ack"
+Write-Host "CAN silent mode: $silent"
 foreach ($extension in 'elf', 'hex', 'map') {
     $artifact = Get-Item -LiteralPath (Join-Path $paths.Build "mining_truck.$extension")
     Write-Host $artifact.FullName

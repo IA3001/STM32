@@ -20,7 +20,7 @@ constexpr uint32_t kSerialBaud = 115200;
 constexpr uint32_t kSerialTimeoutMs = 100;
 constexpr uint32_t kHeartbeatIntervalMs = 1000;
 constexpr unsigned kFramesPerPoll = 4;
-constexpr bool kBenchCanAck = MINING_TRUCK_BENCH_CAN_ACK != 0;
+constexpr bool kCanSilent = MINING_TRUCK_CAN_SILENT != 0;
 
 UART_HandleTypeDef console{};
 MotorDrive motor;
@@ -113,7 +113,8 @@ private:
     bool dhtReady_ = false;
     bool lightReady_ = false;
     bool voiceReady_ = false;
-    uint8_t consoleTx_[240];
+    uint8_t consoleTx_[320];
+    static_assert(sizeof(consoleTx_) >= 300, "console TX buffer must hold full heartbeat");
 };
 
 [[noreturn]] void halt()
@@ -213,13 +214,18 @@ int main()
     printStartupMessage("STM32F103ZET6 boot\r\n");
 
     bool canListening = false;
+    const char *canMode = "unavailable";
     if (externalClockReady) {
-        const auto can = CanBus::start(kBenchCanAck);
+        const auto can = CanBus::start(kCanSilent);
+        canMode = can.listening ? CanBus::modeName(can.mode) : "unavailable";
         printStartupMessage(can.loopbackPassed ? "can loopback: ok\r\n" : "can loopback: failed\r\n");
         if (!can.listening) {
             printStartupMessage("can listen: failed\r\n");
         } else {
-            printStartupMessage(kBenchCanAck ? "can listen: 500 kbit/s bench ACK\r\n" : "can listen: 500 kbit/s silent\r\n");
+            char canStatus[96];
+            std::snprintf(canStatus, sizeof(canStatus), "can listen: 500 kbit/s %s\r\n",
+                          CanBus::modeName(can.mode));
+            printStartupMessage(canStatus);
         }
         canListening = can.listening;
     } else {
@@ -267,7 +273,7 @@ int main()
         }
         if (now - lastHeartbeatAt >= kHeartbeatIntervalMs && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {
             lastHeartbeatAt = now;
-            core.reportCanHeartbeat();
+            core.reportCanHeartbeat(canMode, CanBus::errorCount(), CanBus::lastError());
         }
     }
 }

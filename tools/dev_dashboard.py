@@ -544,9 +544,9 @@ def build_specs() -> dict[str, ServiceSpec]:
                     timeout_seconds=600,
                 ),
                 ActionSpec(
-                    "build-bench",
-                    "台架构建",
-                    tuple(_powershell_script(stm32_root / "build.ps1", "-BenchCanAck")),
+                    "build-silent",
+                    "静默诊断构建",
+                    tuple(_powershell_script(stm32_root / "build.ps1", "-SilentCan")),
                     timeout_seconds=600,
                 ),
                 ActionSpec(
@@ -558,7 +558,7 @@ def build_specs() -> dict[str, ServiceSpec]:
             ),
             artifact_paths=tuple(
                 stm32_root / build_dir / f"mining_truck.{extension}"
-                for build_dir in ("build", "build-bench")
+                for build_dir in ("build", "build-silent")
                 for extension in ("elf", "hex", "map")
             ),
             mode_label="本地构建",

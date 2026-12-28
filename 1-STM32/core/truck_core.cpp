@@ -185,19 +185,22 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
     return true;
 }
 
-void TruckCore::reportCanHeartbeat() const
+void TruckCore::reportCanHeartbeat(std::string_view canMode, uint32_t canErrors, uint32_t canLastError) const
 {
     char ambient[26];
     char last[26];
     frameText(lastAmbient_, ambient);
     frameText(lastFrame_, last);
-    char heartbeat[240];
+    char heartbeat[300];
     const int length = std::snprintf(heartbeat, sizeof(heartbeat),
         "heartbeat can_rx=%lu ambient_cmds=%lu last_ambient=%s\r\n"
-        "heartbeat can_rx=%lu ambient_cmds=%lu motor_cmds=%lu actuator_cmds=%lu last_frame=%s\r\n",
+        "heartbeat can_mode=%.*s can_rx=%lu can_errors=%lu can_last_error=0x%08lX "
+        "ambient_cmds=%lu motor_cmds=%lu actuator_cmds=%lu last_frame=%s\r\n",
         static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_), ambient,
-        static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_),
-        static_cast<unsigned long>(motorCommands_), static_cast<unsigned long>(actuatorCommands_), last);
+        static_cast<int>(canMode.size()), canMode.data(), static_cast<unsigned long>(canRx_),
+        static_cast<unsigned long>(canErrors), static_cast<unsigned long>(canLastError),
+        static_cast<unsigned long>(ambientCommands_), static_cast<unsigned long>(motorCommands_),
+        static_cast<unsigned long>(actuatorCommands_), last);
     if (length > 0 && static_cast<size_t>(length) < sizeof(heartbeat)) {
         port_.log(std::string_view(heartbeat, static_cast<size_t>(length)));
     }

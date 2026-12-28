@@ -8,7 +8,7 @@ from threading import Event
 import pytest
 
 import simulator
-from hardware import CanFrame
+from hardware import CanFrame, read_heartbeat
 from simulator import Truck
 
 
@@ -57,6 +57,27 @@ def bench(monkeypatch, tmp_path):
 def heartbeat(rx, *, ambient=0, motor=0, actuator=0, frame="none"):
     return (f"heartbeat can_rx={rx} ambient_cmds={ambient} motor_cmds={motor} "
             f"actuator_cmds={actuator} last_frame={frame}\r\n").encode()
+
+
+def extended_heartbeat(rx, *, mode="normal", errors=0, last_error=0, ambient=0, motor=0, actuator=0, frame="none"):
+    return (f"heartbeat can_mode={mode} can_rx={rx} can_errors={errors} "
+            f"can_last_error=0x{last_error:08X} ambient_cmds={ambient} motor_cmds={motor} "
+            f"actuator_cmds={actuator} last_frame={frame}\r\n").encode()
+
+
+def test_extended_heartbeat_reports_mode_and_can_errors():
+    class Serial:
+        def __init__(self):
+            self.lines = [extended_heartbeat(7, mode="silent", errors=2, last_error=0x20)]
+
+        def read_until(self, *, size):
+            return self.lines.pop(0) if self.lines else b""
+
+    report = read_heartbeat(Serial(), lambda _: True, extended=True)
+    assert report == {
+        "can_mode": "silent", "can_rx": 7, "can_errors": 2, "can_last_error": 0x20,
+        "ambient_cmds": 0, "motor_cmds": 0, "actuator_cmds": 0, "last_frame": "none",
+    }
 
 
 @pytest.mark.parametrize(("command", "can_id", "payload", "report"), [

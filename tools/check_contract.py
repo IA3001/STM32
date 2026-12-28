@@ -702,8 +702,11 @@ def ac1_can(env: Env, md: str, blocks):
                  and b["frame"].get("data") in ("00", "01") and b.get("valid") is True for _, b in blocks)
     env.check("can.examples.legacy", legacy, "0x1ABCDE01 需要 00 与 01 两条合法样例")
     env.check("can.shorthand", all(f"{frame_id:08X}#" in md for frame_id in CAN_FRAMES), "缺少 `ID#数据` 的帧简写样例")
-    heartbeat = re.search(r"heartbeat can_rx=\d+ ambient_cmds=\d+ motor_cmds=\d+ actuator_cmds=\d+"
-                          r" last_frame=(none|[0-9A-F]{8}#[0-9A-F]+)", md)
+    heartbeat = re.search(
+        r"heartbeat (?:can_mode=(?:normal|silent|unavailable) can_rx=\d+ can_errors=\d+ "
+        r"can_last_error=0x[0-9A-F]{8} ambient_cmds=\d+ motor_cmds=\d+ actuator_cmds=\d+|"
+        r"can_rx=\d+ ambient_cmds=\d+ motor_cmds=\d+ actuator_cmds=\d+) "
+        r"last_frame=(none|[0-9A-F]{8}#[0-9A-F]+)", md)
     env.check("can.heartbeat", heartbeat is not None, "缺少 v0.2 串口心跳行样例")
     check_endpoints(env, md, "can.bench", BENCH_ENDPOINTS)
     # 两条路径要说到一处：ttl_100ms 乘 100 就是 duration_ms 的范围，生效时长都受运动看门狗约束

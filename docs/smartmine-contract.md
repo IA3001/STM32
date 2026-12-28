@@ -421,7 +421,7 @@ Content-Type: application/json
 
 ### 3.5 非法帧处理
 
-MQTT 命令和 CAN 帧进入同一个核心状态机，后到者覆盖先到者。设备不发送 CAN 帧，默认构建是静默监听。
+MQTT 命令和 CAN 帧进入同一个核心状态机，后到者覆盖先到者。设备不发送业务 CAN 帧；默认构建是正常 CAN 节点并参与 ACK，静默监听只用于显式抓包/诊断构建。
 
 | 情况 | 处理 |
 | --- | --- |
@@ -436,12 +436,15 @@ MQTT 命令和 CAN 帧进入同一个核心状态机，后到者覆盖先到者�
 台架在实板模式下靠 USART1（115200 8N1）的心跳行确认固件是否执行。v0.1 的行尾字段是 `last_ambient`，v0.2 扩展为下面的格式，每 1000 ms 输出一次。固件和台架的正则（`hardware.py` 的 `HEARTBEAT`）必须在同一个改动里一起更新。
 
 ```text
-heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 last_frame=1ABCDE02#013C0005
+heartbeat can_mode=normal can_rx=12 can_errors=0 can_last_error=0x00000000 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 last_frame=1ABCDE02#013C0005
 ```
 
 | 字段 | 含义 |
 | --- | --- |
+| `can_mode` | 当前 CAN 节点模式，`normal` 参与总线 ACK，`silent` 仅监听，`unavailable` 表示 CAN 未启动或初始化失败 |
 | `can_rx` | 主循环收到的全部 CAN 帧数，含非法帧 |
+| `can_errors` | CAN FIFO 取帧失败次数 |
+| `can_last_error` | 最近一次 HAL CAN 错误码，十六进制；没有错误为 `0x00000000` |
 | `ambient_cmds` | 被接受的 0x1ABCDE01 帧数 |
 | `motor_cmds` | 被接受的 0x1ABCDE02 帧数 |
 | `actuator_cmds` | 被接受的 0x1ABCDE03 帧数 |
