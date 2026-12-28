@@ -36,6 +36,8 @@ npm run dev
 .\tools\stop_dashboard.ps1
 ```
 
+卡片会显示当前操作的进度或失败原因。操作执行期间只禁用本模块的操作按钮，其他模块仍可使用，例如 Android 构建 APK 时可以同时启动孪生服务。
+
 编排日志写入 `1-STM32/artifacts/dashboard/`。管理页面只绑定本机回环地址，不能替代真实设备的烧录确认和现场验收。
 
 离线仿真只需启动 Vite。在线演示先在 `3-Vue/twin-server/` 执行 `uv run --locked twin-server --mode mock`，再在 `3-Vue/` 执行 `npm ci` 和 `npm run dev`，打开 `http://127.0.0.1:5173/`。需要台架时，另行启动 [`1-STM32/can-simulator`](../1-STM32/can-simulator/README.md#网页) 的 Python 服务，再打开台架脚本给出的地址。
