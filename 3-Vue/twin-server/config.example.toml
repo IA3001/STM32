@@ -1,6 +1,6 @@
 # SmartMine Co-Pilot 孪生服务端本机配置模板（UTF-8 TOML）。
 # 用法：复制为同目录 config.local.toml 并按本组环境填写；config.local.toml 已被 Git 忽略。
-# 默认不创建任何本机配置就能以 mock 模式运行。只在本机或可信局域网内使用，服务自身不做鉴权。
+# 默认不创建任何本机配置就能以 mock 模式运行。普通接口只在本机或可信局域网内使用。
 
 # 运行模式：mock（内存闭环，默认，无需凭据）或 live（经华为云 IoTDA 官方 SDK 接入实车）
 mode = "mock"
@@ -27,3 +27,14 @@ security_token = ""
 instance_id = ""
 # 可选：自定义接入地址，仅接受 https://*.myhuaweicloud.com；留空按 region 使用官方默认地址
 endpoint = ""
+
+# 指定实车在部署专用固件、IoTDA 物模型和 HTTPS 后才启用。
+[drive]
+enabled = false
+audit_file = ""
+
+# 在本机文件中为 local、dispatcher、safety 分别建条目，令牌不提交。
+# [[drive.operators]]
+# name = ""
+# role = ""
+# token = ""

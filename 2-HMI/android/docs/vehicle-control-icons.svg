@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120" fill="none"
+    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <title>车辆控制图标</title>
+    <path id="forward" transform="translate(8 8)" d="M12 20V4 M6 10L12 4L18 10" />
+    <path id="reverse" transform="translate(48 8)" d="M12 4V20 M6 14L12 20L18 14" />
+    <path id="left" transform="translate(88 8)" d="M17 20V13Q17 8 12 8H4 M9 3L4 8L9 13" />
+    <path id="right" transform="translate(128 8)" d="M7 20V13Q7 8 12 8H20 M15 3L20 8L15 13" />
+    <path id="stop" transform="translate(168 8)" d="M7 5H17Q19 5 19 7V17Q19 19 17 19H7Q5 19 5 17V7Q5 5 7 5Z" />
+    <path id="lock" transform="translate(8 48)" d="M6 11H18Q19 11 19 12V20Q19 21 18 21H6Q5 21 5 20V12Q5 11 6 11Z M8 11V7A4 4 0 0 1 16 7V11 M12 15V17" />
+    <path id="unlock" transform="translate(48 48)" d="M6 11H18Q19 11 19 12V20Q19 21 18 21H6Q5 21 5 20V12Q5 11 6 11Z M8 11V7A4 4 0 0 1 16 7 M12 15V17" />
+    <path id="light-on" transform="translate(88 48)" d="M8 16C8 14 5.5 13 5.5 9.5A6.5 6.5 0 0 1 18.5 9.5C18.5 13 16 14 16 16H8Z M9 19H15 M10.5 22H13.5 M2 8H3 M21 8H22" />
+    <path id="light-off" transform="translate(128 48)" d="M5.8 7.7A6.5 6.5 0 0 1 18.5 9.5C18.5 11.2 17.9 12.3 17.2 13.2 M6.5 12.8C7.2 14 8 14.8 8 16H16 M9 19H15 M10.5 22H13.5 M3 3L21 21" />
+    <path id="load" transform="translate(168 48)" d="M12 3V13 M8 9L12 13L16 9 M4 14V20H20V14" />
+    <path id="dump" transform="translate(8 88)" d="M12 13V3 M8 7L12 3L16 7 M4 14V20H20V14" />
+    <path id="alarm" transform="translate(48 88)" d="M11 4L3 18Q2.4 20 4.5 20H19.5Q21.6 20 21 18L13 4Q12 2.5 11 4Z M12 9V13 M12 16V16.2" />
+    <path id="clear-alarm" transform="translate(88 88)" d="M11 4L3 18Q2.4 20 4.5 20H19.5Q21.6 20 21 18L13 4Q12 2.5 11 4Z M9 13L11 15L15 11" />
+    <path id="buzzer-on" transform="translate(128 88)" d="M4 9H8L13 5V19L8 15H4Z M16 9Q19 12 16 15 M19 6Q24 12 19 18" />
+    <path id="buzzer-off" transform="translate(168 88)" d="M4 9H8L13 5V19L8 15H4Z M16 9L21 15 M21 9L16 15" />
+</svg>

@@ -1,13 +1,14 @@
-import type { GeofenceEventRequest, TimelineEntry, Truck, ZoneId } from '../contracts'
+import type { GeofenceEventRequest, TimelineEntry, Truck, TruckId, ZoneId } from '../contracts'
 import { createTruckAgent } from './agent'
-import { CruiseController, instructionForTask } from './cruise'
+import { approachPose, CRUISE_BASE_SPEED, CruiseController, instructionForTask, type CruisePose } from './cruise'
+import type { DriveSource } from './driving'
+import { zoneSpeedLimitPct, zonesAt } from './geofence'
 import type { createMine } from './mine'
 import { createAlertMarker, createTruckLabel } from './sceneOverlay'
 
 export interface SceneStatus {
   zones: ZoneId[]
   speedLimitPct: number
-  cruising: boolean
 }
 
 export function createFleetScene(
@@ -17,10 +18,20 @@ export function createFleetScene(
 ) {
   const { demo, secondary, scene } = mine
   const truck = demo.truck
-  const readPose = () => ({ x: truck.position.x, z: truck.position.z, heading: truck.rotation.y })
+  const readPose = (rig = demo): CruisePose => ({
+    x: rig.truck.position.x, z: rig.truck.position.z, heading: rig.truck.rotation.y,
+  })
+  function place(rig: typeof demo, pose: CruisePose) {
+    rig.truck.position.set(pose.x, 0.07, pose.z)
+    rig.truck.rotation.y = pose.heading
+  }
+  const onSecondaryLane = (pose: CruisePose) => ({
+    x: 6 + pose.x * 0.52, z: -1.1 + pose.z * 0.26, heading: pose.heading,
+  })
   const agent = createTruckAgent({ truckId: 'DEMO-01', initialPose: readPose(), reportGeofence: (_, event) => report(event) })
   agent.setManualPose(readPose())
   const simCruise = new CruiseController({ x: 18, z: -11, heading: 0 })
+  place(secondary, onSecondaryLane(simCruise.position))
   const demoLabel = createTruckLabel('DEMO-01', '#ffc171')
   const simLabel = createTruckLabel('SIM-02', '#6ee7e7')
   truck.add(demoLabel.sprite)
@@ -31,10 +42,16 @@ export function createFleetScene(
   let simData: Truck | undefined
   let held = false
   let connected = false
-  let cruiseEnabled = false
+  let secondaryAutomatic = false
   let lastStatus = ''
   let selectedAlert: string | null = null
   const markers = new Map<string, ReturnType<typeof createAlertMarker>>()
+
+  function speedLimitPct(id: TruckId) {
+    const limit = id === 'DEMO-01' ? demoData?.policy.speed_limit_pct : simData?.policy.speed_limit_pct
+    const { x, z } = readPose(id === 'DEMO-01' ? demo : secondary)
+    return Math.min(limit ?? 100, zoneSpeedLimitPct(zonesAt(x, z)))
+  }
 
   return {
     setFleet(trucks: Truck[], online: boolean) {
@@ -45,47 +62,62 @@ export function createFleetScene(
       demoLabel.show(demoData)
       simLabel.show(simData)
     },
-    setCruise(on: boolean) { cruiseEnabled = on },
-    position() { return { ...readPose(), y: truck.position.y } },
-    get held() { return held },
-    get speedLimitPct() {
-      return Math.min(agent.speedLimitPct, demoData?.policy.speed_limit_pct ?? 100)
+    focusTruck(id?: TruckId) {
+      demoLabel.sprite.visible = id !== 'DEMO-01'
+      simLabel.sprite.visible = id !== 'SIM-02'
     },
-    step(dt: number, now: number, manualControl: boolean) {
+    position() { return { ...readPose(), y: truck.position.y } },
+    speedLimitPct,
+    step(dt: number, now: number, source: (id: TruckId) => DriveSource, selected: TruckId) {
       const task = connected ? demoData?.task ?? null : null
       const before = readPose()
-      const automatic = cruiseEnabled && !manualControl && !held && (!connected || !!task)
+      const automatic = source('DEMO-01') === 'automatic' && !held && (!connected || !!task)
       agent.setCruising(automatic)
       agent.setTask(task)
       if (!automatic) agent.setManualPose(before)
       const pose = agent.step(dt, { serverLimitPct: demoData?.policy.speed_limit_pct ?? 100 })
       const moving = automatic && instructionForTask(task).kind !== 'hold'
-      if (moving) {
-        truck.position.set(pose.x, 0.07, pose.z)
-        truck.rotation.y = pose.heading
-      }
+      if (moving) place(demo, pose)
       const zones = agent.activeZones
-      const key = `${zones.join(',')}/${agent.speedLimitPct}/${automatic}`
-      if (key !== lastStatus) {
-        lastStatus = key
-        onStatus({ zones, speedLimitPct: agent.speedLimitPct, cruising: automatic })
-      }
-      for (const fence of mine.fences) fence.fill.opacity = zones.includes(fence.zone) ? 0.38 : 0.2
 
-      // Fleet publishes phases and telemetry, so the second lane uses a local pose animation.
+      // The second truck retains its independent lane and service task context.
       const simTask = simData?.task?.status
       const simHeld = simData?.telemetry.SafetyHold || simTask === 'SAFETY_HOLD'
       const simWaiting = simTask === 'LOADING' || simTask === 'DUMPING'
-      const simPose = simCruise.step(dt * 1.6, { kind: simHeld || simWaiting ? 'hold' : 'patrol' }, simData?.policy.speed_limit_pct ?? 100)
-      secondary.truck.position.set(6 + simPose.x * 0.52, 0.07, -1.1 + simPose.z * 0.26)
-      secondary.truck.rotation.y = simPose.heading
+      const secondaryBefore = readPose(secondary)
+      const simAutomatic = source('SIM-02') === 'automatic'
+      if (simAutomatic && !secondaryAutomatic) {
+        simCruise.sync({ x: (secondaryBefore.x - 6) / 0.52, z: (secondaryBefore.z + 1.1) / 0.26, heading: secondaryBefore.heading })
+      }
+      secondaryAutomatic = simAutomatic
+      if (simAutomatic && !simHeld && !simWaiting && dt > 0) {
+        const path = onSecondaryLane(simCruise.position)
+        const limit = simData?.policy.speed_limit_pct ?? 100
+        const speed = CRUISE_BASE_SPEED * limit / 100
+        const next = Math.hypot(path.x - secondaryBefore.x, path.z - secondaryBefore.z) > 0.001
+          ? approachPose(secondaryBefore, path, speed * dt)
+          : onSecondaryLane(simCruise.step(dt * 1.6, { kind: 'patrol' }, limit))
+        place(secondary, next)
+      }
+      const secondaryPose = readPose(secondary)
+      const selectedZones = selected === 'DEMO-01' ? zones : zonesAt(secondaryPose.x, secondaryPose.z)
+      const limit = speedLimitPct(selected)
+      const key = `${selected}/${selectedZones.join(',')}/${limit}`
+      if (key !== lastStatus) {
+        lastStatus = key
+        onStatus({ zones: selectedZones, speedLimitPct: limit })
+      }
+      for (const fence of mine.fences) fence.fill.opacity = selectedZones.includes(fence.zone) ? 0.38 : 0.2
+
       const sceneHeadlight = zones.includes('DARK_ZONE') && demoData?.telemetry_source.kind !== 'iotda_shadow' &&
         (demoData?.policy.auto_headlight ?? true)
       demo.updateLamps((demoData?.telemetry.LampMask ?? 0) | (sceneHeadlight ? 1 : 0), held, demoData?.telemetry.AmbientOn ?? false, now)
       secondary.updateLamps(simData?.telemetry.LampMask ?? 0, !!simHeld, simData?.telemetry.AmbientOn ?? false, now)
       for (const [id, marker] of markers) marker.pulse(now, id === selectedAlert)
-      const cruiseSpeed = moving && dt ? Math.round(3.6 * Math.hypot(pose.x - before.x, pose.z - before.z) / dt) : 0
-      return automatic ? Math.min(cruiseSpeed, 15) : null
+      if (source(selected) !== 'automatic') return null
+      const from = selected === 'DEMO-01' ? before : secondaryBefore
+      const to = selected === 'DEMO-01' ? readPose() : secondaryPose
+      return dt > 0 ? Math.round(3.6 * Math.hypot(to.x - from.x, to.z - from.z) / dt) : 0
     },
     markAlert(event: TimelineEntry) {
       if (markers.has(event.event_id)) return

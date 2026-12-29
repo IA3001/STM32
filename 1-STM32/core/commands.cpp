@@ -166,6 +166,11 @@ bool parseEdgePolicy(std::string_view paras, Command &command)
     return haveHeadlight && haveFan && haveLimit;
 }
 
+bool parseDriveControl(std::string_view paras, Command &command)
+{
+    return parseDriveRequest(paras, command.drive);
+}
+
 struct CommandSpec {
     std::string_view name;
     CommandKind kind;
@@ -179,6 +184,7 @@ constexpr CommandSpec kCommands[] = {
     {"ActuatorAction", CommandKind::ActuatorAction, parseActuatorAction},
     {"EdgePolicy", CommandKind::EdgePolicy, parseEdgePolicy},
     {"BuzzerControl", CommandKind::BuzzerControl, parseBuzzerControl},
+    {"DriveControl", CommandKind::DriveControl, parseDriveControl},
 };
 
 const CommandSpec *findCommand(std::string_view name)

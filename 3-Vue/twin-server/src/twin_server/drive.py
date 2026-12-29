@@ -1,0 +1,433 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from hmac import compare_digest
+from pathlib import Path
+from threading import Lock
+from time import monotonic, sleep
+from typing import Any
+from uuid import UUID, uuid4
+
+from .config import DriveConfig, DriveOperator
+from .errors import ApiError, require_command_confirmation, validation_error
+from .live import LiveBackend
+
+TRUCK_ID = "DEMO-01"
+COMMAND_WINDOW_MS = 1500
+RECENT_RECEIPT_SECONDS = 0.7
+OBSERVER_RECEIPT_SECONDS = 1.25
+UINT32 = (1 << 32) - 1
+
+
+@dataclass(frozen=True)
+class Lease:
+    operator: tuple[str, str]
+    role: str
+    lease_id: str
+    epoch: str
+    generation: int
+    request_id: str | None = None
+
+
+@dataclass(frozen=True)
+class Handoff:
+    request_id: str
+    local_operator: tuple[str, str]
+    dispatcher: tuple[str, str]
+    deadline: float
+
+
+class DriveController:
+    def __init__(self, config: DriveConfig, backend: LiveBackend):
+        self.config = config
+        self.backend = backend
+        self.transition_lock = Lock()
+        self.poll_lock = Lock()
+        self.state_lock = Lock()
+        self.audit_lock = Lock()
+        self.interruption = 0
+        self.lease: Lease | None = None
+        self.pending: Handoff | None = None
+        self.last_decision: tuple[str, str, tuple[str, str]] | None = None
+        self.stop_pending = False
+        self.stop_lock = Lock()
+        self.last_readback: tuple[float, dict[str, Any]] | None = None
+
+    def authenticate(self, truck_id: str, authorization: str, *, secure: bool) -> DriveOperator:
+        if truck_id != TRUCK_ID:
+            raise ApiError("NOT_FOUND")
+        if not secure:
+            raise ApiError("FORBIDDEN", "实车接管需要 HTTPS")
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() == "bearer" and token.isascii() and len(token) <= 256:
+            for operator in self.config.operators:
+                if compare_digest(token, operator.token):
+                    return operator
+        raise ApiError("UNAUTHORIZED", "缺少有效的驾控登录凭据")
+
+    def audit(self, operator: DriveOperator, action: str, fields: dict[str, Any]) -> None:
+        entry = {
+            "at": datetime.now(timezone.utc).isoformat(),
+            "truck_id": TRUCK_ID,
+            "operator": operator.name,
+            "role": operator.role,
+            "action": action,
+            **fields,
+        }
+        with self.audit_lock, Path(self.config.audit_file).open("a", encoding="utf-8") as file:
+            file.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    def query(self) -> dict[str, Any]:
+        return self.exchange({"action": "status"})
+
+    def exchange(self, paras: dict[str, Any]) -> dict[str, Any]:
+        started = monotonic()
+        outcome = self.backend.send_command(TRUCK_ID, "DriveControl", paras, datetime.now(timezone.utc))
+        require_command_confirmation(outcome, TRUCK_ID, "DriveControl")
+        reply = outcome.response_paras or {}
+        if (
+            reply.get("action") != paras["action"]
+            or not isinstance(reply.get("boot_epoch"), str)
+            or not reply["boot_epoch"].isdigit()
+            or not 0 < int(reply["boot_epoch"]) <= UINT32
+            or any(type(reply.get(key)) is not int or not 0 <= reply[key] <= UINT32
+                   for key in ("uptime_ms", "last_seq", "generation"))
+            or reply.get("owner") not in ("none", "local", "dispatcher")
+            or not isinstance(reply.get("lease_id"), str)
+            or (reply["owner"] == "none") != (reply["lease_id"] == "")
+            or any(type(reply.get(key)) is not bool for key in ("MotorArmed", "SafetyHold"))
+            or any(type(reply.get(key)) is not int or not -100 <= reply[key] <= 100
+                   for key in ("left", "right"))
+            or (paras["action"] != "status" and
+                (reply["last_seq"] != paras["seq"] or reply["boot_epoch"] != paras["boot_epoch"]))
+        ):
+            raise ApiError("IOTDA_ERROR", "车端控制权回执不匹配")
+        with self.state_lock:
+            if self.last_readback is None or started >= self.last_readback[0]:
+                self.last_readback = (started, reply)
+        return reply
+
+    def recent_readback(self, *, observing: bool = False) -> dict[str, Any] | None:
+        with self.state_lock:
+            if self.last_readback is None:
+                return None
+            started, reply = self.last_readback
+            # A second panel can display the holder's latest stationary receipt.
+            # Commands always use the stricter age limit for the device deadline.
+            stationary = reply["left"] == reply["right"] == 0
+            age_limit = OBSERVER_RECEIPT_SECONDS if observing and self.lease and stationary else RECENT_RECEIPT_SECONDS
+            return reply if monotonic() - started < age_limit else None
+
+    def send(self, reply: dict[str, Any], action: str, **fields: Any) -> dict[str, Any]:
+        if reply["last_seq"] >= UINT32:
+            raise ApiError("CONFLICT", "车端控制序号已用尽")
+        return self.exchange({
+            "action": action,
+            "boot_epoch": reply["boot_epoch"],
+            "generation": reply["generation"],
+            "seq": reply["last_seq"] + 1,
+            "valid_until_ms": (reply["uptime_ms"] + COMMAND_WINDOW_MS) & UINT32,
+            **fields,
+        })
+
+    def wait_for_locked_readback(self, expected: dict[str, Any]) -> datetime:
+        if expected["MotorArmed"] or expected["left"] or expected["right"]:
+            raise ApiError("CONFLICT", "车端尚未确认停车锁定")
+        deadline = monotonic() + 2.5
+        while monotonic() < deadline:
+            values, reported_at, _ = self.backend.fetch_drive_shadow()
+            if (
+                reported_at is not None
+                and -1 <= (datetime.now(timezone.utc) - reported_at).total_seconds() <= 2.5
+                and str(values.get("DriveBootEpoch")) == expected["boot_epoch"]
+                and values.get("DriveGeneration") == expected["generation"]
+                and values.get("DriveSeq") == expected["last_seq"]
+                and values.get("DriveOwner") == expected["owner"]
+                and values.get("DriveLeaseId", "") == expected["lease_id"]
+                and values.get("MotorArmed") is False
+                and values.get("SafetyHold") is expected["SafetyHold"]
+                and type(values.get("SpeedPct")) is int and values["SpeedPct"] == 0
+            ):
+                return reported_at
+            sleep(.15)
+        raise ApiError("IOTDA_TIMEOUT", "停车待确认，检查现场后重新请领")
+
+    def park(self) -> dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        outcome = self.backend.send_command(TRUCK_ID, "CarEnable", {"armed": False}, now)
+        require_command_confirmation(outcome, TRUCK_ID, "CarEnable")
+        reply = self.query()
+        if reply["owner"] != "none":
+            raise ApiError("CONFLICT", "车端仍存在控制权")
+        self.wait_for_locked_readback(reply)
+        return reply
+
+    def interrupt(self, operator: DriveOperator, reason: str) -> dict[str, Any]:
+        # This path can stop a vehicle even if a motion request is awaiting its IoTDA receipt.
+        with self.state_lock:
+            self.interruption += 1
+            self.lease = self.pending = None
+            self.last_readback = None
+            self.stop_pending = True
+            interruption = self.interruption
+        with self.stop_lock:
+            try:
+                reply = self.park()
+            except ApiError as error:
+                self.audit(operator, reason, {"result": "parking_unconfirmed", "error": error.code})
+                raise
+            self.audit(operator, reason, {"result": "parked", "boot_epoch": reply["boot_epoch"],
+                                         "generation": reply["generation"]})
+            with self.state_lock:
+                if interruption == self.interruption:
+                    self.stop_pending = False
+        return self.view(operator, reply)
+
+    def current_lease(self, reply: dict[str, Any]) -> Lease | None:
+        current = self.lease
+        if current and (
+            current.lease_id != reply["lease_id"] or current.epoch != reply["boot_epoch"]
+            or current.generation != reply["generation"] or current.role != reply["owner"]
+        ):
+            self.lease = self.pending = None
+            return None
+        return current
+
+    def view(self, operator: DriveOperator, reply: dict[str, Any]) -> dict[str, Any]:
+        with self.state_lock:
+            current = self.current_lease(reply)
+            pending = self.pending
+            if pending and monotonic() >= pending.deadline:
+                pending = self.pending = None
+            allowed = current is not None and current.operator == operator.holder and not self.stop_pending
+            can_confirm = pending is not None and pending.local_operator == operator.holder
+            visible_request = pending and (can_confirm or pending.dispatcher == operator.holder)
+            renew_after_ms = 1250 if reply.get("lease_ms") == 5000 else 250
+            return {
+                "operator": operator.name,
+                "role": operator.role,
+                "owner": reply["owner"],
+                "lease_id": current.lease_id if allowed else None,
+                "renew_after_ms": renew_after_ms if allowed else None,
+                "request_id": pending.request_id if visible_request else None,
+                "requester": pending.dispatcher[0] if visible_request else None,
+                "can_confirm": can_confirm,
+                "MotorArmed": reply["MotorArmed"],
+                "SafetyHold": reply["SafetyHold"],
+                "left": reply["left"],
+                "right": reply["right"],
+                "status": "parking_unconfirmed" if self.stop_pending else ("requested" if pending else reply["owner"]),
+            }
+
+    def read(self, operator: DriveOperator) -> dict[str, Any]:
+        if not self.poll_lock.acquire(blocking=False):
+            raise ApiError("CONFLICT", "该车的控制操作正在处理")
+        try:
+            if self.transition_lock.locked():
+                raise ApiError("CONFLICT", "该车的控制操作正在处理")
+            return self.view(operator, self.recent_readback(observing=True) or self.query())
+        finally:
+            self.poll_lock.release()
+
+    def check_interruption(self, starting: int) -> None:
+        if self.interruption != starting or self.stop_pending:
+            raise ApiError("CONFLICT", "停车或控制权收回已取消当前操作")
+
+    def grant(self, holder: tuple[str, str], role: str, reply: dict[str, Any], starting: int,
+              request_id: str | None = None) -> dict[str, Any]:
+        if reply["SafetyHold"]:
+            raise ApiError("CONFLICT", "车辆仍处于安全联锁")
+        if reply["owner"] != "none":
+            raise ApiError("CONFLICT", "该车已有控制权，先停车交还")
+        self.wait_for_locked_readback(reply)
+        parked = reply
+        reply = self.query()
+        same_stop = all(reply[key] == parked[key] for key in ("boot_epoch", "generation", "last_seq"))
+        if not same_stop or reply["owner"] != "none" or reply["MotorArmed"] or reply["SafetyHold"]:
+            raise ApiError("CONFLICT", "停车状态已变化")
+        identifier = str(uuid4())
+        with self.state_lock:
+            self.check_interruption(starting)
+        accepted = self.send(reply, "grant", lease_id=identifier, owner=role)
+        if accepted["lease_id"] != identifier or accepted["owner"] != role or accepted["MotorArmed"]:
+            raise ApiError("IOTDA_ERROR", "车端授权回执不匹配")
+        self.wait_for_locked_readback(accepted)
+        with self.state_lock:
+            self.check_interruption(starting)
+            self.lease = Lease(holder, role, identifier, accepted["boot_epoch"], accepted["generation"], request_id)
+            self.pending = None
+        return accepted
+
+    def release(self, lease: Lease, reply: dict[str, Any]) -> dict[str, Any]:
+        if (reply["lease_id"], reply["boot_epoch"], reply["generation"]) == (
+            lease.lease_id, lease.epoch, lease.generation
+        ):
+            try:
+                reply = self.send(reply, "revoke")
+            except ApiError as error:
+                if error.code != "VEHICLE_REJECTED":
+                    raise
+                reply = self.query()
+        if reply["owner"] != "none" or reply["boot_epoch"] != lease.epoch or reply["generation"] <= lease.generation:
+            raise ApiError("CONFLICT", "车端尚未确认交还控制权")
+        self.wait_for_locked_readback(reply)
+        return reply
+
+    def execute(self, operator: DriveOperator, body: dict[str, Any]) -> dict[str, Any]:
+        action = validate_action(body)
+        if action == "stop":
+            return self.interrupt(operator, action)
+        if action == "reclaim_local":
+            if operator.role != "local":
+                raise ApiError("FORBIDDEN", "只有现场驾驶员可以收回控制权")
+            return self.interrupt(operator, action)
+        # A request may wait for a renewal of the same lease. A departing panel
+        # must be able to withdraw even while approval is in progress.
+        with self.state_lock:
+            starting = self.interruption
+            original_lease = self.lease
+        wait_seconds = {"request": 1.25, "cancel_request": -1}.get(action, 0)
+        if not self.transition_lock.acquire(timeout=wait_seconds):
+            raise ApiError("CONFLICT", "该车的控制操作正在处理")
+        try:
+            # Let the current GET finish, but exclude new polls and never queue motion.
+            with self.state_lock:
+                self.check_interruption(starting)
+                if action == "request" and self.lease is not original_lease:
+                    raise ApiError("CONFLICT", "现场驾驶权已变化，请重新申请")
+            if not self.poll_lock.acquire(timeout=0 if action == "motion" else 0.8):
+                raise ApiError("CONFLICT", "该车的控制操作正在处理")
+            self.poll_lock.release()
+            self.audit(operator, action, {"result": "requested", **{k: v for k, v in body.items() if k != "action"}})
+            reply = self.apply(operator, action, body, starting)
+            self.audit(operator, action, {"result": "confirmed", "owner": reply["owner"],
+                                          "boot_epoch": reply["boot_epoch"], "seq": reply["last_seq"],
+                                          "generation": reply["generation"], "lease_id": reply["lease_id"],
+                                          "MotorArmed": reply["MotorArmed"], "SafetyHold": reply["SafetyHold"],
+                                          "left": reply["left"], "right": reply["right"]})
+            return self.view(operator, reply)
+        except ApiError as error:
+            if error.status_code >= 500 or error.code == "VEHICLE_REJECTED":
+                with self.state_lock:
+                    self.last_readback = None
+                    if error.status_code >= 500:
+                        self.lease = self.pending = None
+                        self.stop_pending = True
+            self.audit(operator, action, {"result": "failed", "error": error.code})
+            raise
+        finally:
+            self.transition_lock.release()
+
+    def apply(self, operator: DriveOperator, action: str, body: dict[str, Any], starting: int) -> dict[str, Any]:
+        with self.state_lock:
+            self.check_interruption(starting)
+            if action == "cancel_request":
+                if operator.role != "dispatcher":
+                    raise ApiError("FORBIDDEN", "只有调度员可以撤回接管请求")
+                pending = self.pending
+                lease = self.lease
+                target = (body["request_id"], operator.holder)
+                if pending and (pending.request_id, pending.dispatcher) == target:
+                    self.pending = None
+                elif not lease or (lease.request_id, lease.operator) != target:
+                    raise ApiError("CONFLICT", "接管申请已结束或属于其他窗口")
+        recent = self.recent_readback() if action in ("arm", "motion", "renew", "release") else None
+        reply = recent or self.query()
+        with self.state_lock:
+            self.check_interruption(starting)
+            lease = self.lease if action == "release" else self.current_lease(reply)
+            pending = self.pending
+            if pending and monotonic() >= pending.deadline:
+                pending = self.pending = None
+
+            if action == "request":
+                if operator.role != "dispatcher":
+                    raise ApiError("FORBIDDEN", "只有调度员可以请求接管")
+                if pending and (pending.request_id, pending.dispatcher) == (body["request_id"], operator.holder):
+                    return reply
+                if not lease or lease.role != "local" or pending:
+                    raise ApiError("CONFLICT", "该车没有可交接的现场控制权，或已有请求")
+                self.pending = Handoff(body["request_id"], lease.operator, operator.holder, monotonic() + 30)
+                return reply
+
+            if action in ("approve", "reject"):
+                if operator.role != "local":
+                    raise ApiError("FORBIDDEN", "只有现场驾驶员可以批准或拒绝请求")
+                decision = (body["request_id"], action, operator.holder)
+                if self.last_decision == decision:
+                    return reply
+                if not (pending and pending.request_id == body["request_id"] and pending.local_operator == operator.holder):
+                    raise ApiError("CONFLICT", "接管请求已失效或属于其他驾驶员")
+                if action == "reject":
+                    self.pending = None
+                    self.last_decision = decision
+                    return reply
+
+        if action == "cancel_request":
+            # Approval may have won the race. Leave any local driver's lease intact.
+            if lease and lease.request_id == body["request_id"] and lease.operator == operator.holder:
+                return self.release(lease, reply)
+            return reply
+
+        if action == "claim_local":
+            if operator.role != "local":
+                raise ApiError("FORBIDDEN", "只有现场驾驶员可以请领现场控制权")
+            return self.grant(operator.holder, operator.role, reply, starting)
+
+        if action == "approve" and pending:
+            with self.state_lock:
+                self.check_interruption(starting)
+            parked = self.send(reply, "revoke")
+            granted = self.grant(pending.dispatcher, "dispatcher", parked, starting, pending.request_id)
+            with self.state_lock:
+                self.last_decision = decision
+            return granted
+
+        if action == "clear_hold":
+            if operator.role != "safety":
+                raise ApiError("FORBIDDEN", "只有安全员可以解除联锁")
+            return self.send(reply, "clear_hold")
+
+        if not lease or lease.operator != operator.holder or lease.lease_id != body.get("lease_id"):
+            raise ApiError("FORBIDDEN", "当前操作员没有该车控制权")
+        with self.state_lock:
+            self.check_interruption(starting)
+        if action == "release":
+            return self.release(lease, reply)
+        if action == "motion":
+            return self.send(reply, action, lease_id=lease.lease_id, throttle=body["throttle"],
+                             steer=body["steer"], duration_ms=body["duration_ms"])
+        return self.send(reply, action, lease_id=lease.lease_id)
+
+
+def validate_action(body: dict[str, Any]) -> str:
+    action = body.get("action")
+    if not isinstance(action, str):
+        raise validation_error("action", "缺少驾控动作")
+    expected = {"action"}
+    if action in ("request", "cancel_request", "approve", "reject"):
+        expected.add("request_id")
+    elif action in ("arm", "renew", "release", "motion"):
+        expected.add("lease_id")
+        if action == "motion":
+            expected.update(("throttle", "steer", "duration_ms"))
+    elif action not in ("claim_local", "stop", "reclaim_local", "clear_hold"):
+        raise validation_error("action", "未知驾控动作")
+    if set(body) != expected:
+        raise validation_error(None, "驾控动作参数缺失或多余")
+    for key in ("request_id", "lease_id"):
+        if key not in expected:
+            continue
+        value = body[key]
+        try:
+            if not isinstance(value, str) or len(value) != 36 or str(UUID(value)) != value:
+                raise ValueError
+        except ValueError:
+            raise validation_error(key, "必须为小写 UUID") from None
+    if action == "motion":
+        for key, low, high in (("throttle", -100, 100), ("steer", -100, 100), ("duration_ms", 100, 500)):
+            if type(body[key]) is not int or not low <= body[key] <= high:
+                raise validation_error(key, f"取值须为 {low} 至 {high} 的整数")
+    return action

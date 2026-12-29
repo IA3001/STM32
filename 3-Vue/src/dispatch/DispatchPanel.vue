@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import type { CommandName, TimelineEntry, Truck, TruckId } from '../contracts'
-import { TRUCK_IDS } from '../contracts'
 import { zoneById } from '../world/geofence'
 import { TwinApiError, type TwinApi } from './api'
 import {
@@ -16,13 +15,13 @@ import {
   type DispatchState,
 } from './model'
 
-const props = defineProps<{ state: DispatchState; api: TwinApi; mappedHere: boolean }>()
-const emit = defineEmits<{ dispatched: []; locate: [event: TimelineEntry] }>()
+const props = defineProps<{ state: DispatchState; api: TwinApi; mappedHere: boolean; selected: TruckId }>()
+const emit = defineEmits<{ locate: [event: TimelineEntry] }>()
 const unlockLabel = '解锁动力'
 const forwardLabel = '前进'
 const parkLabel = '停车'
 const lockLabel = '停车并锁定'
-const selected = ref<TruckId>('DEMO-01')
+const selected = computed(() => props.selected)
 const busy = ref(false)
 const confirmingRelease = ref(false)
 const feedback = ref('')
@@ -76,23 +75,23 @@ const canRelease = computed(() => fleetAvailable.value && selectedHeld.value &&
   (task.value?.status === 'SAFETY_HOLD' || selected.value === 'DEMO-01'))
 watch([selected, canRelease], () => { confirmingRelease.value = false })
 
-async function run(action: () => Promise<string>, buzzerAction?: { truckId: TruckId; label: string }) {
+async function run(action: () => Promise<string>, buzzerAction?: { truckId: TruckId; label: string }, commandLabel?: string) {
   if (!canSend.value) return
   busy.value = true
   failure.value = false
   buzzerFeedbackTruck.value = buzzerAction?.truckId ?? null
   pendingBuzzerReadback.value = null
-  feedback.value = buzzerAction ? `${buzzerAction.label} · 正在确认` : ''
+  feedback.value = commandLabel ? `${commandLabel} · 等待回执` : ''
   try {
     feedback.value = await action()
   } catch (error) {
     failure.value = true
     if (error instanceof TwinApiError) {
-      const uncertain = ['IOTDA_TIMEOUT', 'NETWORK_ERROR', 'INVALID_RESPONSE'].includes(error.code)
-      const reason = buzzerAction && uncertain ? '执行待确认' : error.code
+      const uncertain = ['IOTDA_TIMEOUT', 'NETWORK_ERROR', 'INVALID_RESPONSE'].includes(error.code) || error.status >= 500
+      const reason = commandLabel && uncertain ? '执行待确认' : error.code
       feedback.value = `${reason} · ${error.message}`
     } else {
-      feedback.value = buzzerAction ? '执行待确认，请检查网络连接' : '请求失败，请检查网络连接'
+      feedback.value = commandLabel ? '执行待确认，请检查网络连接' : '请求失败，请检查网络连接'
     }
   } finally {
     busy.value = false
@@ -103,7 +102,6 @@ function dispatch(type: 'HAUL' | 'INSPECT') {
   const truckId = selected.value
   void run(async () => {
     const created = await props.api.dispatchTask({ truck_id: truckId, task_type: type })
-    if (truckId === 'DEMO-01') emit('dispatched')
     return `已派发 ${taskTypeLabel(type)} · ${created.task_id}`
   })
 }
@@ -146,12 +144,14 @@ function control(name: CommandName, parameters: Record<string, unknown>, label?:
     }[execution.readback_status]
     const physical = execution.physical_status === 'simulated' ? '实物动作=模拟' : '实物动作待现场确认'
     const receipt = execution.physical_status === 'simulated' ? '模拟回执' : 'STM32 回执'
+    const observed = execution.telemetry_reported_at ?? execution.telemetry_observed_at
+    const source = `${sourceLabel(execution.telemetry_source)} · ${observed}`
     if (buzzerAction && execution.readback_status === 'pending') {
       pendingBuzzerReadback.value = { completedAt: response.completed_at, enabled: buzzerAction.enabled }
       return `${description} · ${receipt} ${response.result_code} · ${physical}`
     }
-    return `${description} · ${receipt} ${response.result_code} · ${readback} · ${physical}`
-  }, buzzerAction)
+    return `${description} · 已受理 · ${receipt} ${response.result_code} · ${readback} · ${source} · ${physical}`
+  }, buzzerAction, label ?? name)
 }
 
 function simulateHelmetAlert() {
@@ -166,12 +166,7 @@ function simulateHelmetAlert() {
 <template>
   <div class="dispatch">
     <section aria-labelledby="dispatch-heading">
-      <h2 id="dispatch-heading">调度与主动安全</h2>
-      <label class="dispatch-target">调度车辆
-        <select v-model="selected">
-          <option v-for="truckId in TRUCK_IDS" :key="truckId" :value="truckId">{{ truckId }}</option>
-        </select>
-      </label>
+      <h2 id="dispatch-heading">调度与主动安全 · {{ selected }}</h2>
       <div class="dispatch-actions">
         <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status) || (selected === 'DEMO-01' && mappedHere)" @click="dispatch('HAUL')">派发运石</button>
         <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status)" @click="dispatch('INSPECT')">派发巡检</button>

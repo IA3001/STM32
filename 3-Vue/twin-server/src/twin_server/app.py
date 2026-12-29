@@ -15,9 +15,11 @@ from . import VERSION
 from .clock import Clock, RealClock, TimestampError, format_iso, parse_iso
 from .commands import control_readback_status, validate_command
 from .config import Config, parse_config
+from .drive import DriveController, TRUCK_ID
+from .drive_sessions import DriveSessions
 from .errors import ApiError, error_response, require_command_confirmation, validation_error
 from .events import validate_detection_event
-from .live import build_backend
+from .live import LiveBackend, build_backend
 from .service import GEOFENCE_EVENTS, GEOFENCE_ZONES, Hub, Service, require_truck
 
 
@@ -113,6 +115,7 @@ def create_app(
     app.state.service = service
     app.state.clock = clock
     app.state.hub = hub
+    drive = DriveController(config.drive, backend) if config.drive.enabled and isinstance(backend, LiveBackend) else None
 
     @app.exception_handler(ApiError)
     async def handle_api_error(_: Request, error: ApiError):
@@ -152,7 +155,35 @@ def create_app(
             "started_at": format_iso(service.started_at),
             "server_time": format_iso(clock.now()),
             "iotda_configured": bool(backend.iotda_configured),
+            **({"drive_control_enabled": True} if drive is not None else {}),
         }
+
+    drive_sessions = DriveSessions(drive)
+
+    @app.post("/api/v1/trucks/{truck_id}/drive-session")
+    async def login_drive(truck_id: str, request: Request):
+        return drive_sessions.login(truck_id, request)
+
+    @app.delete("/api/v1/trucks/{truck_id}/drive-session")
+    async def logout_drive(truck_id: str, request: Request):
+        return drive_sessions.logout(truck_id, request)
+
+    @app.get("/api/v1/trucks/{truck_id}/drive-control")
+    async def read_drive(truck_id: str, request: Request):
+        if drive is None:
+            raise ApiError("NOT_FOUND")
+        operator = drive_sessions.authenticate(truck_id, request)
+        state = await asyncio.to_thread(drive.read, operator)
+        return JSONResponse(state, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/v1/trucks/{truck_id}/drive-control")
+    async def write_drive(truck_id: str, request: Request):
+        if drive is None:
+            raise ApiError("NOT_FOUND")
+        operator = drive_sessions.authenticate(truck_id, request)
+        body = await _read_object(request)
+        state = await asyncio.to_thread(drive.execute, operator, body)
+        return JSONResponse(state, headers={"Cache-Control": "no-store"})
 
     # ---------- 车机 ----------
 
@@ -192,9 +223,16 @@ def create_app(
         payload["camera_facing"] = camera_facing
         return await asyncio.to_thread(service.heartbeat, truck_id, payload, ts)
 
+    def require_expected_mode(request: Request) -> None:
+        expected = request.headers.get("X-SmartMine-Expected-Mode")
+        if expected is not None and expected != service.mode:
+            raise ApiError("CONFLICT", "事件目标模式与孪生服务不一致",
+                           {"expected_mode": expected, "actual_mode": service.mode})
+
     @app.post("/api/v1/trucks/{truck_id}/events")
     async def post_event(truck_id: str, request: Request):
         require_truck(truck_id)
+        require_expected_mode(request)
         body = await _read_object(request)
         event = validate_detection_event(body, truck_id=truck_id)
         status, response_body = await asyncio.to_thread(service.handle_event, truck_id, event)
@@ -216,6 +254,7 @@ def create_app(
     @app.post("/api/v1/trucks/{truck_id}/geofence-events")
     async def geofence_event(truck_id: str, request: Request):
         require_truck(truck_id)
+        require_expected_mode(request)
         body = await _read_object(request)
         zone = body.get("zone")
         if zone not in GEOFENCE_ZONES:
@@ -339,6 +378,12 @@ def create_app(
         normalized = validate_command(
             body.get("service_id"), body.get("command_name"), body.get("paras")
         )
+        if drive is not None and truck_id == TRUCK_ID:
+            command_name = normalized["command_name"]
+            paras = normalized["paras"]
+            if (command_name == "VehicleMotion" or (command_name == "CarEnable" and paras["armed"])
+                    or (command_name == "ActuatorAction" and paras["mode"] != "ALARM")):
+                raise ApiError("FORBIDDEN", "受控车辆须使用实车控制权接口")
         outcome, completed_at, snapshot = await asyncio.to_thread(
             service.control_proxy, truck_id, normalized["command_name"], normalized["paras"]
         )

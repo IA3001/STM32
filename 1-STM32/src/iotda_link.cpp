@@ -19,7 +19,7 @@ namespace {
 
 enum class Stage {
     Inactive, Retry, Reset, Boot, Probe, EchoOff, Station, Single, Join,
-    Socket, Transparent, Prompt, ConnAck, SubAck, Online,
+    TlsAuth, TlsIdentity, TlsSni, Socket, Transparent, Prompt, ConnAck, SubAck, Online,
 };
 
 constexpr unsigned kTxDepth = 8;
@@ -57,6 +57,10 @@ size_t atLineSize = 0;
 bool discardLine = false;
 char joinCommand[224];
 char socketCommand[160];
+#ifdef SMARTMINE_MANAGED_DRIVE
+char tlsIdentityCommand[96];
+char tlsSniCommand[96];
+#endif
 
 Stage stage = Stage::Inactive;
 const char *linkStatus = "cloud: not configured\r\n";
@@ -317,8 +321,14 @@ void handleAtLine(std::string_view line, uint32_t now)
         const char *message = "cloud: ESP8266 command failed\r\n";
         if (stage == Stage::Join) {
             message = "cloud: Wi-Fi join failed\r\n";
+        } else if (stage == Stage::TlsAuth) {
+            message = "cloud: ESP-AT rejected CIPSSLCCONF\r\n";
+        } else if (stage == Stage::TlsIdentity) {
+            message = "cloud: ESP-AT rejected CIPSSLCCN\r\n";
+        } else if (stage == Stage::TlsSni) {
+            message = "cloud: ESP-AT rejected CIPSSLCSNI\r\n";
         } else if (stage == Stage::Socket) {
-            message = "cloud: MQTT TCP connection failed\r\n";
+            message = "cloud: MQTT connection failed\r\n";
         }
         retry(now, message);
         return;
@@ -333,8 +343,17 @@ void handleAtLine(std::string_view line, uint32_t now)
     case Stage::Single:      sendAt(Stage::Join, joinCommand, now, 20000); break;
     case Stage::Join:
         linkStatus = "cloud: Wi-Fi connected\r\n";
+#ifdef SMARTMINE_MANAGED_DRIVE
+        sendAt(Stage::TlsAuth, "AT+CIPSSLCCONF=2,0,0\r\n", now, 2000);
+#else
         sendAt(Stage::Socket, socketCommand, now, 15000);
+#endif
         break;
+#ifdef SMARTMINE_MANAGED_DRIVE
+    case Stage::TlsAuth: sendAt(Stage::TlsIdentity, tlsIdentityCommand, now, 2000); break;
+    case Stage::TlsIdentity: sendAt(Stage::TlsSni, tlsSniCommand, now, 2000); break;
+    case Stage::TlsSni: sendAt(Stage::Socket, socketCommand, now, 15000); break;
+#endif
     case Stage::Socket:      sendAt(Stage::Transparent, "AT+CIPMODE=1\r\n", now, 2000); break;
     case Stage::Transparent: sendAt(Stage::Prompt, "AT+CIPSEND\r\n", now, 3000); break;
     default: break;
@@ -372,7 +391,7 @@ void pollAt(uint32_t now)
         if (stage == Stage::Join) {
             message = "cloud: Wi-Fi join timed out\r\n";
         } else if (stage == Stage::Socket) {
-            message = "cloud: MQTT TCP connection timed out\r\n";
+            message = "cloud: MQTT connection timed out\r\n";
         }
         retry(now, message);
     }
@@ -412,8 +431,19 @@ void start(uint32_t now)
     std::memcpy(out, "\",\"", 3);
     out = appendAtArgument(out + 3, DEPLOY_WIFI_PASSWORD);
     std::strcpy(out, "\"\r\n");
-    std::snprintf(socketCommand, sizeof(socketCommand), "AT+CIPSTART=\"TCP\",\"%s\",%u\r\n",
-                  DEPLOY_MQTT_HOST, static_cast<unsigned>(DEPLOY_MQTT_PORT));
+#ifdef SMARTMINE_MANAGED_DRIVE
+    if (sizeof(DEPLOY_MQTT_HOST) > 65 || DEPLOY_MQTT_PORT == 1883) {
+        linkStatus = "cloud: managed driving requires a TLS hostname and port\r\n";
+        return;
+    }
+    std::snprintf(tlsIdentityCommand, sizeof(tlsIdentityCommand), "AT+CIPSSLCCN=\"%s\"\r\n", DEPLOY_MQTT_HOST);
+    std::snprintf(tlsSniCommand, sizeof(tlsSniCommand), "AT+CIPSSLCSNI=\"%s\"\r\n", DEPLOY_MQTT_HOST);
+    constexpr const char *protocol = "SSL";
+#else
+    constexpr const char *protocol = "TCP";
+#endif
+    std::snprintf(socketCommand, sizeof(socketCommand), "AT+CIPSTART=\"%s\",\"%s\",%u\r\n",
+                  protocol, DEPLOY_MQTT_HOST, static_cast<unsigned>(DEPLOY_MQTT_PORT));
 
     if (!IotdaSerial::init()) {
         linkStatus = "cloud: ESP8266 UART init failed\r\n";

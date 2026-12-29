@@ -715,7 +715,9 @@ MQTT 命令和 CAN 帧最终落到同一组车端状态。Android 和大屏显�
 - 所有非 2xx 响应都用 [11](#11-错误码表) 的错误包络，包括请求体校验失败（HTTP 400，`VALIDATION_ERROR`）。FastAPI 默认的 422 响应要改成这个格式。
 - 路径里的 `{truck_id}` 取 `DEMO-01` 或 `SIM-02`，见 [12](#12-车号与设备映射)；`{task_id}` 是服务端生成的字符串，客户端只当不透明标识。
 - mock 和 live 两种模式的端点、字段和状态码完全相同，差别只在遥测从哪来、命令是否真的到达实车。`mode` 字段出现在 `health` 和 `fleet` 的响应里。
-- 服务自身不做鉴权，只在本机或可信局域网内使用。401 和 403 都来自 IoTDA 上游，见 [11](#11-错误码表)。
+- 普通接口仅在本机或可信局域网内使用，401 和 403 来自 IoTDA 上游。实车驾控接口另行校验 HTTPS 和操作员身份，见 [11](#11-错误码表)。
+
+Vue 开放矿区的模拟告警和场景围栏请求在 [6.5](#65-ai-检测事件上报-post-apiv1truckstruck_idevents) 和 [6.6](#66-围栏事件上报-post-apiv1truckstruck_idgeofence-events) 附带请求头 `X-SmartMine-Expected-Mode: mock`。孪生服务校验其值等于当前模式，模式不匹配时在记录事件或下发命令前返回 `409 CONFLICT`，`error.details` 包含 `expected_mode` 和 `actual_mode`。请求头可选，现有车机和现场事件客户端可继续使用原请求。
 
 ### 6.2 端点清单
 
@@ -1028,6 +1030,10 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 ```json
 {"task_id":"t-20261226-0008","truck_id":"DEMO-01","task_type":"HAUL","status":"HAULING","created_at":"2026-12-26T12:02:00.000Z","updated_at":"2026-12-26T12:04:00.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T12:02:00.000Z","event":"dispatch"},{"status":"LOADING","at":"2026-12-26T12:02:20.000Z","event":"enter LOAD_ZONE"},{"status":"HAULING","at":"2026-12-26T12:02:23.000Z","event":"loading done"},{"status":"SAFETY_HOLD","at":"2026-12-26T12:03:10.000Z","event":"DetectionEvent 3f2a9c1e CRITICAL"},{"status":"HAULING","at":"2026-12-26T12:04:00.000Z","event":"release"}]}
 ```
+
+### 实车控制权交接（#80）
+
+受控车辆的登录会话、X-Drive-Panel 窗口标识、角色、租约与时序、IoTDA 可选命令和属性、HTTP 接口、错误与回读见[实车控制权交接](issue-80-drive-handoff.md)。
 
 ### 6.14 控制代理 `POST /api/v1/control-proxy`
 
@@ -1363,7 +1369,7 @@ Android 的风险判定器满足防抖条件后上报，一条事件对应一次
 | `VehicleMotion.duration_ms` 取 100..2000，运动看门狗却是 500 ms | 两处数字并存 | 参数校验仍按 100..2000，实际生效 `min(duration_ms, 500)` | Spec 同时规定了两个数；保住命令参数范围，车端以看门狗为准 |
 | 前照灯和风扇没有单独的手动命令 | 五条命令里只有 `EdgePolicy` 涉及灯和风扇 | 两路外设只由车端边缘自治控制，平台只能用 `EdgePolicy` 开关自动化 | 与“STM32 边缘自治”的定位一致，避免平台和车端同时驱动同一个引脚 |
 | `SafetyHold` 怎样置位和清除 | 属性只定义了布尔值 | `ActuatorAction.mode=ALARM` 置位并同时锁定，`IDLE`、`LOAD`、`DUMP` 清除 | 大屏要能从下发的命令推断联锁是否还在 |
-| 孪生服务的鉴权 | 原文没有要求 | 服务自身不做鉴权，401、403 只来自 IoTDA 上游 | 服务只在本机或可信局域网运行，与仓库“凭据由本机提供”的约定一致 |
+| 孪生服务的鉴权 | 原文没有要求 | 普通接口的 401、403 来自 IoTDA 上游，实车驾控另有身份和权限校验 | 服务只在本机或可信局域网运行，与仓库“凭据由本机提供”的约定一致 |
 | 围栏策略怎样恢复 | 原文只写“进入围栏自动下发限速/开灯策略” | 进入时记下被改写的那一项，离开时恢复成记下的值；限速只降不升 | 车辆可能同时处在两个围栏里，也可能被调度员改过策略 |
 
 ## 14. 变更记录

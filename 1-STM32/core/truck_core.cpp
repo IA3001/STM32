@@ -1,6 +1,8 @@
 #include "core/truck_core.hpp"
 
 #include <cstdio>
+#include <cstring>
+#include <limits>
 
 namespace smartmine {
 
@@ -74,9 +76,11 @@ TruckCore::TruckCore(HardwarePort &port)
 {
 }
 
-void TruckCore::init(uint32_t nowMs)
+void TruckCore::init(uint32_t nowMs, bool managedDrive, uint32_t driveEpoch)
 {
     now_ = nowMs;
+    managedDrive_ = managedDrive;
+    driveEpoch_ = driveEpoch;
     refreshOutputs();
 }
 
@@ -130,6 +134,9 @@ void TruckCore::runTimers()
     if (motionActive_ && reached(now_, motionDeadline_)) {
         motionActive_ = false;  // 看门狗到期：油门和转向归零，MotorArmed 不变
     }
+    if (driveOwner_ != DriveOwner::None && reached(now_, driveDeadline_)) {
+        lockDrive();
+    }
 }
 
 CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view json, uint32_t nowMs)
@@ -146,9 +153,17 @@ CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view
         outcome.ambientOn = command.on;
     }
     refreshOutputs();
-    const size_t length = formatReceipt(command, outcome.code, receipt_, sizeof(receipt_));
+    const size_t length = command.kind == CommandKind::DriveControl && outcome.code == ResultCode::Executed
+        ? formatDriveReceipt(command.drive.action)
+        : formatReceipt(command, outcome.code, receipt_, sizeof(receipt_));
     if (length != 0) {
         port_.publishCommandResult(requestId, std::string_view(receipt_, length));
+    }
+    if (managedDrive_ && outcome.code == ResultCode::Executed &&
+        ((command.kind == CommandKind::DriveControl && (command.drive.action == DriveAction::Grant ||
+            command.drive.action == DriveAction::Revoke || command.drive.action == DriveAction::ClearHold)) ||
+         (command.kind == CommandKind::CarEnable && !command.armed))) {
+        reportProperties(nowMs);
     }
     return outcome;
 }
@@ -156,6 +171,9 @@ CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view
 bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
 {
     ++canRx_;
+    if (managedDrive_) {
+        tick(nowMs);
+    }
     Command command;
     if (const auto ambient = decodeAmbientCan(frame)) {
         command.kind = CommandKind::AmbientStrip;
@@ -163,7 +181,7 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
         lastAmbient_ = frame;
         command.on = ambient->on;
         applyCommand(command, nowMs);
-    } else if (const auto motor = decodeMotorCan(frame); motor && !safetyHold_) {
+    } else if (const auto motor = decodeMotorCan(frame); motor && (!safetyHold_ || (managedDrive_ && motor->action == MotorCanAction::Lock))) {
         if (motor->action != MotorCanAction::MotionOnly) {
             command.kind = CommandKind::CarEnable;
             command.armed = motor->action == MotorCanAction::UnlockAndMove;
@@ -183,10 +201,12 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
         ++motorCommands_;
     } else if (const auto actuator = decodeActuatorCan(frame)) {
         command.kind = CommandKind::ActuatorAction;
-        ++actuatorCommands_;
         command.mode = actuator->mode;
         command.alarm = actuator->alarm;
-        applyCommand(command, nowMs);
+        if (applyCommand(command, nowMs) != ResultCode::Executed) {
+            return false;
+        }
+        ++actuatorCommands_;
         policy_.speedLimitPct = static_cast<uint8_t>(actuator->speedLimitPct);
     } else if (const auto buzzer = decodeBuzzerCan(frame)) {
         command.kind = CommandKind::BuzzerControl;
@@ -238,6 +258,9 @@ void TruckCore::reportCanHeartbeat() const
 
 void TruckCore::setCloudSubscribed(bool subscribed, uint32_t nowMs)
 {
+    if (managedDrive_ && cloudSubscribed_ && !subscribed) {
+        lockDrive();
+    }
     cloudSubscribed_ = subscribed;
     tick(nowMs);
 }
@@ -254,13 +277,23 @@ void TruckCore::reportProperties(uint32_t nowMs)
     }
     const int speed = motorArmed_ && motionActive_ ? clamp(throttle_, -policy_.speedLimitPct, policy_.speedLimitPct) : 0;
     const std::string_view mode = modeName(actuatorMode_);
-    char report[320];
+    char drive[192] = {};
+    if (managedDrive_ && driveEpoch_) {
+        const auto lease = driveLease();
+        std::snprintf(drive, sizeof(drive),
+            "\"DriveOwner\":\"%s\",\"DriveBootEpoch\":\"%lu\",\"DriveLeaseId\":\"%.*s\","
+            "\"DriveGeneration\":%lu,\"DriveSeq\":%lu,",
+            driveOwnerName(driveOwner_), static_cast<unsigned long>(driveEpoch_),
+            static_cast<int>(lease.size()), lease.data(),
+            static_cast<unsigned long>(driveGeneration_), static_cast<unsigned long>(driveSeq_));
+    }
+    char report[512];
     const int length = std::snprintf(report, sizeof(report),
-        "{\"services\":[{\"service_id\":\"SmartCockpit\",\"properties\":{%s"
+        "{\"services\":[{\"service_id\":\"SmartCockpit\",\"properties\":{%s%s"
         "\"LightPct\":%d,\"AmbientOn\":%s,\"MotorArmed\":%s,\"SpeedPct\":%d,\"FanPct\":%d,"
         "\"ActuatorMode\":\"%.*s\",\"SafetyHold\":%s,\"LampMask\":%d,"
         "\"BuzzerEnabled\":%s,\"BuzzerActive\":%s,\"BuzzerAlarmActive\":%s}}]}",
-        climate, lightPct_, ambientOn_ ? "true" : "false", motorArmed_ ? "true" : "false",
+        climate, drive, lightPct_, ambientOn_ ? "true" : "false", motorArmed_ ? "true" : "false",
         speed, published_.fan.powerPct, static_cast<int>(mode.size()), mode.data(),
         safetyHold_ ? "true" : "false", published_.lampMask,
         buzzerEnabled_ ? "true" : "false", buzzerEnabled_ || alarm_ ? "true" : "false",
@@ -270,19 +303,133 @@ void TruckCore::reportProperties(uint32_t nowMs)
     }
 }
 
-ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
+void TruckCore::lockDrive()
+{
+    motorArmed_ = false;
+    motionActive_ = false;
+    driveOwner_ = DriveOwner::None;
+    if (managedDrive_) {
+        if (driveGeneration_ == std::numeric_limits<uint32_t>::max()) {
+            driveEpoch_ = 0;
+        } else {
+            ++driveGeneration_;
+        }
+    }
+}
+
+std::string_view TruckCore::driveLease() const
+{
+    return {driveLease_, driveOwner_ == DriveOwner::None ? 0u : sizeof(driveLease_)};
+}
+
+size_t TruckCore::formatDriveReceipt(DriveAction action)
+{
+    const auto actionName = driveActionName(action);
+    const auto lease = driveLease();
+    const int length = std::snprintf(receipt_, sizeof(receipt_),
+        "{\"result_code\":0,\"paras\":{\"action\":\"%.*s\",\"boot_epoch\":\"%lu\",\"uptime_ms\":%lu,"
+        "\"generation\":%lu,\"last_seq\":%lu,\"owner\":\"%s\",\"lease_id\":\"%.*s\","
+        "\"MotorArmed\":%s,\"SafetyHold\":%s,\"left\":%d,\"right\":%d,\"lease_ms\":%lu}}",
+        static_cast<int>(actionName.size()), actionName.data(), static_cast<unsigned long>(driveEpoch_),
+        static_cast<unsigned long>(now_), static_cast<unsigned long>(driveGeneration_),
+        static_cast<unsigned long>(driveSeq_), driveOwnerName(driveOwner_), static_cast<int>(lease.size()),
+        lease.data(), motorArmed_ ? "true" : "false", safetyHold_ ? "true" : "false",
+        signedWheelPower(published_.leftWheel), signedWheelPower(published_.rightWheel),
+        static_cast<unsigned long>(kDriveLeaseMs));
+    return length > 0 && static_cast<size_t>(length) < sizeof(receipt_) ? static_cast<size_t>(length) : 0;
+}
+
+ResultCode TruckCore::applyDrive(const DriveRequest &request)
+{
+    if (!managedDrive_ || !driveEpoch_ || !cloudSubscribed_) {
+        return ResultCode::Rejected;
+    }
+    if (request.action == DriveAction::Status) {
+        return ResultCode::Executed;
+    }
+    const uint32_t timeLeft = request.validUntilMs - now_;
+    if (request.epoch != driveEpoch_ || request.generation != driveGeneration_ ||
+        request.seq <= driveSeq_ || timeLeft == 0 || timeLeft > kDriveWindowMs) {
+        return ResultCode::Rejected;
+    }
+    if (request.action == DriveAction::Revoke) {
+        driveSeq_ = request.seq;
+        lockDrive();
+        return ResultCode::Executed;
+    }
+    if (request.action == DriveAction::ClearHold && driveOwner_ == DriveOwner::None && !motorArmed_) {
+        Command clear;
+        clear.kind = CommandKind::ActuatorAction;
+        driveSeq_ = request.seq;
+        lockDrive();
+        return applyCommand(clear, now_, true);
+    }
+    if (safetyHold_) {
+        return ResultCode::Rejected;
+    }
+    if (request.action == DriveAction::Grant) {
+        if (driveOwner_ != DriveOwner::None || motorArmed_ || !port_.motorReady()) {
+            return ResultCode::Rejected;
+        }
+        driveOwner_ = request.owner;
+        std::memcpy(driveLease_, request.lease.data(), sizeof(driveLease_));
+        driveDeadline_ = now_ + kDriveLeaseMs;
+        driveSeq_ = request.seq;
+        return ResultCode::Executed;
+    }
+    if (driveOwner_ == DriveOwner::None || request.lease != driveLease()) {
+        return ResultCode::Rejected;
+    }
+    Command command;
+    ResultCode result;
+    switch (request.action) {
+    case DriveAction::Arm:
+        command.kind = CommandKind::CarEnable;
+        command.armed = true;
+        result = applyCommand(command, now_, true);
+        break;
+    case DriveAction::Move:
+        command.kind = CommandKind::VehicleMotion;
+        command.throttle = request.throttle;
+        command.steer = request.steer;
+        command.durationMs = request.durationMs;
+        result = applyCommand(command, now_, true);
+        if (result == ResultCode::Executed && reached(motionDeadline_, driveDeadline_)) {
+            motionDeadline_ = driveDeadline_;
+        }
+        break;
+    case DriveAction::Renew:
+        result = ResultCode::Executed;
+        break;
+    default: return ResultCode::Rejected;
+    }
+    if (result == ResultCode::Executed) {
+        driveSeq_ = request.seq;
+        driveDeadline_ = now_ + kDriveLeaseMs;
+    }
+    return result;
+}
+
+ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs, bool driveAuthorized)
 {
     switch (command.kind) {
     case CommandKind::CarEnable:
-        if (command.armed && (safetyHold_ || !port_.motorReady())) {
+        if (command.armed && (safetyHold_ || !port_.motorReady() || (managedDrive_ && !driveAuthorized))) {
             return ResultCode::Rejected;
         }
         motorArmed_ = command.armed;
         if (!motorArmed_) {
-            motionActive_ = false;  // 锁死即清除未到期的运动指令，重新解锁后不会自行恢复
+            lockDrive();
         }
         return ResultCode::Executed;
     case CommandKind::VehicleMotion: {
+        if (managedDrive_ && !driveAuthorized) {
+            if (command.throttle || command.steer) {
+                return ResultCode::Rejected;
+            }
+            lockDrive();
+            return ResultCode::Executed;
+        }
         if (!motorArmed_) {
             return ResultCode::Rejected;  // 锁定或 SafetyHold 时入参合法也拒绝
         }
@@ -294,7 +441,12 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
         motionActive_ = true;
         return ResultCode::Executed;
     }
+    case CommandKind::DriveControl:
+        return applyDrive(command.drive);
     case CommandKind::ActuatorAction:
+        if (managedDrive_ && safetyHold_ && command.mode != ActuatorMode::Alarm && !driveAuthorized) {
+            return ResultCode::Rejected;
+        }
         actuatorMode_ = command.mode;
         if (command.alarm && !alarm_) {
             alarmStartedAt_ = nowMs;  // 重复下发同一条命令幂等，不重启脉冲相位
@@ -302,8 +454,7 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
         alarm_ = command.alarm;
         if (command.mode == ActuatorMode::Alarm) {
             safetyHold_ = true;  // 锁存：切断动力，直到把 mode 切出 ALARM
-            motorArmed_ = false;
-            motionActive_ = false;
+            lockDrive();
         } else {
             safetyHold_ = false;
         }

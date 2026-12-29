@@ -144,6 +144,16 @@ describe('TruckAgent 自动巡航与围栏上报', () => {
     expect(agent.pose.x).toBeGreaterThan(16)
   })
 
+  it('恢复自动驾驶后按限速驶回环路，保持当前位置连续', () => {
+    const { agent } = makeAgent()
+    agent.setManualPose({ x: 11, z: 12, heading: 0 })
+    agent.setCruising(true)
+    const pose = agent.step(0.25, { serverLimitPct: 40 })
+    expect(pose.x).toBe(11)
+    expect(pose.z).toBeCloseTo(11.6)
+    expect(agent.activeZones).toEqual([])
+  })
+
   it('围栏上报失败不中断巡航，并通知 onReportError', async () => {
     const onReportError = vi.fn()
     const failing = createTruckAgent({

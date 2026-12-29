@@ -40,7 +40,7 @@ public:
     explicit TruckCore(HardwarePort &port);
 
     // 上电：输出全部为零、动力锁定、只有锁定灯亮、氛围灯按 v0.1 自动流水。
-    void init(uint32_t nowMs);
+    void init(uint32_t nowMs, bool managedDrive = false, uint32_t driveEpoch = 0);
 
     // 主循环每轮调用：推进与时间有关的规则（看门狗等到期归零等）。
     void tick(uint32_t nowMs);
@@ -64,7 +64,11 @@ public:
 
 private:
     // 把已校验的命令作用到状态上，返回 Executed 或 Rejected。
-    ResultCode applyCommand(const Command &command, uint32_t nowMs);
+    ResultCode applyCommand(const Command &command, uint32_t nowMs, bool driveAuthorized = false);
+    ResultCode applyDrive(const DriveRequest &request);
+    void lockDrive();
+    std::string_view driveLease() const;
+    size_t formatDriveReceipt(DriveAction action);
     // 推进与时间有关的规则。
     void runTimers();
     // 边缘自治：按策略、光照和温度更新前照灯与风扇。
@@ -102,7 +106,14 @@ private:
     uint32_t buzzerCommands_ = 0;
     CanFrame lastAmbient_;
     CanFrame lastFrame_;
-    char receipt_[160];
+    bool managedDrive_ = false;
+    uint32_t driveEpoch_ = 0;
+    uint32_t driveGeneration_ = 0;
+    uint32_t driveSeq_ = 0;
+    uint32_t driveDeadline_ = 0;
+    DriveOwner driveOwner_ = DriveOwner::None;
+    char driveLease_[36]{};
+    char receipt_[352];
 };
 
 }  // namespace smartmine

@@ -161,6 +161,9 @@ class LiveBackend:
             raise map_upstream_exception(exc, "ShowDeviceShadow") from exc
         return _parse_shadow(response)
 
+    def fetch_drive_shadow(self) -> tuple[dict[str, Any], datetime | None, int | None]:
+        return self._fetch_shadow()
+
     def refresh(self, truck_id: str, now: datetime, *, allow_failure: bool = False) -> TelemetrySnapshot | None:
         if truck_id != "DEMO-01":
             self._sim_vehicle.refresh(now)
@@ -330,6 +333,11 @@ class LiveBackend:
                 command_id=command_id,
                 response_paras=response_paras,
                 completed_at=now,
+            )
+        if command_name == "DriveControl":
+            return CommandOutcome(
+                status="confirmed", result_code=0, command_id=command_id,
+                response_paras=response_paras, completed_at=now,
             )
         # 契约 2.3：车辆已确认 = result_code 为 0 且回显 paras 与下发一致
         if response_paras is None or response_paras.keys() != paras.keys() or any(

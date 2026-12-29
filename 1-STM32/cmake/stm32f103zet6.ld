@@ -2,11 +2,14 @@ ENTRY(Reset_Handler)
 
 MEMORY
 {
-    FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = 512K
+    FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = 510K
+    DRIVE_EPOCHS (r) : ORIGIN = 0x0807F800, LENGTH = 2K
     RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 64K
 }
 
 _estack = ORIGIN(RAM) + LENGTH(RAM);
+__drive_epochs_start = ORIGIN(DRIVE_EPOCHS);
+__drive_epochs_end = ORIGIN(DRIVE_EPOCHS) + LENGTH(DRIVE_EPOCHS);
 
 SECTIONS
 {

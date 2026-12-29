@@ -38,6 +38,13 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     private var gateway: VehicleGateway? = null
     private var sampleVehicle = SampleVehicleGateway(sampleTelemetry.first())
     private var twin: TwinClient? = null
+    var fieldDriveAvailable by mutableStateOf(false)
+        private set
+    val fieldDriveClient: TwinClient? get() = twin.takeIf { fieldDriveAvailable }
+
+    fun stopFieldDrive(client: TwinClient, token: String) {
+        viewModelScope.launch { client.driveControl(token, "stop") }
+    }
     private var generation = 0
     val configurationGeneration: Int get() = generation
     private var frameSourceFresh: (() -> Boolean)? = null
@@ -181,6 +188,9 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             if (cloudTelemetry?.let(check::matches) == true) "$state · 新采样一致"
             else "$state · 待刷新核对"
         }
+
+    @get:StringRes
+    val ambientReadbackStatus: Int? get() = lampCheck?.status(cloudTelemetry)
 
     fun selectRefreshInterval(interval: ShadowRefreshInterval) {
         refreshInterval = interval
@@ -425,6 +435,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
 
     private fun attachTwin(config: VehicleConfig) {
         twin = null
+        fieldDriveAvailable = false
         currentTask = null
         twinMode = null
         twinHttpStatus = null
@@ -448,6 +459,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             is TwinResult.Success -> {
                 if (requestGeneration != generation) return
                 twinMode = result.value.mode
+                fieldDriveAvailable = result.value.driveControl && result.value.mode == "live"
                 if (twinStatus == R.string.twin_connecting) twinStatus = R.string.twin_online
             }
             is TwinResult.Failure -> {

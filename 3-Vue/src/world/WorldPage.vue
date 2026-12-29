@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from 'vue'
 import type { SimulationStatus } from './simulation'
 import { mountViewport, type WorldView } from './viewport'
-import type { GeofenceEventRequest, TimelineEntry } from '../contracts'
+import { TRUCK_IDS, type GeofenceEventRequest, type TimelineEntry, type TruckId } from '../contracts'
 import DispatchPanel from '../dispatch/DispatchPanel.vue'
+import FieldDrivePanel from './FieldDrivePanel.vue'
 import { createTwinApi, TwinApiError } from '../dispatch/api'
-import { initialDispatchState, offlineTrucks, timelineFromAlert } from '../dispatch/model'
+import { initialDispatchState, offlineTrucks, taskStatusLabel, timelineFromAlert, type DispatchState } from '../dispatch/model'
 import { createTwinSession } from '../dispatch/session'
 import { zoneById, zonesAt } from './geofence'
 import type { SceneStatus } from './fleetScene'
+import { createMineDriving, type MineConnection } from './driving'
 import './world.css'
 
 const views = [
@@ -17,7 +19,19 @@ const views = [
   { id: 'cabin', label: '驾驶舱镜头' },
   { id: 'road', label: '前方道路镜头' },
 ] as const
-const modeLabels = { observe: '观察中', walk: '步行中', drive: '驾驶中' }
+const driveLabels = { automatic: '自动模拟运行', manual: '人工接管', paused: '驻车待命' }
+const pauseLabels = {
+  released: '已交还，等待恢复自动驾驶',
+  operator: '已暂停自动驾驶',
+  focus: '失焦停车，接管已结束',
+  expired: '接管超时，车辆已停车',
+  link: '孪生断链或车辆离线，车辆已停车',
+  mode: '数据源已切换，车辆已停车',
+  interlock: '安全联锁，车辆已停车',
+  cleared: '联锁已解除，等待恢复驾驶',
+  live: 'IoTDA live 已连接，仿真驾控不可用',
+  departure: '已离场，车辆已停车',
+}
 const interactionHints = {
   approach: '走到矿卡左侧的黄色圆环。',
   board: '可以上车，按 E 或点击「上车」。',
@@ -26,6 +40,7 @@ const interactionHints = {
   exit: '可以下车，按 E 或点击「下车」。',
 }
 
+const fieldDriveEnabled = import.meta.env.VITE_DRIVE_HANDOFF === 'true'
 const configuredCanUrl = import.meta.env.VITE_CAN_BENCH_URL?.trim()
 const canBenchUrl = configuredCanUrl && /^https?:\/\//i.test(configuredCanUrl) && URL.canParse(configuredCanUrl)
   ? new URL(configuredCanUrl).href
@@ -35,8 +50,10 @@ const host = useTemplateRef('host')
 const controlButton = useTemplateRef('controlButton')
 const view = ref<WorldView>('overview')
 const error = ref('')
-const cruiseEnabled = ref(false)
-const sceneStatus = ref<SceneStatus>({ zones: [], speedLimitPct: 100, cruising: false })
+const sceneStatus = ref<SceneStatus>({ zones: [], speedLimitPct: 100 })
+const selected = ref<TruckId>('DEMO-01')
+const driving = shallowRef(createMineDriving().inspect(0))
+const selectedDriving = computed(() => driving.value[selected.value])
 const status = ref<SimulationStatus>({ mode: 'observe', speedKmh: 0, interaction: 'approach' })
 let viewport: ReturnType<typeof mountViewport> | undefined
 const api = createTwinApi()
@@ -44,22 +61,47 @@ const dispatch = shallowRef({ ...initialDispatchState(), trucks: offlineTrucks(n
 const zoneFeedback = ref('')
 const unmappedAlert = ref(false)
 let reportQueue = Promise.resolve()
-let connectionEpoch = 0
+let fenceEpoch = new AbortController()
+let fenceInFlight = false
 const demo = computed(() => dispatch.value.trucks.find((truck) => truck.truck_id === 'DEMO-01'))
-const connectionLabel = computed(() => {
-  if (dispatch.value.connection === 'connecting') return '连接孪生服务'
-  if (dispatch.value.connection === 'offline') return '离线仿真 · 本机样例'
-  return dispatch.value.mode === 'mock' ? '在线 · 本机 Mock' : '在线 · Live'
-})
+const target = computed(() => dispatch.value.trucks.find((truck) => truck.truck_id === selected.value))
+
+function connection(state: DispatchState): MineConnection {
+  if (state.connection !== 'online') return state.connection
+  return state.mode === 'mock' ? 'mock' : 'live'
+}
+
+function canReportFence(state: DispatchState) {
+  return connection(state) === 'mock' && state.trucks.some(truck => truck.truck_id === 'DEMO-01' && truck.online)
+}
+
+const connectionLabel = computed(() => ({
+  connecting: '孪生连接中',
+  offline: '离线仿真 · 本机样例',
+  mock: '孪生 Mock · 已连接',
+  live: 'IoTDA live · 已连接',
+})[connection(dispatch.value)])
+
+function cancelFenceReports() {
+  fenceEpoch.abort()
+  fenceEpoch = new AbortController()
+  reportQueue = Promise.resolve()
+  zoneFeedback.value = fenceInFlight ? '连接切换，围栏结果待确认' : ''
+  fenceInFlight = false
+}
 
 function reportFence(event: GeofenceEventRequest) {
-  const epoch = connectionEpoch
-  if (dispatch.value.connection !== 'online' || !demo.value) return Promise.resolve()
+  if (!canReportFence(dispatch.value)) return Promise.resolve()
+  const { signal } = fenceEpoch
   reportQueue = reportQueue.then(async () => {
-    if (epoch !== connectionEpoch) return
+    if (signal.aborted || !canReportFence(dispatch.value)) return
     try {
-      const reply = await api.reportGeofence('DEMO-01', event)
-      if (epoch !== connectionEpoch) return
+      fenceInFlight = true
+      const reply = await api.reportGeofence('DEMO-01', event, {
+        expectedMode: 'mock',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
+      })
+      if (signal.aborted) return
       const outcomes = reply.commands.map((command) => {
         const limit = command.paras.speed_limit_pct
         const detail = limit == null ? '' : ` ${limit}%`
@@ -67,9 +109,12 @@ function reportFence(event: GeofenceEventRequest) {
       })
       zoneFeedback.value = `${event.event === 'enter' ? '进入' : '离开'} ${event.zone}${outcomes.length ? ` · ${outcomes.join(' / ')}` : ' · 已同步'}`
     } catch (cause) {
-      if (epoch === connectionEpoch) {
-        zoneFeedback.value = `围栏上报失败 · ${cause instanceof TwinApiError ? cause.message : String(cause)}`
+      if (!signal.aborted) {
+        const uncertain = !(cause instanceof TwinApiError) || cause.code === 'NETWORK_ERROR' || cause.code === 'INVALID_RESPONSE'
+        zoneFeedback.value = `${uncertain ? '围栏结果待确认' : '围栏上报失败'} · ${cause instanceof Error ? cause.message : String(cause)}`
       }
+    } finally {
+      if (!signal.aborted) fenceInFlight = false
     }
   })
   return reportQueue
@@ -80,19 +125,12 @@ const session = createTwinSession({
   wsUrl: `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/v1/ws`,
   createSocket: (url) => new WebSocket(url),
   onState(next) {
-    const wasOnline = dispatch.value.connection === 'online' && !!demo.value
+    const wasMock = canReportFence(dispatch.value)
     dispatch.value = next
-    const online = next.connection === 'online' && !!demo.value
-    if (wasOnline !== online) {
-      connectionEpoch += 1
-      reportQueue = Promise.resolve()
-      if (!online) {
-        setCruise(false)
-        zoneFeedback.value = ''
-      }
-    }
-    viewport?.setFleet(next.trucks, online)
-    if (online && !wasOnline) {
+    const isMock = canReportFence(next)
+    if (wasMock !== isMock) cancelFenceReports()
+    viewport?.setFleet(next.trucks, connection(next))
+    if (isMock && !wasMock) {
       const position = viewport?.position()
       const remote = demo.value?.zones ?? []
       if (position) {
@@ -111,12 +149,26 @@ function locateAlert(entry: TimelineEntry) {
   if (!unmappedAlert.value) view.value = 'overview'
 }
 
+function leave() {
+  cancelFenceReports()
+  session.stop()
+  dispatch.value = { ...dispatch.value, connection: 'connecting' }
+  viewport?.setFleet(dispatch.value.trucks, 'connecting')
+  viewport?.leave()
+}
+
+function restore(event: PageTransitionEvent) {
+  if (event.persisted) session.start()
+}
+
 onMounted(() => {
+  window.addEventListener('pagehide', leave)
+  window.addEventListener('pageshow', restore)
   try {
     if (!host.value) return
     viewport = mountViewport(host.value, (next) => { status.value = next }, releaseControl,
-      (next) => { sceneStatus.value = next }, reportFence)
-    viewport.setFleet(dispatch.value.trucks, false)
+      (next) => { sceneStatus.value = next }, (next) => { driving.value = next }, reportFence)
+    viewport.setFleet(dispatch.value.trucks, connection(dispatch.value))
   } catch (cause) {
     console.error('启动矿区场景失败', cause)
     error.value = '无法启动 3D 场景，请检查浏览器的 WebGL 2 支持与图形加速设置。'
@@ -126,8 +178,9 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  connectionEpoch += 1
-  session.stop()
+  leave()
+  window.removeEventListener('pagehide', leave)
+  window.removeEventListener('pageshow', restore)
   viewport?.dispose()
 })
 
@@ -138,23 +191,18 @@ function selectView(next: WorldView) {
 }
 
 function releaseControl() {
-  viewport?.setActive(false)
+  viewport?.releaseControl()
   selectView('overview')
-  controlButton.value?.focus({ preventScroll: true })
+  void nextTick(() => controlButton.value?.focus({ preventScroll: true }))
 }
 
-function toggleControl() {
-  if (status.value.mode === 'observe') {
-    viewport?.setActive(true)
-    selectView('follow')
-  } else {
-    releaseControl()
-  }
+function selectTruck(id: TruckId) {
+  selected.value = id
+  viewport?.selectTruck(id)
 }
 
-function setCruise(on: boolean) {
-  cruiseEnabled.value = on
-  viewport?.setCruise(on)
+function takeControl() {
+  if (viewport?.takeControl()) selectView('follow')
 }
 
 function interact() {
@@ -179,7 +227,7 @@ function interact() {
 
   <main class="world">
     <div class="world-heading">
-      <h1>矿区调度大屏</h1>
+      <h1>开放矿区</h1>
       <span class="local-status"><span aria-hidden="true"></span>{{ connectionLabel }}</span>
     </div>
 
@@ -189,29 +237,42 @@ function interact() {
         <p v-if="error" class="viewport-error" role="alert">{{ error }}</p>
         <div v-else class="viewport-hint">
           <template v-if="view === 'overview'">拖动旋转 · 滚轮缩放 · 右键平移</template>
-          <template v-else-if="view === 'follow'">跟随 {{ status.mode === 'drive' ? 'DEMO-01' : '当前角色' }}</template>
-          <template v-else>DEMO-01 · {{ view === 'cabin' ? '驾驶舱镜头' : '前方道路镜头' }}</template>
+          <template v-else-if="view === 'follow'">跟随 {{ status.mode === 'walk' ? '当前作业员' : selected }}</template>
+          <template v-else>{{ selected }} · {{ view === 'cabin' ? '驾驶舱镜头' : '前方道路镜头' }}</template>
         </div>
-        <div v-if="demo?.task?.status === 'SAFETY_HOLD' || demo?.telemetry.SafetyHold" class="viewport-alert" role="alert">DEMO-01 · SAFETY_HOLD</div>
+        <div v-if="selectedDriving.reason === 'interlock'" class="viewport-alert" role="alert">{{ selected }} · SAFETY_HOLD</div>
       </section>
       <aside class="controls" aria-label="场景控制">
-        <div class="vehicle">
-          <div>
-            <div class="vehicle-label">场景车辆</div>
-            <p class="vehicle-id">DEMO-01</p>
-          </div>
+        <div class="vehicle" data-drive-ui>
+          <label class="dispatch-target">目标车辆
+            <select :value="selected" @change="selectTruck(($event.target as HTMLSelectElement).value as TruckId)">
+              <option v-for="id in TRUCK_IDS" :key="id" :value="id">{{ id }}</option>
+            </select>
+          </label>
           <div class="vehicle-speed" aria-label="当前车速">
             <strong>{{ status.speedKmh }}</strong> <span>km/h</span>
           </div>
         </div>
-        <section aria-labelledby="control-heading">
+        <template v-if="connection(dispatch) === 'live'">
+          <FieldDrivePanel
+            v-if="fieldDriveEnabled && target?.truck_id === 'DEMO-01' && target.online"
+            :truck-id="target.truck_id"
+            data-drive-ui
+          />
+          <p v-else class="keyboard" role="status">{{ selected }} · 实车接管不可用</p>
+        </template>
+        <section v-else aria-labelledby="control-heading" data-drive-ui>
           <div class="control-heading">
-            <h2 id="control-heading">人员与车辆</h2>
-            <span role="status">{{ modeLabels[status.mode] }}</span>
+            <h2 id="control-heading">驾驶来源</h2>
+            <span role="status">{{ driveLabels[selectedDriving.source] }}</span>
           </div>
-          <button ref="controlButton" type="button" class="take-control" :disabled="!!error" @click="toggleControl">
-            {{ status.mode === 'observe' ? '接管作业员' : '退出接管' }}
-          </button>
+          <p v-if="target?.task" class="keyboard">当前任务 {{ taskStatusLabel(target.task.status) }}</p>
+          <p v-if="selectedDriving.reason" class="keyboard" role="status">{{ pauseLabels[selectedDriving.reason] }}</p>
+          <p v-if="selectedDriving.source === 'manual'" class="keyboard">接管剩余 {{ selectedDriving.remainingSeconds }} 秒</p>
+          <button v-if="selectedDriving.source === 'manual'" type="button" class="take-control" @click="releaseControl">交还车辆</button>
+          <button v-else ref="controlButton" type="button" class="take-control" :disabled="!!error || !selectedDriving.allowed" @click="takeControl">接管车辆</button>
+          <button v-if="selectedDriving.source === 'paused'" type="button" class="reset" :disabled="!!error || !selectedDriving.allowed" @click="viewport?.resumeAutomatic()">恢复自动驾驶</button>
+          <button v-if="selectedDriving.source === 'automatic'" type="button" class="reset" :disabled="!!error" @click="viewport?.pauseAutomatic()">暂停自动驾驶</button>
           <div v-if="status.mode !== 'observe'" class="interaction">
             <button
               type="button"
@@ -224,20 +285,17 @@ function interact() {
             <p id="interaction-hint">{{ interactionHints[status.interaction] }}</p>
           </div>
           <p id="world-keyboard" class="keyboard">
-            <template v-if="status.mode === 'walk'">W A S D / 方向键移动 · E 上车 · Esc 退出接管</template>
-            <template v-else-if="status.mode === 'drive'">W 前进 · S 倒车 · A / D 转向 · 空格刹车 · E 下车 · Esc 退出接管</template>
-            <template v-else>接管后使用键盘在矿区步行或驾驶。</template>
+            <template v-if="status.mode === 'walk'">W A S D / 方向键移动 · E 上车 · Esc 交还</template>
+            <template v-else-if="status.mode === 'drive'">W 前进 · S 倒车 · A / D 转向 · 空格刹车 · E 下车 · Esc 交还</template>
+            <template v-else>接管后点击场景即可用键盘驾驶。</template>
           </p>
         </section>
         <section aria-labelledby="cruise-heading">
-          <h2 id="cruise-heading">场景巡航与电子围栏</h2>
-          <button type="button" :aria-pressed="cruiseEnabled" :disabled="!!error" @click="setCruise(!cruiseEnabled)">
-            {{ cruiseEnabled ? '暂停场景巡航' : '启动场景巡航' }}
-          </button>
+          <h2 id="cruise-heading">电子围栏</h2>
           <p v-if="zoneFeedback" class="keyboard" role="status">{{ zoneFeedback }}</p>
           <p class="keyboard" role="status">场景限速 {{ sceneStatus.speedLimitPct }}% · {{ sceneStatus.zones.map((id) => zoneById(id)?.label).join(' / ') || '围栏外' }}</p>
         </section>
-        <section aria-labelledby="camera-heading">
+        <section aria-labelledby="camera-heading" data-drive-ui>
           <h2 id="camera-heading">观察视角</h2>
           <div class="view-buttons">
             <button
@@ -245,7 +303,7 @@ function interact() {
               :key="item.id"
               type="button"
               :aria-pressed="view === item.id"
-              :disabled="!!error || (item.id === 'follow' && status.mode === 'observe')"
+              :disabled="!!error"
               @click="selectView(item.id)"
             >
               {{ item.label }}
@@ -260,8 +318,9 @@ function interact() {
             重置全局视角
           </button>
         </section>
-        <DispatchPanel :state="dispatch" :api="api" :mapped-here="sceneStatus.zones.includes('LOAD_ZONE') || (demo?.zones.includes('LOAD_ZONE') ?? false)"
-          @dispatched="setCruise(true)" @locate="locateAlert" />
+        <DispatchPanel :selected="selected" :state="dispatch" :api="api"
+          :mapped-here="(selected === 'DEMO-01' && connection(dispatch) === 'mock' && sceneStatus.zones.includes('LOAD_ZONE')) || (demo?.zones.includes('LOAD_ZONE') ?? false)"
+          @locate="locateAlert" />
         <p v-if="unmappedAlert" class="operation-feedback" role="status">此历史告警没有可用的场景坐标。</p>
       </aside>
     </div>

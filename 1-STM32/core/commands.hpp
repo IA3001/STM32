@@ -3,6 +3,8 @@
 // SmartCockpit 下行命令的校验与回执序列化，规则见契约 2。
 // CAN 帧（契约 3）解码后也产出同一个 Command，和 MQTT 命令进入同一状态机。
 
+#include "core/drive_control.hpp"
+
 #include <cstdint>
 #include <string_view>
 
@@ -15,7 +17,7 @@ enum class ActuatorMode : uint8_t { Idle = 0, Load = 1, Dump = 2, Alarm = 3 };
 enum class ResultCode :uint8_t { Executed = 0, Invalid = 1, Rejected = 2 };
 
 enum class CommandKind :uint8_t {
-    AmbientStrip, CarEnable, VehicleMotion, ActuatorAction, EdgePolicy, BuzzerControl,
+    AmbientStrip, CarEnable, VehicleMotion, ActuatorAction, EdgePolicy, BuzzerControl, DriveControl,
 };
 
 // 契约 2.8 的 EdgePolicy：三个参数整体替换。上电默认三项全开、限速 100%。
@@ -36,6 +38,7 @@ struct Command {
     ActuatorMode mode = ActuatorMode::Idle;  // ActuatorAction
     bool alarm = false;      // ActuatorAction
     EdgePolicy policy;       // EdgePolicy
+    DriveRequest drive;
     bool buzzerEnabled = false;  // BuzzerControl
 };
 
