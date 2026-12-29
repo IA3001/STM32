@@ -673,7 +673,7 @@ MQTT 命令和 CAN 帧最终落到同一组车端状态。Android 和大屏显�
 | DHT11 | PG11 | 单总线 | 在推挽输出与上拉输入之间切换 | GPIO 功能表、接线示例 |
 | 光敏 | PF8 | ADC3_IN6，模拟输入 | 12 位 ADC 采样值换算成 `LightPct` | 引脚分配表、GPIO 功能表 |
 | 蜂鸣器 | PB8 | GPIO 推挽 | 有源蜂鸣器，高电平响。它是 TIM4_CH3 的默认脚，但不作 PWM | 引脚分配表、GPIO 功能表 |
-| USART2 TX | PA2 | USART2_TX，复用推挽 | SU-03T UART1_RX，9600 8N1 | 引脚分配表、GPIO 功能表、SU-03T 官方手册 |
+| USART2 TX | PA2 | USART2_TX，复用推挽 | SU-03T UART1_RX，3.3V，9600 8N1 | 引脚分配表、GPIO 功能表、SU-03T 官方手册、串口测试导出 |
 | USART2 RX | PA3 | USART2_RX，输入 | 与 SU-03T UART1_TX 相连，当前反馈链路不启用接收 | 引脚分配表、GPIO 功能表、SU-03T 官方手册 |
 | CAN1 RX | PA11 | CAN_RX，上拉输入 | 500 kbit/s | 引脚分配表、GPIO 功能表、固件源码 |
 | CAN1 TX | PA12 | CAN_TX，复用推挽 | 500 kbit/s | 引脚分配表、GPIO 功能表、固件源码 |
@@ -703,7 +703,7 @@ MQTT 命令和 CAN 帧最终落到同一组车端状态。Android 和大屏显�
 | --- | --- |
 | 物料清单 `docs/物料/光色传感/README.txt` 记的是 APDS‑9960，是 I2C 光色传感模块；引脚分配表和 GPIO 功能表里的光敏都是 PF8 上的 ADC3_IN6 光敏电阻，#6 也按 ADC3 采集 | 采用 PF8 / ADC3_IN6。APDS‑9960 走 I2C，需要另外的引脚和驱动，v0.2 不接。实物上若只有 APDS‑9960，要回到本节修订 `LightPct` 的来源 |
 | 课堂笔记 `notes/第二课_接线与上云_要点.md` 把小车 PWM 和方向记成"PP6、PP7、PC6、PC7"，笔记自己注明是转写不清 | 以三份资料和课程源码为准：PB6、PB7 是 PWM，PC0、PC1、PC3、PC4 是方向。PC6、PC7 是空闲的 TIM8 通道脚，按笔记接线电机不会转。笔记里已加勘误 |
-| Issue #6 曾把 SU-03T 称作 ASR02，并按 115200 初始化 | SU-03T 官方 UART 默认 9600 8N1。实验版通过 USART2 PA2/PA3 接入，应用层只发送平台配置的反馈消息，不通过语音板执行车辆控制 |
+| Issue #6 曾把 SU-03T 称作 ASR02，并按 115200 初始化 | 仓库的 SU-03T 串口测试导出配置是 9600 8N1。实验版通过 USART2 PA2/PA3 接入，应用层只发送平台配置的反馈消息，不通过语音板执行车辆控制 |
 | 引脚分配表把 PG2~PG11 整段记为"未使用"，而同一份表又按 `dht11` 模块核对过 | GPIO 功能表和接线示例都明确 PG11 接 DHT11，采用 PG11 |
 | GPIO 功能表把 PB9（TIM4_CH4）列为右轮 PWM 的备选，理由是 PB7 与 24C02 的 I2C_SDA 上拉有冲突 | 采用 PB7（TIM4_CH2）：接线示例的 P2.3 和课程固件的默认值都是 PB7。实物上若 PB7 确有干扰，换 PB9 要同时改定时器通道，先回到本节修订再动固件 |
 | #6 写"PA0/PA6/PA7（TIM2 PWM + 互补方向脚）" | 数据手册表 5 里只有 PA0 是 TIM2_CH1；PA6、PA7 的默认复用是 TIM3_CH1、TIM3_CH2，这里只当普通 GPIO 方向脚，不要给它们配置 TIM2 通道 |

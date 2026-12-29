@@ -19,7 +19,7 @@ bool VoiceUart::init()
     pin.Pull = GPIO_PULLUP;
     HAL_GPIO_Init(GPIOA, &pin);
 
-    // SU-03T UART 默认 9600 8N1；PA2 同时是 TIM2_CH3，这里只作串口。
+    // 与仓库的 SU-03T UART1 配置一致，使用 9600 8N1；PA2 同时是 TIM2_CH3。
     USART2->BRR = static_cast<uint16_t>(HAL_RCC_GetPCLK1Freq() / 9600u);
     USART2->CR1 = USART_CR1_UE | USART_CR1_TE;
     USART2->CR2 = 0;
