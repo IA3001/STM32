@@ -11,3 +11,19 @@ internal interface VehicleGateway {
 
     fun send(command: VehicleCommand): GatewayResult<CommandReceipt>
 }
+
+internal data class PanelCommandResult(
+    val receipt: GatewayResult<CommandReceipt>,
+    val manualMuteFailed: Boolean = false,
+)
+
+// 只有控制页的「解除告警」需要同时撤销手动蜂鸣，单条车端指令仍各自独立。
+internal fun VehicleGateway.sendPanelCommand(command: VehicleCommand): PanelCommandResult {
+    val result = send(command)
+    if (command !is VehicleCommand.ActuatorAction || command.mode != ActuatorMode.IDLE || command.alarm ||
+        result !is GatewayResult.Success || result.value != CommandReceipt.Confirmed
+    ) return PanelCommandResult(result)
+
+    val mute = send(VehicleCommand.BuzzerControl(false))
+    return PanelCommandResult(mute, mute !is GatewayResult.Success || mute.value != CommandReceipt.Confirmed)
+}

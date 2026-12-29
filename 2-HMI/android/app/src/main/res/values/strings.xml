@@ -128,7 +128,14 @@
     <string name="actuator_load">装料 LOAD</string>
     <string name="actuator_dump">卸料 DUMP</string>
     <string name="actuator_alarm">声光告警 ALARM</string>
-    <string name="actuator_idle">解除告警 IDLE</string>
+    <string name="actuator_idle">解除告警并静音</string>
+    <string name="alarm_test">声光测试</string>
+    <string name="alarm_testing">测试中</string>
+    <string name="alarm_safety_hold">需安全员解除</string>
+    <string name="alarm_lock_first">请先停车并锁定</string>
+    <string name="alarm_idle_first">请先结束装卸</string>
+    <string name="alarm_cleared_mute_failed">告警已解除，手动静音待确认</string>
+    <string name="buzzer_both_active">手动和告警同时鸣响</string>
     <string name="buzzer_on">开启蜂鸣器</string>
     <string name="buzzer_off">关闭蜂鸣器</string>
     <string name="buzzer_readback">最近回读</string>

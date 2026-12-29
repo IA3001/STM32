@@ -125,6 +125,18 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
 
     private var lampCheck by mutableStateOf<LampReadback?>(null)
     private var commandReadbackJob: Job? = null
+    private var soundCommandAt by mutableStateOf<Instant?>(null)
+    val soundReading: VehicleTelemetry?
+        get() {
+            val after = soundCommandAt ?: return telemetry
+            return telemetry?.takeIf { shadowTime(it.sampledAt)?.isAfter(after) == true }
+        }
+
+    val managedAlarm: Boolean get() = fieldDriveAvailable || telemetry?.managedDrive == true
+    val alarmTestActive: Boolean
+        get() = managedAlarm && soundReading?.let {
+            it.actuatorMode == ActuatorMode.IDLE && it.buzzerAlarmActive == true && !it.safetyHold
+        } == true
 
     val canCommand: Boolean get() = !busy
 
@@ -229,7 +241,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         commandResultCode = null
         commandHttpStatus = null
         if (!cloudMode) {
-            val result = sampleVehicle.send(command) as GatewayResult.Success
+            val result = sampleVehicle.sendPanelCommand(command).receipt as GatewayResult.Success
             sampleReading = sampleVehicle.telemetry
             applyReceipt(command, result.value)
             commandReadbackStatus = R.string.command_readback_simulated
@@ -243,35 +255,17 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         commandStatus = R.string.command_waiting
         commandReadbackStatus = R.string.command_readback_pending
         val readbackAfter = maxOf(sent, shadowTime(previousSample) ?: sent)
+        val soundCommand = command is VehicleCommand.ActuatorAction || command is VehicleCommand.BuzzerControl
+        if (soundCommand) soundCommandAt = readbackAfter
         val requestGeneration = generation
         viewModelScope.launch {
             try {
-                when (val result = withContext(Dispatchers.IO) { activeGateway.send(command) }) {
-                    is GatewayResult.Success -> {
-                        if (requestGeneration != generation) return@launch
-                        applyReceipt(command, result.value)
-                        if (result.value == CommandReceipt.Confirmed) {
-                            if (command is VehicleCommand.CarEnable ||
-                                command is VehicleCommand.VehicleMotion ||
-                                command is VehicleCommand.BuzzerControl
-                            ) {
-                                commandReadbackJob = viewModelScope.launch {
-                                    pollCommandReadback(activeGateway, command, readbackAfter)
-                                }
-                            } else {
-                                val readback = readCommandReadback(activeGateway, command, readbackAfter)
-                                if (requestGeneration != generation) return@launch
-                                commandReadbackStatus = readback
-                            }
-                        } else {
-                            commandReadbackStatus = R.string.command_readback_unavailable
-                        }
-                        if (command is VehicleCommand.AmbientStrip && result.value == CommandReceipt.Confirmed) {
-                            lampCheck = LampReadback(command.on, sent, previousSample)
-                        }
-                    }
+                val control = withContext(Dispatchers.IO) { activeGateway.sendPanelCommand(command) }
+                if (requestGeneration != generation) return@launch
+                if (control.manualMuteFailed) commandLabelRes = R.string.alarm_cleared_mute_failed
+                when (val result = control.receipt) {
+                    is GatewayResult.Success -> applyReceipt(command, result.value)
                     is GatewayResult.HttpError -> {
-                        if (requestGeneration != generation) return@launch
                         commandHttpStatus = result.httpStatus
                         commandStatus = when (result.httpStatus) {
                             401 -> R.string.cloud_auth_error
@@ -279,14 +273,21 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
                             404 -> R.string.cloud_device_not_found
                             else -> R.string.cloud_request_error
                         }
-                        commandReadbackStatus = R.string.command_readback_unavailable
                     }
-                    is GatewayResult.TransportError -> {
-                        if (requestGeneration == generation) {
-                            commandStatus = R.string.command_unconfirmed
-                            commandReadbackStatus = R.string.command_readback_unavailable
-                        }
+                    is GatewayResult.TransportError -> commandStatus = R.string.command_unconfirmed
+                }
+                val confirmed = (control.receipt as? GatewayResult.Success)?.value == CommandReceipt.Confirmed
+                if (!soundCommand && !confirmed) {
+                    commandReadbackStatus = R.string.command_readback_unavailable
+                } else if (soundCommand || command is VehicleCommand.CarEnable || command is VehicleCommand.VehicleMotion) {
+                    commandReadbackJob = viewModelScope.launch {
+                        pollCommandReadback(activeGateway, command, readbackAfter)
                     }
+                } else {
+                    val readback = readCommandReadback(activeGateway, command, readbackAfter)
+                    if (requestGeneration != generation) return@launch
+                    commandReadbackStatus = readback
+                    if (command is VehicleCommand.AmbientStrip) lampCheck = LampReadback(command.on, sent, previousSample)
                 }
             } finally {
                 if (requestGeneration == generation) busy = false
@@ -313,6 +314,8 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         twin = null
         config = null
         configStore.clear()
+        soundCommandAt = null
+        fieldDriveAvailable = false
         lampCheck = null
         shadow = shadow.configure(generation, configured = false)
         sampleIndex = 0
@@ -422,6 +425,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         this.config = config
         gateway = newGateway
         lampCheck = null
+        soundCommandAt = null
         shadow = shadow.configure(generation, configured = true)
         configurationStatus = null
         busy = false
@@ -542,6 +546,9 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
                     }
                     R.string.command_readback_mismatch, R.string.command_readback_motion_not_observed -> {
                         lastStatus = status
+                        if (command is VehicleCommand.ActuatorAction && soundReading?.safetyHold == true) {
+                            return@withTimeoutOrNull
+                        }
                     }
                     R.string.command_readback_unavailable -> {
                         if (lastStatus == R.string.command_readback_no_fresh_sample) lastStatus = status

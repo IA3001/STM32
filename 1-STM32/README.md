@@ -190,6 +190,8 @@ v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-c
 
 每秒输出当前心跳和两种兼容格式。新心跳包含 `buzzer_cmds`、`buzzer_enabled`、`buzzer_active` 和 `buzzer_alarm_active`。早期工具可继续读取只有 `last_ambient` 的短行或带 `motor_cmds`、`actuator_cmds`、`last_frame` 的 v0.2 行。如果 `can_rx` 有变化而对应命令计数没变化，核对帧格式、ID、DLC 和数据。执行确认以串口回读和现场观察为准。
 
+受控驾驶台架 #112 在停车锁定且空闲时用 `ActuatorAction(IDLE, true)` 测试蜂鸣和五对灯。测试期间拒绝动力解锁，`IDLE, false` 结束测试并恢复氛围灯。真实 `ALARM` 触发后，普通解除会被拒绝，需安全员按[受控驾驶流程](../docs/issue-80-drive-handoff.md)处理。
+
 蜂鸣器单独启停使用 `1ABCDE04#01` 和 `1ABCDE04#00`，与 MQTT `BuzzerControl` 共用手动请求。告警请求优先。云端联调前，更新 IoTDA 产品模型中的[蜂鸣器命令和三个状态属性](../docs/smartmine-contract.md#211-buzzercontrol)。
 
 ## 实板验证

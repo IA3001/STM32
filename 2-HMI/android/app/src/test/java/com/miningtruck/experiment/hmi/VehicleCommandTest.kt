@@ -8,6 +8,63 @@ import org.junit.Test
 
 class VehicleCommandTest {
     @Test
+    fun `控制页解除时同时静音且重复操作保持关闭`() {
+        val vehicle = SampleVehicleGateway(sampleTelemetry.first())
+        vehicle.sendPanelCommand(VehicleCommand.BuzzerControl(true))
+        vehicle.sendPanelCommand(VehicleCommand.ActuatorAction(ActuatorMode.IDLE, true))
+        assertEquals(true, vehicle.telemetry.buzzerAlarmActive)
+        assertEquals(true, vehicle.telemetry.buzzerEnabled)
+        val clear = VehicleCommand.ActuatorAction(ActuatorMode.IDLE, false)
+        repeat(2) {
+            assertEquals(GatewayResult.Success(CommandReceipt.Confirmed), vehicle.sendPanelCommand(clear).receipt)
+            assertEquals(R.string.command_readback_confirmed, commandReadbackForSample(clear, vehicle.telemetry))
+        }
+    }
+
+    @Test
+    fun `拒绝解除时停止下发且手动关闭超时单独反馈`() {
+        val calls = mutableListOf<VehicleCommand>()
+        var reject = true
+        val gateway = object : VehicleGateway {
+            override fun readTelemetry() = GatewayResult.Success(null)
+            override fun send(command: VehicleCommand): GatewayResult<CommandReceipt> {
+                calls.add(command)
+                return when {
+                    reject -> GatewayResult.Success(CommandReceipt.Rejected(2))
+                    command is VehicleCommand.BuzzerControl -> GatewayResult.Success(CommandReceipt.Timeout)
+                    else -> GatewayResult.Success(CommandReceipt.Confirmed)
+                }
+            }
+        }
+        val clear = VehicleCommand.ActuatorAction(ActuatorMode.IDLE, false)
+        assertEquals(GatewayResult.Success(CommandReceipt.Rejected(2)), gateway.sendPanelCommand(clear).receipt)
+        assertEquals(listOf(clear), calls)
+        reject = false
+        calls.clear()
+        val partial = gateway.sendPanelCommand(clear)
+        assertEquals(true, partial.manualMuteFailed)
+        assertEquals(GatewayResult.Success(CommandReceipt.Timeout), partial.receipt)
+        assertEquals(listOf(clear, VehicleCommand.BuzzerControl(false)), calls)
+    }
+
+    @Test
+    fun `解除告警必须核对模式联锁和两路蜂鸣请求`() {
+        val clear = VehicleCommand.ActuatorAction(ActuatorMode.IDLE, false)
+        val idle = sampleTelemetry.first()
+        val ringing = idle.copy(buzzerAlarmActive = true, buzzerActive = true)
+        val held = ringing.copy(actuatorMode = ActuatorMode.ALARM, safetyHold = true)
+        val manual = idle.copy(buzzerActive = true, buzzerEnabled = true)
+        assertEquals(R.string.command_readback_mismatch, commandReadbackForSample(clear, held))
+        assertEquals(R.string.command_readback_mismatch, commandReadbackForSample(clear, ringing))
+        assertEquals(R.string.command_readback_mismatch, commandReadbackForSample(clear, manual))
+        assertEquals(R.string.command_readback_unavailable, commandReadbackForSample(clear, idle.copy(buzzerActive = null)))
+        assertEquals(R.string.command_readback_confirmed, commandReadbackForSample(clear, idle))
+        val test = VehicleCommand.ActuatorAction(ActuatorMode.IDLE, true)
+        assertEquals(R.string.command_readback_confirmed, commandReadbackForSample(test, ringing))
+        assertEquals(R.string.command_readback_mismatch, commandReadbackForSample(test, ringing.copy(motorArmed = true)))
+    }
+
+    @Test
     fun `零速采样无法判断短时前进是否发生 但可以核对停车`() {
         val stopped = sampleTelemetry.first().copy(motorArmed = true)
         val forward = VehicleCommand.VehicleMotion(40, 0, 300)

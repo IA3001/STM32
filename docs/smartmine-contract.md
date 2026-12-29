@@ -198,7 +198,7 @@ v0.1 固件的失败回执，新的四条命令沿用同样的报文：
 {"send":{"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"LOAD","alarm":false}},"receipt":{"result_code":0,"paras":{"mode":"LOAD","alarm":false}}}
 ```
 
-`mode` 和 `alarm` 各自独立：`mode` 决定装卸灯、氛围灯和 `SafetyHold`，`alarm` 只决定蜂鸣器。`mode` 为 `ALARM` 会置位 `SafetyHold` 并锁定动力，退出告警要再发 `IDLE`、`LOAD` 或 `DUMP`。完整映射见 [4.1](#41-安全锁运动看门狗与-safetyhold)。未定义的模式名被拒绝：
+`mode` 决定装卸灯和 `SafetyHold`，`alarm` 决定告警蜂鸣请求，两者共同决定氛围灯输出。`mode` 为 `ALARM` 会置位 `SafetyHold` 并锁定动力。独立固件用 `IDLE`、`LOAD` 或 `DUMP` 退出，受控固件由安全员通过 `DriveControl.clear_hold` 解除。完整映射见 [4.1](#41-安全锁运动看门狗与-safetyhold)。未定义的模式名被拒绝：
 
 ```json
 {"send":{"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"STOP","alarm":true}},"receipt":{"result_code":1}}
@@ -591,7 +591,11 @@ MQTT 命令和 CAN 帧最终落到同一组车端状态。Android 和大屏显�
 | 接受 `ActuatorAction` 且 `mode` 为 `IDLE`、`LOAD` 或 `DUMP` | `SafetyHold=false`，`ActuatorMode` 取该模式 |
 | `SafetyHold=true` 时收到 `VehicleMotion` 或 `CarEnable{armed:true}` | MQTT 回 `result_code=2`；CAN 的 0x1ABCDE02 整帧丢弃。解除联锁只能靠把 `mode` 切出 `ALARM` |
 
-`SafetyHold` 是锁存状态：进入时切断动力，退出后动力仍保持锁定，要重新 `CarEnable{armed:true}` 才能行驶。孪生服务在安全事件时下发的就是"锁死 + ALARM"，安全员解除时下发 `IDLE`，见 [7](#7-调度任务与安全状态机)。
+`SafetyHold` 进入时切断动力，退出后动力仍保持锁定。上表的普通解除和 `CarEnable{armed:true}` 适用于独立固件。启用[受控驾驶](issue-80-drive-handoff.md)时，普通 MQTT 和 CAN 均不能退出安全联锁。安全员确认风险消除后使用 `clear_hold`，驾驶员需重新请领并解锁。任务恢复另见 [7](#7-调度任务与安全状态机)。
+
+**受控台架声光测试（#112）**。平板「声光测试」下发 `ActuatorAction{"mode":"IDLE","alarm":true}`。受控 STM32 在空闲、无联锁、动力锁定时接受，其他状态返回 2。测试时五对灯常亮，蜂鸣器按原节奏鸣响，`SafetyHold=false`，禁止解锁。CAN 对应的 IDLE + 鸣响组合遵循相同规则。新的 `ALARM` 抢占测试并触发安全联锁。旧受控固件的 IDLE + 鸣响仅请求蜂鸣，部署时先更新固件。
+
+平板「解除告警」先发送 `ActuatorAction{"mode":"IDLE","alarm":false}`，收到匹配的成功回执后再发 `BuzzerControl{"enabled":false}`。第一步被拒绝或未确认就停止，第二步异常单独显示。用新影子核对 `ActuatorMode=IDLE`、`SafetyHold=false` 以及三个蜂鸣器字段均为 false。单独「关闭蜂鸣器」仍只撤销手动请求。
 
 `ActuatorAction` 的两个参数各自独立：
 

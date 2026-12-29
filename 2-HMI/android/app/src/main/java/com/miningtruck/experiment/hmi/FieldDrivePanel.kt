@@ -53,6 +53,8 @@ internal fun FieldDrivePanel(
     driveHeight: Dp,
     sideBySide: Boolean,
     spacing: Dp,
+    alarmTestActive: Boolean,
+    refreshTelemetry: () -> Unit,
     secondary: @Composable (Modifier) -> Unit,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -220,6 +222,14 @@ internal fun FieldDrivePanel(
         }
     }
 
+    // 联锁由车端或安全员改变时，等下一次属性上报再更新声光卡片。
+    LaunchedEffect(active, state?.safetyHold) {
+        if (active) {
+            delay(1100)
+            refreshTelemetry()
+        }
+    }
+
     val current = state
     val signedIn = client.fieldLoginCode.isNotEmpty()
     val parking = busy && current == null
@@ -244,7 +254,7 @@ internal fun FieldDrivePanel(
                 Text(
                     if (parking) "等待车端确认" else message.ifBlank {
                         if (!signedIn && !connected && usePin) "在大屏点选本车，点眼睛查看四位码"
-                        else driveHint(current, connected, signedIn)
+                        else driveHint(current, connected, signedIn, alarmTestActive)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (message.isNotBlank() || pendingStop) MaterialTheme.colorScheme.error
@@ -322,7 +332,7 @@ internal fun FieldDrivePanel(
                     ) { Text("开始现场驾驶") }
                     canDrive && !current.motorArmed -> Button(
                         onClick = { scope.launch { send("arm", mapOf("lease_id" to lease)) } },
-                        enabled = canAct,
+                        enabled = canAct && !alarmTestActive,
                     ) { Text("解锁动力") }
                 }
             }
@@ -395,12 +405,13 @@ private fun driveOwner(state: DriveReadback?, connected: Boolean, signedIn: Bool
     else -> "车辆待命 · 无人控制"
 }
 
-private fun driveHint(state: DriveReadback?, connected: Boolean, signedIn: Boolean): String = when {
+private fun driveHint(state: DriveReadback?, connected: Boolean, signedIn: Boolean, alarmTestActive: Boolean): String = when {
     state == null && connected -> "正在核对驾驶权和动力状态"
     state == null && signedIn -> "重新读取车况，确认车辆已停稳"
     state == null -> "请使用现场驾驶员或安全员的台架访问码"
     state.status == "parking_unconfirmed" -> "请核对车辆是否停稳，再点停车并锁定"
     state.safetyHold -> "安全联锁已触发，需由安全员解除"
+    alarmTestActive -> "声光测试中，点「解除告警」停止鸣响后再解锁"
     state.canConfirm -> "${state.requester ?: "大屏调度员"} 请求接管，同意后车辆将停车锁定并交给大屏"
     state.role == "safety" -> "安全员可停车并锁定车辆"
     state.owner == "dispatcher" -> "点「收回并停车」结束远程驾驶，再由本平板接手"
