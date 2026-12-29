@@ -410,11 +410,16 @@ ResultCode TruckCore::applyDrive(const DriveRequest &request)
     return result;
 }
 
+bool TruckCore::alarmTestActive() const
+{
+    return managedDrive_ && actuatorMode_ == ActuatorMode::Idle && alarm_;
+}
+
 ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs, bool driveAuthorized)
 {
     switch (command.kind) {
     case CommandKind::CarEnable:
-        if (command.armed && (safetyHold_ || !port_.motorReady() || (managedDrive_ && !driveAuthorized))) {
+        if (command.armed && (safetyHold_ || alarmTestActive() || !port_.motorReady() || (managedDrive_ && !driveAuthorized))) {
             return ResultCode::Rejected;
         }
         motorArmed_ = command.armed;
@@ -445,6 +450,11 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs, bool 
         return applyDrive(command.drive);
     case CommandKind::ActuatorAction:
         if (managedDrive_ && safetyHold_ && command.mode != ActuatorMode::Alarm && !driveAuthorized) {
+            return ResultCode::Rejected;
+        }
+        // 受控台架的 IDLE + 鸣响只用于停车自检。安全事件仍走 ALARM 并锁存。
+        if (managedDrive_ && command.mode == ActuatorMode::Idle && command.alarm &&
+            (motorArmed_ || actuatorMode_ != ActuatorMode::Idle)) {
             return ResultCode::Rejected;
         }
         actuatorMode_ = command.mode;
@@ -498,7 +508,7 @@ void TruckCore::refreshOutputs()
     const uint32_t buzzerPhaseStart = alarm_ ? alarmStartedAt_ : buzzerStartedAt_;
     outputs.beeperOn = (alarm_ || buzzerEnabled_) && (now_ - buzzerPhaseStart) % kBeeperPeriodMs < kBeeperOnMs;
     // 告警且鸣响时五对灯全亮并暂停流水，其余时候跟随 AmbientOn 开关。
-    if (alarm_ && actuatorMode_ == ActuatorMode::Alarm) {
+    if ((alarm_ && actuatorMode_ == ActuatorMode::Alarm) || alarmTestActive()) {
         outputs.ambient = AmbientMode::HoldAllOn;
     } else {
         outputs.ambient = ambientOn_ ? AmbientMode::Flow : AmbientMode::Off;

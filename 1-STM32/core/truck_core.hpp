@@ -67,6 +67,7 @@ private:
     ResultCode applyCommand(const Command &command, uint32_t nowMs, bool driveAuthorized = false);
     ResultCode applyDrive(const DriveRequest &request);
     void lockDrive();
+    bool alarmTestActive() const;
     std::string_view driveLease() const;
     size_t formatDriveReceipt(DriveAction action);
     // 推进与时间有关的规则。

@@ -8,6 +8,8 @@ constexpr auto kLease = "\"lease_id\":\"bbed0681-4d7c-495f-ad0f-78f57fe50ba6\"";
 constexpr auto kLegacyArm = R"({"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"armed":true}})";
 constexpr auto kLegacyStop = R"({"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"armed":false}})";
 constexpr auto kAlarm = R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"ALARM","alarm":false}})";
+constexpr auto kTestAlarm = R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"IDLE","alarm":true}})";
+constexpr auto kSafetyAlarm = R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"ALARM","alarm":true}})";
 constexpr auto kIdle = R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"IDLE","alarm":false}})";
 
 ResultCode send(TruckCore &core, uint32_t now, uint32_t seq, uint32_t generation, std::string_view action,
@@ -127,4 +129,48 @@ TEST(managed_drive_wrap_and_fail_closed_epoch)
     unavailable.setCloudSubscribed(true, 0);
     CHECK_EQ(send(unavailable, 1, 1, 0, "grant", grant("local")), ResultCode::Rejected);
     CHECK_EQ(unavailable.onCommand("arm", kLegacyArm, 1).code, ResultCode::Rejected);
+}
+
+TEST(managed_tablet_alarm_test_requires_locked_drive_and_can_be_stopped_twice)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0, true, 42);
+    core.setCloudSubscribed(true, 0);
+    CHECK_EQ(send(core, 1, 1, 0, "grant", grant("local")), ResultCode::Executed);
+    CHECK_EQ(core.onCommand("test", kTestAlarm, 2).code, ResultCode::Executed);
+    CHECK(port.outputs().beeperOn);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::HoldAllOn);
+    CHECK_EQ(send(core, 3, 2, 0, "arm", kLease), ResultCode::Rejected);
+    CHECK_EQ(core.onCommand("off", kIdle, 4).code, ResultCode::Executed);
+    CHECK_EQ(core.onCommand("again", kIdle, 5).code, ResultCode::Executed);
+    CHECK(!port.outputs().beeperOn);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::Flow);
+    CHECK(port.outputs().lampMask & static_cast<uint8_t>(Lamp::Lock));
+    CHECK_EQ(send(core, 6, 3, 0, "arm", kLease), ResultCode::Executed);
+    CHECK_EQ(core.onCommand("armed", kTestAlarm, 7).code, ResultCode::Rejected);
+    CHECK(!port.outputs().beeperOn);
+}
+
+TEST(managed_safety_alarm_preempts_tablet_test_and_resists_both_off_commands)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0, true, 42);
+    core.setCloudSubscribed(true, 0);
+    constexpr auto load = R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"LOAD","alarm":false}})";
+    constexpr auto mute = R"({"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":false}})";
+    CHECK_EQ(core.onCommand("load", load, 1).code, ResultCode::Executed);
+    CHECK_EQ(core.onCommand("busy", kTestAlarm, 2).code, ResultCode::Rejected);
+    CHECK_EQ(core.onCommand("idle", kIdle, 3).code, ResultCode::Executed);
+    CHECK_EQ(core.onCommand("test", kTestAlarm, 4).code, ResultCode::Executed);
+    CHECK_EQ(core.onCommand("risk", kSafetyAlarm, 5).code, ResultCode::Executed);
+    CHECK_EQ(core.onCommand("off", kIdle, 6).code, ResultCode::Rejected);
+    CHECK_EQ(core.onCommand("mute", mute, 7).code, ResultCode::Executed);
+    CHECK_EQ(core.onCommand("test", kTestAlarm, 8).code, ResultCode::Rejected);
+    CHECK(port.outputs().beeperOn);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::HoldAllOn);
+    CHECK_EQ(send(core, 9, 1, 1, "clear_hold"), ResultCode::Executed);
+    CHECK(!port.outputs().beeperOn);
+    CHECK(port.outputs().lampMask & static_cast<uint8_t>(Lamp::Lock));
 }
