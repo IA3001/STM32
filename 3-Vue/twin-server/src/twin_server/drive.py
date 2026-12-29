@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hmac import compare_digest
@@ -18,6 +19,7 @@ TRUCK_ID = "DEMO-01"
 COMMAND_WINDOW_MS = 1500
 RECENT_RECEIPT_SECONDS = 0.7
 OBSERVER_RECEIPT_SECONDS = 1.25
+FAST_RECEIPT_SECONDS = 3.0
 UINT32 = (1 << 32) - 1
 
 
@@ -29,6 +31,7 @@ class Lease:
     epoch: str
     generation: int
     request_id: str | None = None
+    fast_commands: bool = False
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,9 @@ class DriveController:
         self.backend = backend
         self.transition_lock = Lock()
         self.poll_lock = Lock()
+        self.motion_lock = Lock()
+        self.reserved_seq = 0
+        self.revision = 0
         self.state_lock = Lock()
         self.audit_lock = Lock()
         self.interruption = 0
@@ -54,6 +60,7 @@ class DriveController:
         self.stop_pending = False
         self.stop_lock = Lock()
         self.last_readback: tuple[float, dict[str, Any]] | None = None
+        self.received_at = 0.0
 
     def authenticate(self, truck_id: str, authorization: str, *, secure: bool) -> DriveOperator:
         if truck_id != TRUCK_ID:
@@ -82,9 +89,15 @@ class DriveController:
     def query(self) -> dict[str, Any]:
         return self.exchange({"action": "status"})
 
-    def exchange(self, paras: dict[str, Any]) -> dict[str, Any]:
+    def exchange(self, paras: dict[str, Any], revision: int | None = None) -> dict[str, Any]:
+        with self.state_lock:
+            if revision is None:
+                revision = self.revision
+            self.check_revision(revision)
         started = monotonic()
         outcome = self.backend.send_command(TRUCK_ID, "DriveControl", paras, datetime.now(timezone.utc))
+        with self.state_lock:
+            self.check_revision(revision)
         require_command_confirmation(outcome, TRUCK_ID, "DriveControl")
         reply = outcome.response_paras or {}
         if (
@@ -105,9 +118,15 @@ class DriveController:
         ):
             raise ApiError("IOTDA_ERROR", "车端控制权回执不匹配")
         with self.state_lock:
+            self.check_revision(revision)
             if self.last_readback is None or started >= self.last_readback[0]:
                 self.last_readback = (started, reply)
+                self.received_at = monotonic()
         return reply
+
+    def check_revision(self, revision: int) -> None:
+        if revision != self.revision:
+            raise ApiError("CONFLICT", "该车的控制操作正在处理")
 
     def recent_readback(self, *, observing: bool = False) -> dict[str, Any] | None:
         with self.state_lock:
@@ -168,6 +187,7 @@ class DriveController:
         # This path can stop a vehicle even if a motion request is awaiting its IoTDA receipt.
         with self.state_lock:
             self.interruption += 1
+            self.revision += 1
             self.lease = self.pending = None
             self.last_readback = None
             self.stop_pending = True
@@ -195,8 +215,10 @@ class DriveController:
             return None
         return current
 
-    def view(self, operator: DriveOperator, reply: dict[str, Any]) -> dict[str, Any]:
+    def view(self, operator: DriveOperator, reply: dict[str, Any], revision: int | None = None) -> dict[str, Any]:
         with self.state_lock:
+            if revision is not None:
+                self.check_revision(revision)
             current = self.current_lease(reply)
             pending = self.pending
             if pending and monotonic() >= pending.deadline:
@@ -225,9 +247,12 @@ class DriveController:
         if not self.poll_lock.acquire(blocking=False):
             raise ApiError("CONFLICT", "该车的控制操作正在处理")
         try:
-            if self.transition_lock.locked():
-                raise ApiError("CONFLICT", "该车的控制操作正在处理")
-            return self.view(operator, self.recent_readback(observing=True) or self.query())
+            with self.state_lock:
+                if self.transition_lock.locked() or self.motion_lock.locked():
+                    raise ApiError("CONFLICT", "该车的控制操作正在处理")
+                revision = self.revision
+            reply = self.recent_readback(observing=True) or self.exchange({"action": "status"}, revision)
+            return self.view(operator, reply, revision)
         finally:
             self.poll_lock.release()
 
@@ -256,7 +281,9 @@ class DriveController:
         self.wait_for_locked_readback(accepted)
         with self.state_lock:
             self.check_interruption(starting)
-            self.lease = Lease(holder, role, identifier, accepted["boot_epoch"], accepted["generation"], request_id)
+            self.reserved_seq = 0
+            self.lease = Lease(holder, role, identifier, accepted["boot_epoch"], accepted["generation"],
+                               request_id, fast_commands=accepted.get("lease_ms") == 5000)
             self.pending = None
         return accepted
 
@@ -288,37 +315,91 @@ class DriveController:
         with self.state_lock:
             starting = self.interruption
             original_lease = self.lease
-        wait_seconds = {"request": 1.25, "cancel_request": -1}.get(action, 0)
-        if not self.transition_lock.acquire(timeout=wait_seconds):
-            raise ApiError("CONFLICT", "该车的控制操作正在处理")
-        try:
-            # Let the current GET finish, but exclude new polls and never queue motion.
+            fast = action in ("motion", "renew") and original_lease is not None and original_lease.fast_commands
+        # Only a short pulse may pass a background renewal or an observer.
+        # All handoffs and legacy writes still exclude both lanes.
+        with ExitStack() as locks:
+            if not (fast and action == "motion"):
+                wait_seconds = {"request": 1.25, "cancel_request": -1}.get(action, 0)
+                if not self.transition_lock.acquire(timeout=wait_seconds):
+                    raise ApiError("CONFLICT", "该车的控制操作正在处理")
+                locks.callback(self.transition_lock.release)
+            if not (fast and action == "renew"):
+                if not self.motion_lock.acquire(blocking=False):
+                    raise ApiError("CONFLICT", "该车的控制操作正在处理")
+                locks.callback(self.motion_lock.release)
+            if not fast:
+                if not self.poll_lock.acquire(timeout=0 if action == "motion" else 0.8):
+                    raise ApiError("CONFLICT", "该车的控制操作正在处理")
+                self.poll_lock.release()
             with self.state_lock:
                 self.check_interruption(starting)
                 if action == "request" and self.lease is not original_lease:
                     raise ApiError("CONFLICT", "现场驾驶权已变化，请重新申请")
-            if not self.poll_lock.acquire(timeout=0 if action == "motion" else 0.8):
-                raise ApiError("CONFLICT", "该车的控制操作正在处理")
-            self.poll_lock.release()
+                revision = self.revision
+            return self.run_action(operator, action, body, starting, fast, revision)
+
+    def run_action(self, operator: DriveOperator, action: str, body: dict[str, Any],
+                   starting: int, fast: bool, revision: int) -> dict[str, Any]:
+        try:
             self.audit(operator, action, {"result": "requested", **{k: v for k, v in body.items() if k != "action"}})
-            reply = self.apply(operator, action, body, starting)
+            if fast:
+                with self.state_lock:
+                    self.check_interruption(starting)
+                    self.check_revision(revision)
+                    if action == "renew" and self.motion_lock.locked():
+                        raise ApiError("CONFLICT", "该车的控制操作正在处理")
+                    command = self.lease_command(operator, action, body)
+                    self.revision += 1
+                    revision = self.revision
+                reply = self.exchange(command, revision)
+            else:
+                reply = self.apply(operator, action, body, starting)
+            with self.state_lock:
+                self.check_interruption(starting)
+                self.check_revision(revision)
             self.audit(operator, action, {"result": "confirmed", "owner": reply["owner"],
                                           "boot_epoch": reply["boot_epoch"], "seq": reply["last_seq"],
                                           "generation": reply["generation"], "lease_id": reply["lease_id"],
                                           "MotorArmed": reply["MotorArmed"], "SafetyHold": reply["SafetyHold"],
                                           "left": reply["left"], "right": reply["right"]})
-            return self.view(operator, reply)
+            return self.view(operator, reply, revision)
         except ApiError as error:
             if error.status_code >= 500 or error.code == "VEHICLE_REJECTED":
                 with self.state_lock:
+                    self.check_revision(revision)
                     self.last_readback = None
                     if error.status_code >= 500:
                         self.lease = self.pending = None
                         self.stop_pending = True
             self.audit(operator, action, {"result": "failed", "error": error.code})
             raise
-        finally:
-            self.transition_lock.release()
+
+    def lease_command(self, operator: DriveOperator, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        # Called under state_lock. Reserve before I/O so an overtaking pulse
+        # always has a higher sequence than the in-flight renewal.
+        lease = self.lease
+        if not lease or lease.operator != operator.holder or lease.lease_id != body["lease_id"]:
+            raise ApiError("FORBIDDEN", "当前操作员没有该车控制权")
+        now = monotonic()
+        if not self.last_readback or now - self.last_readback[0] >= FAST_RECEIPT_SECONDS:
+            raise ApiError("CONFLICT", "车端回执超时，已取消本次操作")
+        reply = self.last_readback[1]
+        if reply.get("lease_ms") != 5000 or self.current_lease(reply) is None or reply["SafetyHold"]:
+            raise ApiError("CONFLICT", "车端驾驶状态已变化")
+        if action == "motion" and not reply["MotorArmed"]:
+            raise ApiError("CONFLICT", "动力已锁定")
+        sequence = max(reply["last_seq"], self.reserved_seq) + 1
+        if sequence > UINT32:
+            raise ApiError("CONFLICT", "车端控制序号已用尽")
+        self.reserved_seq = sequence
+        # Only advance by time elapsed *after* receiving the board clock.
+        # Network time is never added to the 1500 ms command window.
+        elapsed_ms = int((now - self.received_at) * 1000)
+        return {
+            **body, "boot_epoch": lease.epoch, "generation": lease.generation, "seq": sequence,
+            "valid_until_ms": (reply["uptime_ms"] + elapsed_ms + COMMAND_WINDOW_MS) & UINT32,
+        }
 
     def apply(self, operator: DriveOperator, action: str, body: dict[str, Any], starting: int) -> dict[str, Any]:
         with self.state_lock:

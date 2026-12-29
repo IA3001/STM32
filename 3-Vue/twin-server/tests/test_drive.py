@@ -458,3 +458,146 @@ def test_paired_tablet_exits_with_original_panel_and_stops_simulated_board(tmp_p
     assert client.get(PATH, headers=reopened).json()["lease_id"] is None
     assert client.post(PATH, headers=tablet, json={"action": "stop"}).json()["owner"] == "none"
     assert board.armed is False and board.wheels == 0
+
+
+def armed_client(tmp_path):
+    board = BoardFixture()
+    board.lease_ms = 5000
+    client = make_client(tmp_path / "audit", board)
+    lease = send(client, "local", "claim_local").json()["lease_id"]
+    assert send(client, "local", "arm", lease_id=lease).is_success
+    return board, client, lease
+
+
+def move(client, lease):
+    return send(client, "local", "motion", lease_id=lease, throttle=30, steer=0, duration_ms=300)
+
+
+def test_motion_skips_cloud_preflight_and_expires_without_replay(tmp_path, monkeypatch):
+    from twin_server import drive
+
+    now = 1.0
+    monkeypatch.setattr(drive, "monotonic", lambda: now)
+    board, client, lease = armed_client(tmp_path)
+    first = len(board.calls)
+    now += 1.25
+    assert move(client, lease).is_success
+    assert [fields["action"] for _, fields in board.calls[first:]] == ["motion"]
+    assert board.calls[-1][1]["valid_until_ms"] == 22750
+    now += 3.1
+    assert move(client, lease).status_code == 409
+    assert len(board.calls) == first + 1
+
+
+def test_motion_overtakes_observer_and_renewal_without_replaying(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from twin_server import drive
+
+    board, client, lease = armed_client(tmp_path)
+    monkeypatch.setattr(drive, "OBSERVER_RECEIPT_SECONDS", 0)
+    create = board.create_command
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        for action in ("status", "renew"):
+            entered, finish = Event(), Event()
+
+            def pause_reply(command):
+                response = create(command)
+                if command.body.paras["action"] == action:
+                    entered.set()
+                    assert finish.wait(5)
+                return response
+
+            monkeypatch.setattr(board, "create_command", pause_reply)
+            if action == "status":
+                background = pool.submit(client.get, PATH, headers={"Authorization": f"Bearer {TOKENS['dispatcher']}"})
+            else:
+                background = pool.submit(send, client, "local", "renew", lease_id=lease)
+            try:
+                assert entered.wait(5)
+                before = board.sequence
+                assert move(client, lease).is_success
+                assert board.sequence == before + 1
+            finally:
+                finish.set()
+            assert background.result().status_code == 409
+    assert move(client, lease).is_success
+    assert sum(fields.get("action") == "motion" for _, fields in board.calls) == 3
+
+
+def test_double_tap_and_stop_during_motion_discard_late_reply(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    board, client, lease = armed_client(tmp_path)
+    entered, finish = Event(), Event()
+    create = board.create_command
+
+    def pause_motion(command):
+        response = create(command)
+        if command.body.paras.get("action") == "motion":
+            entered.set()
+            assert finish.wait(5)
+        return response
+
+    monkeypatch.setattr(board, "create_command", pause_motion)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        motion = pool.submit(move, client, lease)
+        try:
+            assert entered.wait(5)
+            assert move(client, lease).status_code == 409
+            assert send(client, "local", "stop").is_success
+        finally:
+            finish.set()
+        assert motion.result().status_code == 409
+    assert board.wheels == 0 and not board.armed
+    assert move(client, lease).status_code == 403
+    assert sum(fields.get("action") == "motion" for _, fields in board.calls) == 1
+
+
+def test_late_renew_timeout_does_not_override_motion_but_motion_timeout_blocks_drive(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    board, client, lease = armed_client(tmp_path)
+    entered, finish = Event(), Event()
+    create = board.create_command
+    timed_out = []
+
+    def timeout(command):
+        action = command.body.paras.get("action")
+        if action == "renew":
+            entered.set()
+            assert finish.wait(5)
+        if action == "renew" or (action == "motion" and finish.is_set()):
+            timed_out.append(command.body.paras["seq"])
+            raise TimeoutError()
+        return create(command)
+
+    monkeypatch.setattr(board, "create_command", timeout)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        renewal = pool.submit(send, client, "local", "renew", lease_id=lease)
+        try:
+            assert entered.wait(5)
+            assert move(client, lease).is_success
+        finally:
+            finish.set()
+        assert renewal.result().status_code == 409
+    assert timed_out == [board.sequence - 1]
+    assert move(client, lease).status_code == 504
+    assert move(client, lease).status_code == 409
+    assert timed_out == [board.sequence - 1, board.sequence + 1]
+    assert send(client, "local", "stop").is_success
+
+
+def test_fast_motion_requires_armed_current_holder_and_same_lease(tmp_path):
+    board, client, lease = armed_client(tmp_path)
+    assert move(client, str(uuid4())).status_code == 403
+    assert send(client, "other", "motion", lease_id=lease, throttle=30, steer=0, duration_ms=300).status_code == 403
+    assert send(client, "local", "stop").is_success
+    new_lease = send(client, "local", "claim_local").json()["lease_id"]
+    assert move(client, new_lease).status_code == 409
+    assert send(client, "local", "arm", lease_id=new_lease).is_success
+    assert move(client, lease).status_code == 403
+    assert all(fields.get("action") != "motion" for _, fields in board.calls)
