@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import type { CommandName, TimelineEntry, Truck, TruckId } from '../contracts'
-import { zoneById } from '../world/geofence'
+import MapIcon from '../world/MapIcon.vue'
 import { TwinApiError, type TwinApi } from './api'
 import {
   cameraFacingLabel,
@@ -9,13 +9,12 @@ import {
   frameSourceLabel,
   sceneModeLabel,
   sourceLabel,
-  tabletSourceLabel,
   taskStatusLabel,
   taskTypeLabel,
   type DispatchState,
 } from './model'
 
-const props = defineProps<{ state: DispatchState; api: TwinApi; mappedHere: boolean; selected: TruckId }>()
+const props = defineProps<{ state: DispatchState; api: TwinApi; mappedHere: boolean; selected: TruckId; panel: string; handoff: boolean }>()
 const emit = defineEmits<{ locate: [event: TimelineEntry] }>()
 const unlockLabel = '解锁动力'
 const forwardLabel = '前进'
@@ -26,7 +25,8 @@ const busy = ref(false)
 const confirmingRelease = ref(false)
 const feedback = ref('')
 const failure = ref(false)
-const buzzerFeedbackTruck = ref<TruckId | null>(null)
+const feedbackTruck = ref<TruckId | null>(null)
+const feedbackPanel = ref('')
 const pendingBuzzerReadback = ref<{ completedAt: string; enabled: boolean } | null>(null)
 const previousBuzzerReadbacks = reactive(new Map<TruckId, Truck>())
 const online = computed(() => props.state.connection === 'online')
@@ -73,13 +73,14 @@ const buzzerFeedback = computed(() => {
 })
 const canRelease = computed(() => fleetAvailable.value && selectedHeld.value &&
   (task.value?.status === 'SAFETY_HOLD' || selected.value === 'DEMO-01'))
-watch([selected, canRelease], () => { confirmingRelease.value = false })
+watch([selected, canRelease, () => props.panel], () => { confirmingRelease.value = false })
 
 async function run(action: () => Promise<string>, buzzerAction?: { truckId: TruckId; label: string }, commandLabel?: string) {
   if (!canSend.value) return
   busy.value = true
   failure.value = false
-  buzzerFeedbackTruck.value = buzzerAction?.truckId ?? null
+  feedbackTruck.value = selected.value
+  feedbackPanel.value = props.panel
   pendingBuzzerReadback.value = null
   feedback.value = commandLabel ? `${commandLabel} · 等待回执` : ''
   try {
@@ -165,13 +166,13 @@ function simulateHelmetAlert() {
 
 <template>
   <div class="dispatch">
-    <section aria-labelledby="dispatch-heading">
+    <section v-show="panel === 'tasks'" aria-labelledby="dispatch-heading">
       <h2 id="dispatch-heading">调度与主动安全 · {{ selected }}</h2>
       <div class="dispatch-actions">
-        <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status) || (selected === 'DEMO-01' && mappedHere)" @click="dispatch('HAUL')">派发运石</button>
-        <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status)" @click="dispatch('INSPECT')">派发巡检</button>
-        <button type="button" :disabled="!fleetAvailable || !task || selectedHeld || task.status === 'IDLE'" @click="reset">复位任务</button>
-        <button type="button" :disabled="!canRelease" :aria-expanded="confirmingRelease" @click="confirmingRelease = !confirmingRelease">安全解除</button>
+        <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status) || (selected === 'DEMO-01' && mappedHere)" @click="dispatch('HAUL')"><MapIcon name="truck" />派发运石</button>
+        <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status)" @click="dispatch('INSPECT')"><MapIcon name="map" />派发巡检</button>
+        <button type="button" :disabled="!fleetAvailable || !task || selectedHeld || task.status === 'IDLE'" @click="reset"><MapIcon name="reset" />复位任务</button>
+        <button type="button" :disabled="!canRelease" :aria-expanded="confirmingRelease" @click="confirmingRelease = !confirmingRelease"><MapIcon name="shield" />安全解除</button>
       </div>
       <div v-if="confirmingRelease">
         <p class="keyboard">请确认 {{ selected }} 的现场风险已解除。</p>
@@ -182,49 +183,33 @@ function simulateHelmetAlert() {
       </div>
       <p v-if="mappedHere && selected === 'DEMO-01'" class="keyboard">驶离装料位后可派发运石。</p>
       <p v-if="!online" class="keyboard">离线仿真可用。派车和车端控制需要孪生服务连接。</p>
-      <p v-if="feedback && !buzzerFeedbackTruck" class="operation-feedback" :class="{ danger: failure }" role="status">{{ feedback }}</p>
+      <p v-if="feedback && feedbackPanel === panel && feedbackTruck === selected" class="operation-feedback" :class="{ danger: failure }" role="status">{{ feedback }}</p>
     </section>
 
-    <section aria-labelledby="fleet-heading">
-      <h2 id="fleet-heading">车队遥测</h2>
-      <article v-for="truck in state.trucks" :key="truck.truck_id" class="fleet-truck">
-        <h3>{{ truck.truck_id }} <small>{{ truck.kind === 'real' ? '实车映射' : '仿真辅车' }}</small></h3>
-        <p>{{ sourceLabel(truck.telemetry_source.kind) }} · {{ truck.online ? '在线' : '离线' }}</p>
-        <p class="keyboard">车机画面：{{ tabletSourceLabel(truck.tablet) }}{{ truck.tablet.scenario ? ` · ${truck.tablet.scenario}` : '' }}</p>
-        <time :datetime="truck.telemetry_source.reported_at ?? truck.telemetry_source.observed_at">
-          {{ truck.telemetry_source.reported_at ?? truck.telemetry_source.observed_at }}
-        </time>
-        <dl>
-          <dt>温度 / 湿度</dt><dd>{{ truck.telemetry.Temp ?? '—' }} °C / {{ truck.telemetry.Humi ?? '—' }} %</dd>
-          <dt>光照 / 风扇</dt><dd>{{ truck.telemetry.LightPct ?? '—' }} % / {{ truck.telemetry.FanPct ?? '—' }} %</dd>
-          <dt>动力 / 输出</dt><dd>{{ truck.telemetry.MotorArmed == null ? '—' : truck.telemetry.MotorArmed ? '使能' : '锁定' }} / {{ truck.telemetry.SpeedPct ?? '—' }} %</dd>
-          <dt>安全锁 / 动作</dt><dd :class="{ danger: truck.telemetry.SafetyHold || truck.task?.status === 'SAFETY_HOLD' }">{{ truck.telemetry.SafetyHold == null ? '—' : truck.telemetry.SafetyHold ? '联锁' : '无联锁' }} / {{ truck.telemetry.ActuatorMode ?? '—' }}</dd>
-          <dt>服务端围栏</dt><dd>{{ truck.zones.map((zone) => zoneById(zone)?.label ?? zone).join(' / ') || '无' }}</dd>
-          <dt>服务端限速</dt><dd>{{ truck.policy.speed_limit_pct }}%</dd>
-        </dl>
-      </article>
-    </section>
-
-    <section aria-labelledby="control-proxy-heading">
+    <section v-show="panel === 'drive'" aria-labelledby="control-proxy-heading">
       <h2 id="control-proxy-heading">{{ selected }} 车端控制</h2>
       <div class="dispatch-actions">
-        <button type="button" :disabled="!selectedOnline || current?.telemetry.AmbientOn == null" @click="control('AmbientStrip', { on: !current?.telemetry.AmbientOn })">{{ current?.telemetry.AmbientOn ? '关闭氛围灯' : '开启氛围灯' }}</button>
-        <button type="button" :disabled="!selectedOnline || selectedHeld" @click="control('CarEnable', { armed: true }, unlockLabel)">{{ unlockLabel }}</button>
-        <button type="button" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 40, steer: 0, duration_ms: 300 }, forwardLabel)">{{ forwardLabel }}</button>
-        <button type="button" class="danger" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 0, steer: 0, duration_ms: 100 }, parkLabel)">{{ parkLabel }}</button>
-        <button type="button" class="danger" :disabled="!selectedOnline" @click="control('CarEnable', { armed: false }, lockLabel)">{{ lockLabel }}</button>
-        <button v-for="[mode, label] in [['LOAD', '装料灯'], ['DUMP', '卸料灯'], ['IDLE', '结束装卸']]" :key="mode" type="button" :disabled="!selectedOnline || selectedHeld" @click="control('ActuatorAction', { mode, alarm: false })">{{ label }}</button>
+        <button type="button" :disabled="!selectedOnline || current?.telemetry.AmbientOn == null" @click="control('AmbientStrip', { on: !current?.telemetry.AmbientOn })"><MapIcon name="sun" />{{ current?.telemetry.AmbientOn ? '关闭氛围灯' : '开启氛围灯' }}</button>
+        <template v-if="!handoff">
+          <button type="button" :disabled="!selectedOnline || selectedHeld" @click="control('CarEnable', { armed: true }, unlockLabel)">{{ unlockLabel }}</button>
+          <button type="button" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 40, steer: 0, duration_ms: 300 }, forwardLabel)">{{ forwardLabel }}</button>
+          <button type="button" class="danger" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 0, steer: 0, duration_ms: 100 }, parkLabel)">{{ parkLabel }}</button>
+          <button v-for="[mode, label] in [['LOAD', '装料灯'], ['DUMP', '卸料灯'], ['IDLE', '结束装卸']]" :key="mode" type="button" :disabled="!selectedOnline || selectedHeld" @click="control('ActuatorAction', { mode, alarm: false })">{{ label }}</button>
+        </template>
+        <button type="button" class="danger" :disabled="!selectedOnline" @click="control('CarEnable', { armed: false }, lockLabel)">
+          <MapIcon name="lock" />{{ handoff ? '紧急停车锁定' : lockLabel }}
+        </button>
       </div>
       <h3>蜂鸣器</h3>
       <p class="keyboard">{{ buzzerState }}</p>
       <div class="dispatch-actions">
-        <button type="button" :disabled="!selectedOnline" @click="control('BuzzerControl', { enabled: true }, '开启蜂鸣器')">开启蜂鸣器</button>
-        <button type="button" :disabled="!selectedOnline" @click="control('BuzzerControl', { enabled: false }, '关闭蜂鸣器')">关闭蜂鸣器</button>
+        <button type="button" :disabled="!selectedOnline" @click="control('BuzzerControl', { enabled: true }, '开启蜂鸣器')"><MapIcon name="bell" />开启蜂鸣器</button>
+        <button type="button" :disabled="!selectedOnline" @click="control('BuzzerControl', { enabled: false }, '关闭蜂鸣器')"><MapIcon name="bell" />关闭蜂鸣器</button>
       </div>
-      <p v-if="buzzerFeedback && buzzerFeedbackTruck === selected" class="operation-feedback" :class="{ danger: failure }" role="status">{{ buzzerFeedback }}</p>
+      <p v-if="buzzerFeedback && feedbackPanel === panel && feedbackTruck === selected" class="operation-feedback" :class="{ danger: failure }" role="status">{{ buzzerFeedback }}</p>
     </section>
 
-    <section aria-labelledby="tasks-heading">
+    <section v-show="panel === 'tasks'" aria-labelledby="tasks-heading">
       <h2 id="tasks-heading">任务列表</h2>
       <p v-if="!state.tasks.length" class="keyboard">暂无任务</p>
       <ul v-else class="dispatch-feed">
@@ -236,9 +221,10 @@ function simulateHelmetAlert() {
       </ul>
     </section>
 
-    <section aria-labelledby="alerts-heading">
+    <section v-show="panel === 'alerts'" aria-labelledby="alerts-heading">
       <h2 id="alerts-heading">AI 告警时间轴</h2>
       <button v-if="state.mode === 'mock'" type="button" :disabled="!demoOnline || !taskActive(demoTask?.status) || demoHeld" @click="simulateHelmetAlert">模拟未戴安全帽（CRITICAL）</button>
+      <p v-if="feedback && feedbackPanel === panel && feedbackTruck === selected" class="operation-feedback" :class="{ danger: failure }" role="status">{{ feedback }}</p>
       <p v-if="!state.timeline.length" class="keyboard">暂无告警</p>
       <ul v-else class="dispatch-feed">
         <li v-for="entry in state.timeline.slice(0, 20)" :key="entry.event_id">

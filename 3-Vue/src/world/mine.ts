@@ -5,19 +5,23 @@ import {
 import { createTruck } from './truck'
 import { createWorker } from './worker'
 import { GEOFENCE_ZONES, type GeofenceZone } from './geofence'
-import { createSceneLabel } from './sceneLabel'
 
 export function createMine() {
   const scene = new Scene()
-  scene.background = new Color(0xb9cacc)
-  scene.fog = new Fog(0xb9cacc, 62, 128)
-  scene.add(new HemisphereLight(0xfff3d9, 0x7c7362, 2.4))
-  const sun = new DirectionalLight(0xffe8bd, 2.2)
-  sun.position.set(-16, 25, 9)
+  scene.background = new Color(0xb9cedb)
+  scene.fog = new Fog(0xb9cedb, 62, 128)
+  scene.add(new HemisphereLight(0xfffbf1, 0x818698, 1.85))
+  const sun = new DirectionalLight(0xffedcc, 2.45)
+  sun.position.set(-26, 40, 18)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(2048, 2048)
+  Object.assign(sun.shadow.camera, { left: -54, right: 54, top: 54, bottom: -54, far: 125 })
+  sun.shadow.camera.updateProjectionMatrix()
+  sun.shadow.normalBias = 0.045
   scene.add(sun)
 
   const terrain = new Group()
-  const ground = new Mesh(new PlaneGeometry(156, 156), new MeshStandardMaterial({ color: 0xad9170 }))
+  const ground = new Mesh(new PlaneGeometry(156, 156), new MeshStandardMaterial({ color: 0xaa9074 }))
   ground.rotation.x = -Math.PI / 2
   terrain.add(ground)
 
@@ -33,7 +37,7 @@ export function createMine() {
     barriers.push(new Box3().setFromObject(mesh))
   }
 
-  const asphalt = 0x555753
+  const asphalt = 0x444b52
   const marking = 0xeed097
   block(asphalt, 7.2, 0.06, 46, 0, 0.03, -9)
   block(asphalt, 33.5, 0.061, 7.2, 15.1, 0.03, -11)
@@ -43,7 +47,7 @@ export function createMine() {
   block(0x777064, 6.5, 0.09, 6.2, 7.25, 0.044, 8.5)
   block(0x303433, 11, 0.09, 6.2, 19.5, 0.044, 8.5)
   // 洞顶与两侧墙，保持洞口通行；屋顶高度与围栏同源。
-  block(0x393c3d, 11, 0.48, 7.3, 19.5, 4.62, 8.5)
+  const tunnel = block(0x393c3d, 11, 0.48, 7.3, 19.5, 4.62, 8.5)
   for (const z of [5.15, 11.85]) addBarrier(block(0x454849, 11, 4.4, 0.48, 19.5, 2.2, z))
   block(0x65645c, 13, 0.055, 13, -9.5, 0.03, 4)
   for (const x of [-3.28, 3.28]) {
@@ -86,7 +90,13 @@ export function createMine() {
     })
   }
 
-  const labels: ReturnType<typeof createSceneLabel>[] = []
+  terrain.traverse(part => {
+    if (part instanceof Mesh) {
+      part.receiveShadow = true
+      part.castShadow = part.position.y > 0.1
+    }
+  })
+
   function drawFence(zone: GeofenceZone) {
     const geometry = new BoxGeometry(zone.maxX - zone.minX, zone.height, zone.maxZ - zone.minZ)
     const fill = new MeshBasicMaterial({ color: zone.color, transparent: true, opacity: 0.2, depthWrite: false, side: DoubleSide })
@@ -95,12 +105,7 @@ export function createMine() {
     const edges = new LineSegments(new EdgesGeometry(geometry), new LineBasicMaterial({ color: zone.color }))
     volume.add(edges)
     terrain.add(volume)
-    const label = createSceneLabel(`#${zone.color.toString(16).padStart(6, '0')}`, 5.6, 1.4)
-    label.update(zone.label, zone.code)
-    label.sprite.position.set(volume.position.x, zone.height + 0.9, volume.position.z)
-    terrain.add(label.sprite)
-    labels.push(label)
-    return { zone: zone.id, fill }
+    return { zone: zone.id, fill, volume }
   }
   const fences = GEOFENCE_ZONES.map(drawFence)
   const demo = createTruck()
@@ -116,5 +121,5 @@ export function createMine() {
   )
   doorMarker.rotation.x = -Math.PI / 2
   scene.add(terrain, truck, secondary.truck, worker, doorMarker)
-  return { scene, truck, driver, worker, doorMarker, barriers, cabin, road, terrain, labels, fences, demo, secondary }
+  return { scene, truck, driver, worker, doorMarker, barriers, cabin, road, terrain, tunnel, fences, demo, secondary }
 }

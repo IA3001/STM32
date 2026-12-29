@@ -4,7 +4,7 @@ import { approachPose, CRUISE_BASE_SPEED, CruiseController, instructionForTask, 
 import type { DriveSource } from './driving'
 import { zoneSpeedLimitPct, zonesAt } from './geofence'
 import type { createMine } from './mine'
-import { createAlertMarker, createTruckLabel } from './sceneOverlay'
+import { createAlertMarker } from './sceneOverlay'
 
 export interface SceneStatus {
   zones: ZoneId[]
@@ -32,12 +32,6 @@ export function createFleetScene(
   agent.setManualPose(readPose())
   const simCruise = new CruiseController({ x: 18, z: -11, heading: 0 })
   place(secondary, onSecondaryLane(simCruise.position))
-  const demoLabel = createTruckLabel('DEMO-01', '#ffc171')
-  const simLabel = createTruckLabel('SIM-02', '#6ee7e7')
-  truck.add(demoLabel.sprite)
-  secondary.truck.add(simLabel.sprite)
-  demoLabel.show(undefined)
-  simLabel.show(undefined)
   let demoData: Truck | undefined
   let simData: Truck | undefined
   let held = false
@@ -59,12 +53,6 @@ export function createFleetScene(
       demoData = trucks.find((entry) => entry.truck_id === 'DEMO-01')
       simData = trucks.find((entry) => entry.truck_id === 'SIM-02')
       if (online && demoData) held = demoData.task?.status === 'SAFETY_HOLD' || demoData.telemetry.SafetyHold === true
-      demoLabel.show(demoData)
-      simLabel.show(simData)
-    },
-    focusTruck(id?: TruckId) {
-      demoLabel.sprite.visible = id !== 'DEMO-01'
-      simLabel.sprite.visible = id !== 'SIM-02'
     },
     position() { return { ...readPose(), y: truck.position.y } },
     speedLimitPct,
@@ -142,7 +130,6 @@ export function createFleetScene(
     },
     dispose() {
       for (const marker of markers.values()) marker.dispose()
-      for (const label of [demoLabel, simLabel]) label.dispose()
     },
   }
 }
