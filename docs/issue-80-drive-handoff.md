@@ -92,3 +92,17 @@ Vue、Android 经受信任 HTTPS 接入孪生。使用 `GET /api/v1/trucks/{truc
 - ESP8266 可连接 Wi‑Fi，但返回 `cloud: ESP-AT rejected CIPSSLCCONF`。临时版本探测镜像用 `AT+GMR` 回读 `AT version:1.7.0.0(Aug 16 2018 00:57:04)`。电脑已通过同一接入地址的 TLS 1.2 证书校验，车端 TLS 订阅未建立。
 - IoTDA 现有物模型缺少 `DriveControl` 及五项控制权属性。本轮未修改物模型或下发动力命令。完成诊断后已恢复并校验原 STM32 应用镜像，保留启动序号页。COM7 再次回读双轮输出为零，IoTDA 恢复 `ONLINE`，新鲜影子上报 `MotorArmed=false`、`SpeedPct=0`。
 - 后续先验证支持证书校验的 ESP-AT 与 CA 配置，再进行物模型、HTTPS 网关、平板和大屏的联调。授权交接、断网停车、联锁及轮动待验收。
+
+### 2026-12-29 物模型配置与 AT 指令复测
+
+- 通过 IoTDA MCP 在 `SmartCockpit-MVP` 的 `SmartCockpit` 服务新增 `DriveControl` 和 `DriveOwner`、`DriveLeaseId`、`DriveBootEpoch`、`DriveGeneration`、`DriveSeq`。更新和重新读取均返回 HTTP 200，核对确认原有 21 项属性和 18 条命令完整保留。
+- `DEMO-01` 使用同一 ST-Link V2 经 SWD 烧录临时探测镜像，COM7 为 115200 8N1。镜像位于 `1-STM32/build-drive-probe/mining_truck.hex`，SHA-256 为 `722274E94769DEA32FE708A5E3D9D137D389219405AD135F2C4991B42C6C9D4C`。镜像接入原 Wi-Fi 后逐条探测 AT 指令，保持动力锁定，未建立 MQTT 连接。
+- AT 1.7.0.0 对 `AT+CIPSSLCCONF=2,0,0` 返回 `ERROR`，对 `AT+CIPSSLCCONF?` 和 `AT+CIPSSLCCONF=2` 返回 `OK`。随后 `CIPSSLCCN` 和 `CIPSSLCSNI` 的查询及设置均返回 `ERROR`。单参数指令被接受，主机名校验和 SNI 仍缺少所需指令支持。
+- 已恢复并校验原 STM32 应用镜像，保留启动序号页。COM7 回读 `motor_armed=0`、`left=0 right=0`，IoTDA 设备恢复 `ONLINE`。待确认 ESP8266 实物型号及下载接口，更新模块后测试有效及无效的 CA 和主机名，再继续受控固件的 IoTDA 回执、影子回读和实车交接验收。
+
+### 2026-12-29 ATKESP01 升级验证与回退
+
+- 已通过现有 COM7 和 STM32 内存中的串口转接程序完成 AT 双向通信。战舰板的 PA4 控制模块复位，PA15 控制下载脚。ESP8266EX 实测 Flash 为 4 MiB，升级前完整读取并通过设备端校验。备份和测试镜像保存在本机忽略目录 `1-STM32/build-drive-probe/`。
+- 测试镜像来自 Espressif ESP-AT 2.3.0.0 的 ESP-WROOM-02 发布包，调整 AT UART 为 GPIO1 TX / GPIO3 RX，使用 40 MHz Flash 时钟。设备端写入校验通过，COM7 回读 AT 2.3.0.0。模块未能加入原手机热点，车端 TLS 握手、错误 CA 和错误主机名的验证均未执行。
+- 电脑使用 GlobalSign Root CA R3 验证了 IoTDA 服务器的证书链和主机名。服务器当时提供的叶证书到期于 2027-02-10 06:32:15 UTC，根证书到期于 2029-03-18 10:00:00 UTC。测试版 ESP-AT 发布包的 `sdkconfig` 未启用 `CONFIG_MBEDTLS_HAVE_TIME_DATE`，车端证书有效期检查尚未验收。
+- 已写回并校验原 ESP 4 MiB 镜像。原 STM32 应用经复位恢复运行，COM7 心跳回读 `motor_armed=0`、`left=0 right=0`，同一 IoTDA 设备恢复 `ONLINE`，影子返回 `MotorArmed=false`、`SpeedPct=0`。本轮未下发动力命令。
