@@ -62,10 +62,25 @@ class ServerConfig:
 
 
 @dataclass(frozen=True)
+class DriveOperator:
+    name: str
+    role: str
+    token: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class DriveConfig:
+    enabled: bool = False
+    audit_file: str = ""
+    operators: tuple[DriveOperator, ...] = ()
+
+
+@dataclass(frozen=True)
 class Config:
     mode: str = "mock"
     server: ServerConfig = field(default_factory=ServerConfig)
     iotda: IotdaConfig | None = None
+    drive: DriveConfig = field(default_factory=DriveConfig)
 
 
 def project_dir() -> Path:
@@ -134,7 +149,41 @@ def parse_config(data: dict[str, Any]) -> Config:
         instance_id=(instance.strip() or None) if isinstance(instance, str) else None,
         endpoint=(endpoint.strip() or None) if isinstance(endpoint, str) else None,
     )
-    return Config(mode=mode, server=server, iotda=iotda)
+    drive = _parse_drive(_section(data, "drive"))
+    if drive.enabled and server.host not in ("127.0.0.1", "::1"):
+        raise ConfigError("实车接管服务必须绑定回环地址，由同机 HTTPS 网关代理")
+    if drive.enabled and (mode != "live" or not iotda.complete):
+        raise ConfigError("实车接管需要完整的 live IoTDA 配置")
+    return Config(mode=mode, server=server, iotda=iotda, drive=drive)
+
+
+def _parse_drive(raw: dict[str, Any]) -> DriveConfig:
+    enabled = raw.get("enabled", False)
+    if type(enabled) is not bool:
+        raise ConfigError("drive.enabled 必须为布尔值")
+    if not enabled:
+        return DriveConfig()
+    audit_file = _text(raw.get("audit_file", ""), "drive.audit_file")
+    operators_raw = raw.get("operators", [])
+    if not audit_file or not isinstance(operators_raw, list):
+        raise ConfigError("启用实车接管需要配置审计文件和操作员")
+    operators = []
+    for item in operators_raw:
+        if not isinstance(item, dict):
+            raise ConfigError("drive.operators 必须为表列表")
+        name = _text(item.get("name"), "drive.operators.name")
+        role = _text(item.get("role"), "drive.operators.role")
+        token = _text(item.get("token"), "drive.operators.token")
+        if not name or role not in ("local", "dispatcher", "safety"):
+            raise ConfigError("实车接管操作员名称或角色不合法")
+        if not 32 <= len(token) <= 256 or not token.isascii() or not token.isalnum():
+            raise ConfigError("每个操作员需要单独的 32–256 位随机字母数字令牌")
+        operators.append(DriveOperator(name, role, token))
+    if (len({operator.name for operator in operators}) != len(operators)
+            or len({operator.token for operator in operators}) != len(operators)
+            or not {"local", "dispatcher", "safety"} <= {operator.role for operator in operators}):
+        raise ConfigError("实车接管需要不重复的现场驾驶员、调度员和安全员")
+    return DriveConfig(True, audit_file, tuple(operators))
 
 
 def load_config(path: str | Path | None = None) -> Config:

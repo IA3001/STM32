@@ -64,6 +64,8 @@ cmake --build build
 
 移动工作树或工具链后，用新构建目录重新生成 CMake 缓存。如果工具链打不开含中文的路径，把仓库放到全英文路径再编译。
 
+普通固件沿用原有台架控制。需要现场驾驶与大屏交接时，按[实车控制权交接](../docs/issue-80-drive-handoff.md#部署)构建专用固件并配置 TLS MQTT。
+
 ## SU-03T 本地 SDK 工具链与烧录
 
 SU-03T 使用独立的 Andes NDS32 工具链和通用 SDK。两者都需要在每台开发机上单独部署，由 Git 忽略，不提交二进制文件。工具链放在本目录的 `toolchains/Andestech/`，SDK 放在本目录的 `local/uni_hb_m_solution/`。

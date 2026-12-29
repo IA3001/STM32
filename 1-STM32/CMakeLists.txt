@@ -38,10 +38,12 @@ set(device_templates "${stm32f1_device_SOURCE_DIR}/Source/Templates")
 set(hal "${stm32f1_hal_SOURCE_DIR}")
 set(mqtt "${paho_packet_SOURCE_DIR}/MQTTPacket/src")
 set(linker_script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stm32f103zet6.ld")
+option(SMARTMINE_MANAGED_DRIVE "Require a vehicle-side driving lease" OFF)
 
 add_executable(mining_truck
     core/can_protocol.cpp
     core/commands.cpp
+    core/drive_control.cpp
     core/json.cpp
     core/truck_core.cpp
     src/ambient_light.cpp
@@ -97,6 +99,10 @@ target_include_directories(mining_truck PRIVATE
 target_compile_definitions(mining_truck PRIVATE STM32F103xE USE_HAL_DRIVER USER_VECT_TAB_ADDRESS)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/deployment_config.local.h")
     target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_DEPLOYMENT_CONFIG="deployment_config.local.h")
+endif()
+if(SMARTMINE_MANAGED_DRIVE)
+    target_sources(mining_truck PRIVATE src/drive_epoch.cpp "${hal}/Src/stm32f1xx_hal_flash.c")
+    target_compile_definitions(mining_truck PRIVATE SMARTMINE_MANAGED_DRIVE)
 endif()
 target_compile_options(mining_truck PRIVATE
     -mcpu=cortex-m3 -mthumb -ffunction-sections -fdata-sections

@@ -80,6 +80,8 @@ Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `stop.ps1 -Por
 
 本机配置模板 [`twin-server/config.example.toml`](twin-server/config.example.toml) 随仓库提交；仅在需要 `live` 的现场环境中复制为同目录 `config.local.toml` 后填写，真实凭据只留本机。服务自身不做鉴权（见契约 13.1），只在可信局域网内开放 `--host`。`live` 模式缺少凭据时，依赖影子的接口返回 `401 UNAUTHORIZED`；上游 IoTDA 的 401/403 则分别映射为 `UNAUTHORIZED`/`FORBIDDEN`。上游错误（鉴权、权限、离线、超时、设备拒绝）统一按[契约错误包络](../docs/smartmine-contract.md#11-错误码表)返回。
 
+指定车辆的[实车接管](../docs/issue-80-drive-handoff.md)需要启用专用固件、孪生鉴权和 HTTPS 网关。大屏控件显示经车端确认的控制权与左右轮输出。
+
 Vite 开发和预览服务器把 `/api/v1`（含 `/api/v1/ws`）代理到 `http://127.0.0.1:8000`。单独托管 `dist/` 时，在线模式需要在同源网关配置相同的 HTTP 和 WebSocket 代理。`VITE_*` 只放可公开配置，不写 IoTDA 凭据。**当前已验证范围**：`mock` 模式全链路、`live` 模式下经注入的 fake IoTDA 客户端验证的影子查询、命令下发与各类上游错误映射；未使用真实华为云凭据或实车验证。
 
 ## 步行和驾驶

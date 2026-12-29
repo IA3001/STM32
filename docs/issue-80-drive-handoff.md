@@ -1,8 +1,8 @@
-# #80 实车控制权交接提案
+# #80 实车控制权交接
 
 ## 操作者与控制来源
 
-第一轮目标为一辆登记为 `DEMO-01` 的台架小车。孪生维护车号与 IoTDA 设备 ID 的映射。Android 车机是现场驾驶入口，Vue 是调度员接管入口。孪生根据登录会话、角色和车辆范围鉴权，并把身份写入审计。操作者身份由服务端取得，客户端只提交动作。IoTDA 应用侧命令权限在受控车上由孪生服务持有。Android 的现有直连读数可以保留。
+第一轮目标为一辆登记为 `DEMO-01` 的台架小车。孪生维护车号与 IoTDA 设备 ID 的映射。Android 车机是现场驾驶入口，Vue 是调度员接管入口。孪生根据每位操作员独立的 HTTPS Bearer 凭据与角色鉴权，并把身份写入审计。操作者身份由服务端取得，客户端只提交动作。IoTDA 应用侧命令权限在受控车上由孪生服务持有。Android 的现有直连读数可以保留。孪生的驾控接口绑定登记的唯一实车，旧控制代理拒绝其解锁和运动请求。
 
 | 角色 | 可以执行的交接动作 |
 | --- | --- |
@@ -19,7 +19,7 @@ STM32 是控制权的最终裁决端。受控模式下，旧 MQTT `CarEnable(tru
 | 停车锁定，无持有者 | 现场驾驶员明确请领 | 回读为停止且无联锁时，授予现场租约。另行解锁后才允许运动 |
 | 现场持有 | 调度员请求接管 | 孪生登记待确认请求。车辆继续由现场驾驶员控制 |
 | 等待现场确认 | 现场驾驶员同意 | 孪生收回现场租约，车端停车并锁定。等对应设备回执和新的零输出回读 |
-| 等待停车回读 | 车端确认零输出、动力锁定、无联锁 | STM32 授予调度租约。回执与新车况一致后，大屏允许调度员明确解锁 |
+| 等待停车回读 | 车端确认零输出、动力锁定、无联锁 | STM32 授予调度租约。与车端回执匹配的新鲜影子出现后，大屏允许调度员明确解锁 |
 | 调度员持有 | 调度员交还或现场驾驶员收回 | STM32 撤销租约并锁定，界面等待新停车回读。现场驾驶员明确请领后才恢复 |
 | 任意状态 | 联锁、停止续约、车端重启、已检测到车端通信断开或设备身份变化 | 撤销租约、停止输出、锁定动力。现场明确操作后才能重新请领 |
 
@@ -27,7 +27,7 @@ STM32 是控制权的最终裁决端。受控模式下，旧 MQTT `CarEnable(tru
 
 ## 发起端与报文
 
-Vue、Android 经受信任 HTTPS 接入孪生。建议新增 `GET /api/v1/trucks/{truck_id}/drive-control` 和同路径的 `POST`。只接受已认证且对目标车有权限的会话。孪生仅在映射的实车目标启用接口，每辆车有单独的状态和序号。停车与撤销可在运动请求等待 IoTDA 回执时触发，迟到结果不得覆盖较新的停车状态。失焦或松手即停止续发运动。
+Vue、Android 经受信任 HTTPS 接入孪生。使用 `GET /api/v1/trucks/{truck_id}/drive-control` 和同路径的 `POST`。只接受已认证且对目标车有权限的会话。孪生仅在映射的实车目标启用接口，每辆车有单独的状态和序号。停车与撤销可在运动请求等待 IoTDA 回执时触发，迟到结果不得覆盖较新的停车状态。失焦时停止续约，车端据此锁定。方向按钮只发送单次运动请求。
 
 ```jsonl
 {"action":"request","request_id":"51a5f9ec-2d6d-4ce7-b43b-56602dfa8eaf"}
@@ -37,41 +37,50 @@ Vue、Android 经受信任 HTTPS 接入孪生。建议新增 `GET /api/v1/trucks
 
 | 字段 | 规则 |
 | --- | --- |
-| `action` | `claim_local`、`request`、`approve`、`reject`、`arm`、`motion`、`renew`、`release`、`reclaim_local`、`stop` |
-| `request_id` | UUID，接管请求及现场决策引用同一请求。重复提交同一决策返回已有结果 |
+| `action` | `claim_local`、`request`、`approve`、`reject`、`arm`、`motion`、`renew`、`release`、`reclaim_local`、`stop`、`clear_hold` |
+| `request_id` | UUID，接管请求及现场决策引用同一请求。响应只向请求双方返回请求标识和具名 `requester`。重复提交最近一次相同决策返回当前状态 |
 | `lease_id` | UUID，指示当前车端授权。它不能代替登录身份，须同时匹配车辆、车端授权和操作员 |
 | `throttle`、`steer` | 有符号整型百分比，沿用 `-100..100` 和现有方向语义 |
 | `duration_ms` | 整型毫秒，受控运动每次 `100..500`，服从车端限速与 500 ms 输出看门狗 |
-| `status`、`owner` | 返回交接状态及 `none / local / dispatcher`，并附 `reported_at`、`MotorArmed`、`SpeedPct` 和 `SafetyHold`。当设备未确认时返回等待状态 |
+| `status`、`owner` | `status` 可为 `none / local / dispatcher / requested / parking_unconfirmed`。`owner` 为车端回执中的 `none / local / dispatcher`，同时返回 `MotorArmed`、`left`、`right` 和 `SafetyHold`。只有当前具名持有者可以取得 `lease_id` |
 
-孪生经 IoTDA 向 STM32 下发新增 `SmartCockpit.DriveControl`。沿用 MQTT 命令主题和请求 ID。设备动作使用 `status / grant / arm / motion / renew / revoke`。命令至少按操作校验下表字段。
+孪生经 IoTDA 向 STM32 下发新增 `SmartCockpit.DriveControl`。沿用 MQTT 命令主题和请求 ID。设备动作使用 `status / grant / arm / motion / renew / revoke / clear_hold`。命令至少按操作校验下表字段。
 
 | 字段 | 规则 |
 | --- | --- |
 | `boot_epoch` | 车端生成的启动代号，在断电再启动后不重用。从车端状态回执取得。生成失败保持停车锁定 |
+| `generation` | 无符号整数。每次锁定、联锁、撤销、检测到连接断开及租约到期时，车端推进代号，已在途的旧授权随之失效。 |
 | `lease_id`、`owner` | 授权标识及来源。只有 `grant` 可以安装授权，安装前必须停车锁定，无联锁且不存在另一租约 |
 | `seq` | 每次启动周期内针对整车的 32 位无符号序号，按车端接受顺序严格递增，达到上限时停止授予租约。车端 `status` 返回已接受的最高序号，供孪生重启时同步。撤销后保留最高序号，防止已撤销的授权被迟到的 `grant` 重新安装。过期、重复、乱序及旧会话动作不续租，不改变输出 |
 | `valid_until_ms` | 当前启动周期的无符号毫秒截止时刻，以 STM32 单调计时判断，按 32 位回绕比较。由服务根据近期 `status` 回执中的 `uptime_ms` 生成，车端拒绝过期或距当前计时超过 1500 ms 的请求；无法取得近期计时时停止发出动力请求 |
-| `lease_ms` | 租约时长，建议台架初值 1500 ms，可续约，最终时限由台架延时与断链实测确认。续约不延长任何运动输出，超时立即锁定 |
+| 租约时长 | 固件授予 1500 ms，可续约。续约不延长任何运动输出，超时立即锁定 |
 | `throttle`、`steer`、`duration_ms` | 仅 `motion` 使用。运动不得晚于租约或运动看门狗到期，取较早者 |
 
 ```json
-{"service_id":"SmartCockpit","command_name":"DriveControl","paras":{"action":"motion","boot_epoch":"42","lease_id":"bbed0681-4d7c-495f-ad0f-78f57fe50ba6","seq":3,"valid_until_ms":12200,"throttle":30,"steer":0,"duration_ms":300}}
+{"service_id":"SmartCockpit","command_name":"DriveControl","paras":{"action":"motion","boot_epoch":"42","generation":1,"lease_id":"bbed0681-4d7c-495f-ad0f-78f57fe50ba6","seq":3,"valid_until_ms":12200,"throttle":30,"steer":0,"duration_ms":300}}
 ```
 
 `status` 请求不变更车辆状态，响应报告当前启动代号、车端计时、最高已接受序号与持有者。以下为 IoTDA 回执载荷示例。
 
 ```json
-{"result_code":0,"paras":{"action":"status","boot_epoch":"42","uptime_ms":11750,"last_seq":2,"owner":"dispatcher","lease_id":"bbed0681-4d7c-495f-ad0f-78f57fe50ba6"}}
+{"result_code":0,"paras":{"action":"status","boot_epoch":"42","uptime_ms":11750,"generation":1,"last_seq":2,"owner":"dispatcher","lease_id":"bbed0681-4d7c-495f-ad0f-78f57fe50ba6","MotorArmed":false,"SafetyHold":false,"left":0,"right":0}}
 ```
 
-设备仅对参数合法、当前授权有效且成功应用的控制返回 `result_code=0`。参数错误为 1，状态不允许、过期或所有权不符为 2。孪生校验请求编号及关键回显，在设备影子中用可选的 `DriveOwner`、`DriveLeaseId`、`DriveBootEpoch` 和现有动力、联锁属性核对交接。命令确认、影子回读、现场动作分别记录。孪生接口未登录为 401，角色或车辆范围不符为 403，竞争或状态冲突为 409，车端拒绝及超时复用现有码。控制操作超时不自动重发。审计记录时间、车号、操作员、请求、租约、执行结果和后续车端回读。当前固件回执缓冲区为 160 字节。实现时同步核对命令、回执、属性和 MQTT 载荷的最大长度，并以全长字段做宿主测试。
+设备仅对参数合法、当前授权有效且成功应用的控制返回 `result_code=0`。参数错误为 1，状态不允许、过期或所有权不符为 2。孪生校验请求编号及关键回显，在设备影子中用可选的 `DriveOwner`、`DriveLeaseId`、`DriveBootEpoch`、`DriveGeneration`、`DriveSeq` 和现有动力、联锁属性核对交接。命令确认、影子回读、现场动作分别记录。停车与交接在影子端核对启动代号、撤销代号及命令序号，通常在车端动作后的即时上报中确认。孪生接口未登录为 401，角色不符为 403，未登记的目标车为 404，竞争或状态冲突为 409，车端拒绝及超时复用现有码。控制操作超时不自动重发。审计记录时间、车号、操作员、请求、租约、执行结果和后续车端回读。固件为受控回执和车况属性预留独立容量。
 
-## 实施与验收
+## 部署
+
+1. 选择登记为 `DEMO-01` 的专用台架设备。配置其受控固件只接受经过服务器身份校验的 TLS MQTT。ESP-AT 需支持 `CIPSSLCCONF`、`CIPSSLCCN` 和 `CIPSSLCSNI`，CA 槽 0 导入该 IoTDA 端点信任链，配置设备端点主机名和 TLS 端口。用错误的 CA 和主机名验证连接失败，再测正常订阅。现有 TCP 1883 部署仍可用于普通台架固件。
+2. 在对应 IoTDA 物模型的 SmartCockpit 服务注册 `DriveControl` 与表中的请求及回执字段。依动作判定请求字段是否必填。添加 `DriveOwner`、`DriveBootEpoch`、`DriveLeaseId`（字符串）以及 `DriveGeneration`、`DriveSeq`（可表示无符号 32 位的整数）五个可选只读属性。空 `DriveLeaseId` 表示无持有者。IoTDA 应用侧命令凭据只供应孪生，车机用独立操作者令牌调用受控接口。
+3. 由 STM32 构建目录配置 `-DSMARTMINE_MANAGED_DRIVE=ON` 后构建专用固件。板上 Flash 最后一页保存启动序号，普通烧录不得整片擦除该页。该页写满或写入故障时车端保持锁定。更换设备、整片擦除或重置该页时重新登记 IoTDA 设备身份后再启用接管。
+4. 用孪生 `config.local.toml` 启用 `[drive]`，填本地审计路径和三类实名操作者独立令牌。孪生服务绑定回环地址。同机 HTTPS 入口代理 `/api/v1`（含 WebSocket），由可信网关覆盖转发协议头。Vue 构建时启用 `VITE_DRIVE_HANDOFF=true`，通过同源 HTTPS 访问。Android 将孪生地址配置为同一 HTTPS 服务，在车辆控制页登录。安全员通过大屏登录后可停车及解除联锁。
+5. 两端驾驶按钮各发送一次 300 ms 的低速脉冲。界面在前台维持控制权续约，运动仍单独受 500 ms 看门狗约束。调度员离开、交还或现场收回时停车并锁定。等待停车期间检查现场，避免把云回执视为实物动作。
+
+## 验收
 
 - STM32 在同一处校验 MQTT 和 CAN 的动力入口。宿主测试包括同车竞争、旧客户端旁路、乱序、重复、会话重启、计时回绕、到期停车、收回和联锁。
 - 孪生覆盖会话权限、车号和设备匹配、并发时只授权一个持有者、回执和回读时间、审计、故障停车和 Mock 隔离。Android 增加现场确认及收回入口。Vue 增加实车接管、交还、设备与控制权展示。浏览器仿真依赖 #79，继续使用其模拟控制。
 - 台架验收用已登记的车、平板和大屏。记录实际烧录的固件提交与 HEX、探针、串口、CAN、IoTDA 模式和两位操作者。架空两轮并由现场人员掌握物理断电。正向检查现场驾驶 → 同意 → 停车锁定 → 大屏接管 → 交还 → 现场明确恢复。反向检查未授权操作员、另一台大屏、旧版直发、失焦、断网、迟到报文、主动收回、联锁和重启。分别采集回执、固件状态、影子及两轮动作。
 - 复用 #72 实机验收的 `DEMO-01` 台架作为候选环境。该次已通过 CAN 动力和 IoTDA 联锁拒绝，现场接管仍需按本表重新验收。
 
-待相关小组在 #80 确认操作者角色、设备映射、启动代号取得方式和通信时限，再冻结报文并交付实现。
+本轮软件验证使用宿主机和 fake IoTDA。带设备 CA 的 ESP-AT、专用物模型、实机安装与车轮动作需在指定台架联调后记录。

@@ -29,7 +29,9 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 
 在 Android Studio 选择设备后运行 `app`，或安装 `app/build/outputs/apk/debug/app-debug.apk`。打开「矿卡车机 · 实验」。
 
-### 一键运行脚本（真机）
+#孪生启用 [#80 实车控制权交接](../../docs/issue-80-drive-handoff.md)后，车辆控制页可登录现场驾驶员，接收确认请求、停车交接或收回控制权。车机使用已配置的孪生 HTTPS 地址。
+
+## 一键运行脚本（真机）
 
 在 PowerShell 或 CMD 中直接执行 `2-HMI/android/` 下的脚本，可自动构建 Debug APK、安装到已连接的平板并启动 `MainActivity`：
 

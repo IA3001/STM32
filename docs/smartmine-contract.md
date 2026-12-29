@@ -1029,6 +1029,10 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 {"task_id":"t-20261226-0008","truck_id":"DEMO-01","task_type":"HAUL","status":"HAULING","created_at":"2026-12-26T12:02:00.000Z","updated_at":"2026-12-26T12:04:00.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T12:02:00.000Z","event":"dispatch"},{"status":"LOADING","at":"2026-12-26T12:02:20.000Z","event":"enter LOAD_ZONE"},{"status":"HAULING","at":"2026-12-26T12:02:23.000Z","event":"loading done"},{"status":"SAFETY_HOLD","at":"2026-12-26T12:03:10.000Z","event":"DetectionEvent 3f2a9c1e CRITICAL"},{"status":"HAULING","at":"2026-12-26T12:04:00.000Z","event":"release"}]}
 ```
 
+### 实车控制权交接（#80）
+
+受控车辆的角色、租约与时序、IoTDA 可选命令和属性、HTTP 接口、错误与回读见[实车控制权交接](issue-80-drive-handoff.md)。
+
 ### 6.14 控制代理 `POST /api/v1/control-proxy`
 
 把一条 `SmartCockpit` 命令原样代理到实车。请求体的 `service_id`、`command_name`、`paras` 必须符合 [2.4](#24-ambientstrip)–[2.8](#28-edgepolicy)，否则 400。只有设备回执满足 [2.3](#23-命令公共规则) 的确认条件才返回 200；类型错误或回显不匹配返回 `502 IOTDA_ERROR`，不能据此判定设备未执行。`VehicleMotion` 的回显油门也不替换影子上报的 `SpeedPct`。

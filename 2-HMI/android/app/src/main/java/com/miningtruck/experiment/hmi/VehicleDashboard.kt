@@ -805,6 +805,14 @@ private fun ControlsPanel(cloud: VehicleCloudViewModel) {
             ) { Text(stringResource(R.string.light_off)) }
         }
     }
+    val managedDrive = cloud.fieldDriveClient
+    if (managedDrive != null) {
+        Panel {
+            key(managedDrive) {
+                FieldDrivePanel(managedDrive, cloud::stopFieldDrive)
+            }
+        }
+    } else {
     Panel {
         Text(stringResource(R.string.command_section_power), style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -856,6 +864,7 @@ private fun ControlsPanel(cloud: VehicleCloudViewModel) {
                 enabled = enabled,
             ) { Text(stringResource(R.string.motion_stop)) }
         }
+    }
     }
     Panel {
         Text(stringResource(R.string.command_section_actuator), style = MaterialTheme.typography.titleMedium)

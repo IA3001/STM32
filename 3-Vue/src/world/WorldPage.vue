@@ -4,6 +4,7 @@ import type { SimulationStatus } from './simulation'
 import { mountViewport, type WorldView } from './viewport'
 import type { GeofenceEventRequest, TimelineEntry } from '../contracts'
 import DispatchPanel from '../dispatch/DispatchPanel.vue'
+import FieldDrivePanel from './FieldDrivePanel.vue'
 import { createTwinApi, TwinApiError } from '../dispatch/api'
 import { initialDispatchState, offlineTrucks, timelineFromAlert } from '../dispatch/model'
 import { createTwinSession } from '../dispatch/session'
@@ -26,6 +27,7 @@ const interactionHints = {
   exit: '可以下车，按 E 或点击「下车」。',
 }
 
+const fieldDriveEnabled = import.meta.env.VITE_DRIVE_HANDOFF === 'true'
 const configuredCanUrl = import.meta.env.VITE_CAN_BENCH_URL?.trim()
 const canBenchUrl = configuredCanUrl && /^https?:\/\//i.test(configuredCanUrl) && URL.canParse(configuredCanUrl)
   ? new URL(configuredCanUrl).href
@@ -54,11 +56,11 @@ const connectionLabel = computed(() => {
 
 function reportFence(event: GeofenceEventRequest) {
   const epoch = connectionEpoch
-  if (dispatch.value.connection !== 'online' || !demo.value) return Promise.resolve()
+  if (dispatch.value.connection !== 'online' || !demo.value || dispatch.value.mode !== 'mock') return Promise.resolve()
   reportQueue = reportQueue.then(async () => {
-    if (epoch !== connectionEpoch) return
+    if (epoch !== connectionEpoch || dispatch.value.mode !== 'mock') return
     try {
-      const reply = await api.reportGeofence('DEMO-01', event)
+      const reply = await api.reportGeofence('DEMO-01', event, { expectedMode: 'mock' })
       if (epoch !== connectionEpoch) return
       const outcomes = reply.commands.map((command) => {
         const limit = command.paras.speed_limit_pct
@@ -81,7 +83,13 @@ const session = createTwinSession({
   createSocket: (url) => new WebSocket(url),
   onState(next) {
     const wasOnline = dispatch.value.connection === 'online' && !!demo.value
+    const changedMode = dispatch.value.mode !== next.mode
     dispatch.value = next
+    if (changedMode) connectionEpoch += 1
+    if (next.connection === 'online' && next.mode === 'live') {
+      viewport?.setActive(false)
+      setCruise(false)
+    }
     const online = next.connection === 'online' && !!demo.value
     if (wasOnline !== online) {
       connectionEpoch += 1
@@ -144,6 +152,7 @@ function releaseControl() {
 }
 
 function toggleControl() {
+  if (dispatch.value.connection === 'online' && dispatch.value.mode === 'live') return
   if (status.value.mode === 'observe') {
     viewport?.setActive(true)
     selectView('follow')
@@ -153,8 +162,9 @@ function toggleControl() {
 }
 
 function setCruise(on: boolean) {
-  cruiseEnabled.value = on
-  viewport?.setCruise(on)
+  const allowed = on && !(dispatch.value.connection === 'online' && dispatch.value.mode === 'live')
+  cruiseEnabled.value = allowed
+  viewport?.setCruise(allowed)
 }
 
 function interact() {
@@ -204,7 +214,9 @@ function interact() {
             <strong>{{ status.speedKmh }}</strong> <span>km/h</span>
           </div>
         </div>
-        <section aria-labelledby="control-heading">
+        <FieldDrivePanel v-if="fieldDriveEnabled && dispatch.connection === 'online' && dispatch.mode === 'live' && demo?.online"
+          :truck-id="demo.truck_id" />
+        <section v-if="dispatch.mode !== 'live' || dispatch.connection !== 'online'" aria-labelledby="control-heading">
           <div class="control-heading">
             <h2 id="control-heading">人员与车辆</h2>
             <span role="status">{{ modeLabels[status.mode] }}</span>
@@ -229,7 +241,7 @@ function interact() {
             <template v-else>接管后使用键盘在矿区步行或驾驶。</template>
           </p>
         </section>
-        <section aria-labelledby="cruise-heading">
+        <section v-if="dispatch.mode !== 'live' || dispatch.connection !== 'online'" aria-labelledby="cruise-heading">
           <h2 id="cruise-heading">场景巡航与电子围栏</h2>
           <button type="button" :aria-pressed="cruiseEnabled" :disabled="!!error" @click="setCruise(!cruiseEnabled)">
             {{ cruiseEnabled ? '暂停场景巡航' : '启动场景巡航' }}

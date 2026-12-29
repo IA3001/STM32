@@ -14,6 +14,10 @@
 #include <cstdio>
 #include <cstring>
 
+#ifdef SMARTMINE_MANAGED_DRIVE
+uint32_t nextDriveEpoch();
+#endif
+
 namespace {
 
 constexpr uint32_t kSerialBaud = 115200;
@@ -232,7 +236,13 @@ int main()
     char periphStatus[128];
     port.initStatus(periphStatus, sizeof(periphStatus));
     printStartupMessage(periphStatus);
+#ifdef SMARTMINE_MANAGED_DRIVE
+    const auto epoch = nextDriveEpoch();
+    core.init(HAL_GetTick(), true, epoch);
+    printStartupMessage(epoch ? "drive: managed\r\n" : "drive: epoch unavailable, locked\r\n");
+#else
     core.init(lastHeartbeatAt);
+#endif
     Iotda::start(HAL_GetTick());
     const char *printedCloudStatus = nullptr;
 

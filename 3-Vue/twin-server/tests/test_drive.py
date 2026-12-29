@@ -1,0 +1,181 @@
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from twin_server.app import create_app
+from twin_server.config import parse_config
+
+PATH = "/api/v1/trucks/DEMO-01/drive-control"
+TOKENS = {"local": "a" * 40, "dispatcher": "b" * 40, "safety": "c" * 40, "other": "d" * 40}
+
+
+class BoardFixture:
+    def __init__(self):
+        self.owner = "none"
+        self.lease = ""
+        self.sequence = 0
+        self.generation = 0
+        self.armed = False
+        self.calls = []
+        self.wheels = 0
+
+    def create_command(self, request):
+        name = request.body.command_name
+        fields = request.body.paras
+        self.calls.append((name, fields))
+        if name == "CarEnable":
+            assert fields == {"armed": False}
+            self._stop()
+            echo = fields
+        else:
+            assert name == "DriveControl"
+            action = fields["action"]
+            if action != "status":
+                assert fields["boot_epoch"] == "42"
+                assert fields["generation"] == self.generation
+                assert fields["seq"] > self.sequence
+                self.sequence = fields["seq"]
+            if action == "revoke":
+                self._stop()
+            elif action == "grant":
+                assert self.owner == "none" and not self.armed
+                self.owner, self.lease = fields["owner"], fields["lease_id"]
+            elif action == "arm":
+                assert self.lease == fields["lease_id"]
+                self.armed = True
+            elif action == "motion":
+                assert self.lease == fields["lease_id"] and self.armed
+                self.wheels = fields["throttle"]
+            echo = {
+                "action": action, "boot_epoch": "42", "generation": self.generation, "uptime_ms": 20000,
+                "last_seq": self.sequence, "owner": self.owner, "lease_id": self.lease,
+                "MotorArmed": self.armed, "SafetyHold": False, "left": self.wheels, "right": self.wheels,
+            }
+        return SimpleNamespace(command_id="c1", response={"result_code": 0, "paras": echo})
+
+    def _stop(self):
+        self.owner, self.lease = "none", ""
+        self.armed, self.wheels = False, 0
+        self.generation += 1
+
+    def show_device_shadow(self, request):
+        assert request.device_id == "test-board"
+        reported = SimpleNamespace(
+            event_time=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+            properties={"DriveBootEpoch": "42", "DriveGeneration": self.generation,
+                        "DriveSeq": self.sequence, "DriveOwner": self.owner, "DriveLeaseId": self.lease,
+                        "MotorArmed": self.armed, "SafetyHold": False, "SpeedPct": self.wheels},
+        )
+        return SimpleNamespace(shadow=[SimpleNamespace(service_id="SmartCockpit", reported=reported, version=1)])
+
+
+def make_client(path, board, scheme="https"):
+    data = {
+        "mode": "live",
+        "iotda": {"region": "test", "device_id": "test-board", "ak": "ak", "sk": "sk",
+                  "security_token": "session", "project_id": "test-project"},
+        "drive": {"enabled": True, "audit_file": str(path), "operators": [
+            {"name": name, "role": "dispatcher" if name == "other" else name, "token": token}
+            for name, token in TOKENS.items()
+        ]},
+    }
+    return TestClient(create_app(config=parse_config(data), iotda_client=board), base_url=f"{scheme}://test.local")
+
+
+def send(client, role, action, **fields):
+    return client.post(PATH, headers={"Authorization": f"Bearer {TOKENS[role]}"},
+                       json={"action": action, **fields})
+
+
+def test_handoff_follows_park_then_grant_and_only_lease_holder_can_drive(tmp_path):
+    audit = tmp_path / "audit.jsonl"
+    board = BoardFixture()
+    client = make_client(audit, board)
+    assert client.post(PATH, json={"action": "claim_local"}).status_code == 401
+    assert send(client, "dispatcher", "claim_local").status_code == 403
+    claim = send(client, "local", "claim_local")
+    assert claim.status_code == 200
+    local = claim.json()["lease_id"]
+    request = str(uuid4())
+    assert send(client, "dispatcher", "request", request_id=request).status_code == 200
+    local_view = client.get(PATH, headers={"Authorization": f"Bearer {TOKENS['local']}"}).json()
+    assert local_view["request_id"] == request and local_view["requester"] == "dispatcher"
+    other_view = client.get(PATH, headers={"Authorization": f"Bearer {TOKENS['other']}"}).json()
+    assert other_view["request_id"] is None and other_view["requester"] is None
+    assert send(client, "other", "request", request_id=str(uuid4())).status_code == 409
+    assert send(client, "dispatcher", "approve", request_id=request).status_code == 403
+    assert send(client, "local", "arm", lease_id=local).status_code == 200
+    assert send(client, "local", "motion", lease_id=local, throttle=30, steer=0, duration_ms=300).status_code == 200
+
+    approve = send(client, "local", "approve", request_id=request)
+    assert approve.status_code == 200
+    assert approve.json()["owner"] == "dispatcher" and approve.json()["lease_id"] is None
+    actions = [fields["action"] for name, fields in board.calls if name == "DriveControl"]
+    assert actions[-3:] == ["revoke", "status", "grant"]
+
+    view = client.get(PATH, headers={"Authorization": f"Bearer {TOKENS['dispatcher']}"}).json()
+    lease = view["lease_id"]
+    assert view["left"] == view["right"] == 0 and view["MotorArmed"] is False
+    assert send(client, "other", "arm", lease_id=lease).status_code == 403
+    assert send(client, "dispatcher", "arm", lease_id=lease).status_code == 200
+    assert send(client, "local", "motion", lease_id=local, throttle=30, steer=0, duration_ms=300).status_code == 403
+    assert send(client, "dispatcher", "release", lease_id=lease).json()["owner"] == "none"
+    assert send(client, "local", "claim_local").json()["owner"] == "local"
+    assert send(client, "safety", "stop").json()["owner"] == "none"
+    assert TOKENS["local"] not in audit.read_text(encoding="utf-8")
+
+
+def test_plain_http_mock_and_legacy_motion_have_no_actuation(tmp_path):
+    board = BoardFixture()
+    audit = tmp_path / "audit.jsonl"
+    assert send(make_client(audit, board, "http"), "local", "claim_local").status_code == 403
+    assert send(TestClient(create_app()), "local", "claim_local").status_code == 404
+    client = make_client(audit, board)
+    response = client.post("/api/v1/control-proxy", json={
+        "truck_id": "DEMO-01", "service_id": "SmartCockpit", "command_name": "CarEnable", "paras": {"armed": True},
+    })
+    assert response.status_code == 403
+    for endpoint in ("events", "geofence-events"):
+        response = client.post(f"/api/v1/trucks/DEMO-01/{endpoint}",
+                               headers={"X-SmartMine-Expected-Mode": "mock"}, json={})
+        assert response.status_code == 409
+    assert not board.calls
+
+
+def test_stop_is_required_after_readback_failure(tmp_path, monkeypatch):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    from twin_server.drive import DriveController
+    from twin_server.errors import ApiError
+
+    def timeout(*_):
+        raise ApiError("IOTDA_TIMEOUT")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DriveController, "wait_for_locked_readback", timeout)
+        assert send(client, "local", "claim_local").status_code == 504
+    assert send(client, "local", "claim_local").status_code == 409
+    assert send(client, "safety", "stop").status_code == 200
+    assert send(client, "local", "claim_local").status_code == 200
+
+
+def test_stop_after_handoff_readback_prevents_grant(tmp_path, monkeypatch):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    assert send(client, "local", "claim_local").status_code == 200
+    request = str(uuid4())
+    assert send(client, "dispatcher", "request", request_id=request).status_code == 200
+    read_shadow = board.show_device_shadow
+
+    def read_before_new_stop(request):
+        stopped_shadow = read_shadow(request)
+        board._stop()
+        return stopped_shadow
+
+    monkeypatch.setattr(board, "show_device_shadow", read_before_new_stop)
+    first_approval_call = len(board.calls)
+    assert send(client, "local", "approve", request_id=request).status_code == 409
+    assert board.owner == "none"
+    assert [fields["action"] for _, fields in board.calls[first_approval_call:]] == ["status", "revoke", "status"]

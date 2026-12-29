@@ -57,6 +57,12 @@ def main(argv: list[str] | None = None) -> int:
                     "tick_interval": config.server.tick_interval,
                     "broadcast_interval": config.server.broadcast_interval,
                 },
+                "drive": {
+                    "enabled": config.drive.enabled and config.mode == "live",
+                    "audit_file": config.drive.audit_file,
+                    "operators": [{"name": entry.name, "role": entry.role, "token": entry.token}
+                                  for entry in config.drive.operators],
+                },
                 "iotda": {
                     "region": config.iotda.region if config.iotda else "",
                     "project_id": config.iotda.project_id if config.iotda else "",

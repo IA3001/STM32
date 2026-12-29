@@ -16,6 +16,21 @@ internal data class TwinHealth(
     val mode: String,
     val version: String,
     val iotdaConfigured: Boolean,
+    val driveControl: Boolean = false,
+)
+
+internal data class DriveReadback(
+    val role: String,
+    val owner: String,
+    val leaseId: String?,
+    val requestId: String?,
+    val requester: String?,
+    val status: String,
+    val canConfirm: Boolean,
+    val motorArmed: Boolean,
+    val safetyHold: Boolean,
+    val left: Int,
+    val right: Int,
 )
 
 internal data class TaskHistoryEntry(
@@ -113,7 +128,31 @@ internal class TwinClient(
                 mode = json.path("mode").asText(),
                 version = json.path("version").asText(),
                 iotdaConfigured = json.path("iotda_configured").asBoolean(false),
+                driveControl = json.path("drive_control_enabled").asBoolean(false),
             )
+        }
+    }
+
+    suspend fun driveControl(
+        token: String,
+        action: String? = null,
+        fields: Map<String, Any> = emptyMap(),
+    ): TwinResult<DriveReadback> = withContext(Dispatchers.IO) {
+        if (!baseUrl.startsWith("https://", ignoreCase = true) || !token.matches(Regex("[A-Za-z0-9]{32,256}"))) {
+            return@withContext TwinResult.Failure(null, "FORBIDDEN", "实车控制需要 HTTPS 和有效凭据")
+        }
+        val body = action?.let { mapper.writeValueAsString(fields + ("action" to it)) }
+        val method = if (body == null) "GET" else "POST"
+        request(method, "/api/v1/trucks/$truckId/drive-control", body, token).map { json ->
+            val role = json.path("role").asText()
+            val owner = json.path("owner").asText()
+            if (role !in setOf("local", "dispatcher", "safety") || owner !in setOf("none", "local", "dispatcher")) {
+                return@map null
+            }
+            DriveReadback(role, owner, json.path("lease_id").textValue(), json.path("request_id").textValue(),
+                json.path("requester").textValue(), json.path("status").asText(), json.path("can_confirm").asBoolean(),
+                json.path("MotorArmed").asBoolean(), json.path("SafetyHold").asBoolean(),
+                json.path("left").asInt(), json.path("right").asInt())
         }
     }
 
@@ -182,13 +221,22 @@ internal class TwinClient(
             }
         }
 
-    private fun request(method: String, path: String, body: String? = null): TwinResult<JsonNode> {
+    private fun request(
+        method: String,
+        path: String,
+        body: String? = null,
+        driveToken: String? = null,
+    ): TwinResult<JsonNode> {
         val connection = try {
             (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 setRequestProperty("Accept", "application/json")
+                if (driveToken != null) {
+                    instanceFollowRedirects = false
+                    setRequestProperty("Authorization", "Bearer $driveToken")
+                }
                 if (body != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")

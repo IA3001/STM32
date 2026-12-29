@@ -129,10 +129,14 @@ export function createTwinApi(options: TwinApiOptions = {}) {
     return payload as T
   }
 
-  function post<T>(path: string, body: unknown): Promise<T> {
+  function post<T>(path: string, body: unknown, options: {
+    expectedMode?: 'mock'
+  } = {}): Promise<T> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (options.expectedMode) headers['X-SmartMine-Expected-Mode'] = options.expectedMode
     return request<T>(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(body),
     })
   }
@@ -204,11 +208,15 @@ export function createTwinApi(options: TwinApiOptions = {}) {
         frame_source: 'sample',
         occurred_at: new Date().toISOString(),
         debounce: { confirm_frames: 3, cooldown_ms: 3000, suppressed_count: 0 },
-      })
+      }, { expectedMode: 'mock' })
     },
 
-    reportGeofence(truckId: TruckId, event: GeofenceEventRequest): Promise<GeofenceResponse> {
-      return post<GeofenceResponse>(truckPath(truckId, 'geofence-events'), event)
+    reportGeofence(
+      truckId: TruckId,
+      event: GeofenceEventRequest,
+      options?: { expectedMode: 'mock' },
+    ): Promise<GeofenceResponse> {
+      return post<GeofenceResponse>(truckPath(truckId, 'geofence-events'), event, options)
     },
   }
 }
