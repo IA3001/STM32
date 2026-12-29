@@ -112,7 +112,7 @@ private:
     bool dhtReady_ = false;
     bool lightReady_ = false;
     bool voiceReady_ = false;
-    uint8_t consoleTx_[240];
+    uint8_t consoleTx_[smartmine::kCanHeartbeatCapacity];
 };
 
 [[noreturn]] void halt()

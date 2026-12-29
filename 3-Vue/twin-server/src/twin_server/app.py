@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import VERSION
 from .clock import Clock, RealClock, TimestampError, format_iso, parse_iso
-from .commands import validate_command
+from .commands import control_readback_status, validate_command
 from .config import Config, parse_config
 from .errors import ApiError, error_response, require_command_confirmation, validation_error
 from .events import validate_detection_event
@@ -347,11 +347,13 @@ def create_app(
         if not delivered:
             readback_status = "not_applicable"
             physical_status = "not_applicable"
-        elif service.backend.mode == "mock":
+        elif snapshot.source == "sim":
             readback_status = "simulated"
             physical_status = "simulated"
-        elif snapshot.reported_at is not None and snapshot.reported_at >= completed_at:
-            readback_status = "confirmed"
+        elif snapshot.reported_at is not None and snapshot.reported_at > completed_at:
+            readback_status = control_readback_status(
+                normalized["command_name"], normalized["paras"], snapshot.values
+            )
             physical_status = "unverified"
         else:
             readback_status = "pending"

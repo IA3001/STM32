@@ -149,3 +149,23 @@ TEST(can_readback_preserves_the_old_ambient_line_and_counts_only_executed_frames
              "heartbeat can_rx=5 ambient_cmds=1 motor_cmds=1 actuator_cmds=1 alarm=1 last_frame=1ABCDE03#030128 "
              "motor_armed=0 safety_hold=1 left=0 right=0 beeper=1 mode=ALARM\r\n");
 }
+
+TEST(can_readback_preserves_both_lines_as_counters_grow)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    const auto ambient = canFrame(0x1ABCDE01, "00");
+    const auto actuator = canFrame(0x1ABCDE03, "010064");
+    const auto reverse = canFrame(0x1ABCDE02, "019C0005");
+    for (int count = 0; count < 1000; ++count) {
+        CHECK(core.onCanFrame(ambient, 1));
+        CHECK(core.onCanFrame(actuator, 1));
+        CHECK(core.onCanFrame(reverse, 1));
+    }
+    core.reportCanHeartbeat();
+    CHECK_EQ(port.lastLine(),
+             "heartbeat can_rx=3000 ambient_cmds=1000 last_ambient=1ABCDE01#00\r\n"
+             "heartbeat can_rx=3000 ambient_cmds=1000 motor_cmds=1000 actuator_cmds=1000 alarm=0 "
+             "last_frame=1ABCDE02#019C0005 motor_armed=1 safety_hold=0 left=-100 right=-100 beeper=0 mode=LOAD\r\n");
+}

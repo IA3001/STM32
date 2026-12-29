@@ -979,6 +979,8 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 {"command_id":null,"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":40,"steer":0,"duration_ms":300},"result_code":0,"response_paras":{"throttle":40,"steer":0,"duration_ms":300},"completed_at":"2026-12-26T12:00:00.050Z"}
 ```
 
+响应的 `execution` 分别提供命令回执、车端回读和实物状态。对动力命令，只有命令完成后的属性上报且当前读数符合命令时，`readback_status` 才为 `confirmed`。缺少新读数为 `pending`，读数不一致为 `mismatch`。运动回读核对油门输出方向，允许限速裁剪；停车核对输出归零，锁定核对动力关闭且输出归零。模拟车辆显示 `simulated`，实物动作需现场确认。
+
 代理 `CarEnable{armed:false}` 时，如果该车任务正在运行，任务进入 `SAFETY_HOLD`。
 
 ## 7. 调度任务与安全状态机

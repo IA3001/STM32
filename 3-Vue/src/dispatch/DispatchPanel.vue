@@ -91,6 +91,7 @@ function control(name: CommandName, parameters: Record<string, unknown>) {
       simulated: '本地模拟回读',
       confirmed: '车端属性已回读',
       pending: '等待车端属性回读',
+      mismatch: '车端当前读数与指令不一致',
       not_applicable: '未产生回读',
     }[execution.readback_status]
     const physical = execution.physical_status === 'simulated' ? '实物动作=模拟' : '实物动作待现场确认'

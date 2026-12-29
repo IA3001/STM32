@@ -81,3 +81,29 @@ def validate_command(
     else:
         raise validation_error("command_name", "不是 SmartCockpit 支持的命令")
     return {"service_id": SERVICE_ID, "command_name": command_name, "paras": normalized}
+
+
+def control_readback_status(
+    command_name: str, paras: dict[str, Any], values: dict[str, Any]
+) -> str:
+    """Match a fresh report against the observable effects of a power command."""
+    if command_name not in ("CarEnable", "VehicleMotion"):
+        return "confirmed"
+
+    armed, speed, safety_hold = (values.get(key) for key in ("MotorArmed", "SpeedPct", "SafetyHold"))
+    if not _is_bool(armed) or not _is_int(speed) or not _is_bool(safety_hold):
+        return "pending"
+
+    if command_name == "CarEnable":
+        if paras["armed"]:
+            matches = armed and not safety_hold
+        else:
+            matches = not armed and speed == 0
+    else:
+        throttle = paras["throttle"]
+        if throttle == 0:
+            speed_matches = speed == 0
+        else:
+            speed_matches = speed != 0 and (speed > 0) == (throttle > 0)
+        matches = armed and not safety_hold and speed_matches
+    return "confirmed" if matches else "mismatch"

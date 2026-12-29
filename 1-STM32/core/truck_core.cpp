@@ -198,7 +198,7 @@ void TruckCore::reportCanHeartbeat() const
     char last[26];
     frameText(lastAmbient_, ambient);
     frameText(lastFrame_, last);
-    char heartbeat[240];
+    char heartbeat[kCanHeartbeatCapacity];
     const int length = std::snprintf(heartbeat, sizeof(heartbeat),
         "heartbeat can_rx=%lu ambient_cmds=%lu last_ambient=%s\r\n"
         "heartbeat can_rx=%lu ambient_cmds=%lu motor_cmds=%lu actuator_cmds=%lu alarm=%u last_frame=%s "

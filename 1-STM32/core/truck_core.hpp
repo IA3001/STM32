@@ -8,6 +8,7 @@
 #include "core/commands.hpp"
 #include "core/hardware_port.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -22,6 +23,8 @@ struct ClimateSample {
 
 // 运动看门狗（契约 4.2）：自最近一条被接受的运动指令起算，到期归零。
 constexpr uint32_t kMotionWatchdogMs = 500;
+// Space for both heartbeat lines with full-width CAN counters.
+constexpr std::size_t kCanHeartbeatCapacity = 320;
 // 蜂鸣器脉冲（契约 4.1）：响 200 ms、停 300 ms，循环。
 constexpr uint32_t kBeeperPeriodMs = 500;
 constexpr uint32_t kBeeperOnMs = 200;

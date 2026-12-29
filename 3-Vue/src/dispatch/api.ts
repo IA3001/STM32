@@ -29,7 +29,7 @@ export interface ControlProxyResponse {
   completed_at: string
   execution?: {
     delivery_status: 'accepted' | 'rejected'
-    readback_status: 'simulated' | 'pending' | 'confirmed' | 'not_applicable'
+    readback_status: 'simulated' | 'pending' | 'confirmed' | 'mismatch' | 'not_applicable'
     physical_status: 'simulated' | 'unverified' | 'not_applicable'
     telemetry_source: string
     telemetry_observed_at: string
