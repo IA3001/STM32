@@ -207,28 +207,25 @@ private fun DashboardContent(
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         key(page) {
-            if (page == DashboardPage.Vision) {
-                VisionDashboardContent(cloud, vision)
-            } else {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 960.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Text(
-                        text = stringResource(page.title),
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
-                    cloud.currentTask?.let { task -> TaskBanner(task.taskId, task.status) }
-                    when (page) {
-                        DashboardPage.Status -> StatusPanel(cloud)
-                        DashboardPage.Controls -> ControlsPanel(cloud)
-                        DashboardPage.Settings -> SettingsPanel(cloud, onImport)
-                        DashboardPage.Vision -> Unit
+            when (page) {
+                DashboardPage.Vision -> VisionDashboardContent(cloud, vision)
+                DashboardPage.Status -> VehicleOverview(cloud)
+                DashboardPage.Controls, DashboardPage.Settings -> {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 960.dp)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Text(
+                            text = stringResource(page.title),
+                            modifier = Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.headlineMedium,
+                        )
+                        cloud.currentTask?.let { task -> TaskBanner(task.taskId, task.status) }
+                        if (page == DashboardPage.Controls) ControlsPanel(cloud) else SettingsPanel(cloud, onImport)
                     }
                 }
             }
@@ -779,178 +776,6 @@ private fun ModeButton(label: String, active: Boolean, onSelect: () -> Unit) {
         Button(onClick = onSelect) { Text(label) }
     } else {
         OutlinedButton(onClick = onSelect) { Text(label) }
-    }
-}
-
-@Composable
-private fun Cockpit(cloud: VehicleCloudViewModel, reading: VehicleTelemetry, temperature: String, humidity: String) {
-    val stages = listOf("TO_LOAD", "LOADING", "HAULING", "DUMPING", "COMPLETED")
-    val stage = cloud.currentTask?.status
-    val held = reading.safetyHold || stage == "SAFETY_HOLD"
-    val accent = if (held) Color(0xFFFF8779) else MaterialTheme.colorScheme.primary
-    Panel {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (cloud.cloudMode) cloudStatus(cloud) else "离线样例", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(when {
-                held -> "安全联锁 · 等待复位"
-                stage == null -> "暂无调度任务"
-                else -> cloud.currentTask?.taskId.orEmpty()
-            }, color = accent)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            listOf("前往装料", "装料", "运输", "卸料", "完成").forEachIndexed { index, name ->
-                val active = !held && stages.indexOf(stage) == index
-                Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.small,
-                    color = if (active) accent else MaterialTheme.colorScheme.background) {
-                    Text(name, Modifier.padding(vertical = 9.dp), textAlign = TextAlign.Center,
-                        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val dial = @Composable {
-                Box(Modifier.width(172.dp).aspectRatio(1.25f), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val stroke = Stroke(10.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                        val d = size.minDimension - stroke.width
-                        val start = Offset((size.width - d) / 2, stroke.width / 2)
-                        drawArc(Color(0xFF344853), 145f, 250f, false, start, Size(d, d), style = stroke)
-                        if (reading.speedPct != 0) drawArc(accent, 145f, 2.5f * kotlin.math.abs(reading.speedPct),
-                            false, start, Size(d, d), style = stroke)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${reading.speedPct}%", style = MaterialTheme.typography.headlineLarge, color = accent)
-                        Text("速度百分比", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-            val metrics = @Composable {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricCard("温度", temperature, Modifier.weight(1f))
-                        MetricCard("湿度", humidity, Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricCard("光照", "${reading.lightPct}%", Modifier.weight(1f))
-                        MetricCard("风扇", "${reading.fanPct}%", Modifier.weight(1f))
-                    }
-                }
-            }
-            if (maxWidth >= 510.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    dial()
-                    Box(Modifier.weight(1f)) { metrics() }
-                }
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) { dial(); metrics() }
-            }
-        }
-        HorizontalDivider()
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (reading.motorArmed) "动力已解锁" else "动力已锁定")
-            Text(if (reading.ambientOn) "氛围灯 · 开" else "氛围灯 · 关", color = accent)
-        }
-        cloud.lampFeedback?.let { InfoLine("灯态回读", it) }
-    }
-}
-
-@Composable
-private fun StatusPanel(cloud: VehicleCloudViewModel) {
-    val reading = cloud.telemetry
-    if (reading != null) {
-        val temperature = reading.tempC?.let {
-            stringResource(R.string.temperature_value, it)
-        } ?: stringResource(R.string.temperature_waiting)
-        val humidity = reading.humiPct?.let {
-            stringResource(R.string.humidity_value, it)
-        } ?: stringResource(R.string.humidity_waiting)
-        Cockpit(cloud, reading, temperature, humidity)
-        Panel {
-            InfoLine(stringResource(R.string.actuator_mode), reading.actuatorMode.name)
-            HorizontalDivider()
-            InfoLine(
-                stringResource(R.string.safety_hold),
-                stringResource(if (reading.safetyHold) R.string.value_yes else R.string.value_no),
-            )
-            HorizontalDivider()
-            InfoLine(stringResource(R.string.lamp_mask), reading.lampMask.toString())
-            HorizontalDivider()
-            InfoLine(stringResource(R.string.device_id), reading.deviceId)
-            HorizontalDivider()
-            InfoLine(
-                stringResource(R.string.sampled_at),
-                reading.sampledAt ?: "—",
-            )
-        }
-    }
-    TaskPanel(cloud)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = if (cloud.cloudMode) cloudStatus(cloud) else stringResource(R.string.sample_source),
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (cloud.cloudMode) {
-            Button(onClick = cloud::refresh, enabled = !cloud.busy) {
-                Text(stringResource(R.string.cloud_refresh))
-            }
-        } else {
-            Button(onClick = cloud::nextSample) {
-                Text(stringResource(R.string.next_sample))
-            }
-        }
-    }
-}
-
-@Composable
-private fun TaskPanel(cloud: VehicleCloudViewModel) {
-    val task = cloud.currentTask
-    Panel {
-        Text(
-            text = stringResource(R.string.task_title),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        if (task == null) {
-            Text(
-                text = stringResource(R.string.task_none),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            InfoLine(stringResource(R.string.task_id_label), task.taskId)
-            HorizontalDivider()
-            InfoLine(stringResource(R.string.task_type_label), task.taskType)
-            HorizontalDivider()
-            InfoLine(stringResource(R.string.task_status_label), task.status)
-            task.history.lastOrNull()?.let { entry ->
-                HorizontalDivider()
-                InfoLine(stringResource(R.string.task_event_label), "${entry.event} · ${entry.at}")
-            }
-            HorizontalDivider()
-            InfoLine(stringResource(R.string.task_updated_label), task.updatedAt)
-        }
-    }
-}
-
-@Composable
-private fun MetricCard(label: String, value: String, modifier: Modifier) {
-    Surface(modifier = modifier, shape = MaterialTheme.shapes.large) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                text = value,
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.headlineMedium,
-            )
-        }
     }
 }
 
