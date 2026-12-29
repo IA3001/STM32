@@ -25,6 +25,7 @@ internal data class VehicleTelemetry(
     val buzzerEnabled: Boolean? = null,
     val buzzerActive: Boolean? = null,
     val buzzerAlarmActive: Boolean? = null,
+    val managedDrive: Boolean = false,
 )
 
 internal object ShadowParser {
@@ -72,6 +73,7 @@ internal object ShadowParser {
             buzzerEnabled = properties["BuzzerEnabled"].booleanOrNull(),
             buzzerActive = properties["BuzzerActive"].booleanOrNull(),
             buzzerAlarmActive = properties["BuzzerAlarmActive"].booleanOrNull(),
+            managedDrive = properties.containsKey("DriveBootEpoch"),
         )
     }
 

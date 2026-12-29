@@ -54,6 +54,7 @@ class ShadowParserTest {
                     "Temp": 23.4, "Humi": 56, "LightPct": 62, "AmbientOn": true,
                     "MotorArmed": false, "SpeedPct": 0, "FanPct": 0,
                     "ActuatorMode": "IDLE", "SafetyHold": false, "LampMask": 2,
+                    "DriveBootEpoch": "42",
                     "BuzzerEnabled": false, "BuzzerActive": true, "BuzzerAlarmActive": true
                   },
                   "event_time": "20261226T120000Z"
@@ -80,6 +81,7 @@ class ShadowParserTest {
                 buzzerEnabled = false,
                 buzzerActive = true,
                 buzzerAlarmActive = true,
+                managedDrive = true,
             ),
             telemetry,
         )

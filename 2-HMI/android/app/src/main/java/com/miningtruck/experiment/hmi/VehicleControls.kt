@@ -105,7 +105,11 @@ internal fun ControlsPanel(cloud: VehicleCloudViewModel) {
                 ControlColumns(sideBySide, spacing, { DriveControls(cloud, driveHeight, it) }, secondary)
             } else {
                 key(managedDrive) {
-                    FieldDrivePanel(managedDrive, cloud.drivePairing, cloud::stopFieldDrive, driveHeight, sideBySide, spacing) {
+                    FieldDrivePanel(
+                        managedDrive, cloud.drivePairing, cloud::stopFieldDrive, driveHeight, sideBySide, spacing,
+                        alarmTestActive = cloud.alarmTestActive,
+                        refreshTelemetry = cloud::refresh,
+                    ) {
                         Column(it, verticalArrangement = Arrangement.spacedBy(spacing)) {
                             CommandReadings(cloud, readback)
                             secondary(Modifier.fillMaxWidth().weight(1f, fill = false))
@@ -322,17 +326,24 @@ private fun VehicleFunctions(
         false -> R.string.value_off
         null -> R.string.controls_unknown
     }
+    val actuator = actuatorActions(cloud.managedAlarm)
+    val sound = cloud.soundReading
     val buzzerStatus = when {
-        reading?.buzzerAlarmActive == true -> R.string.buzzer_alarm_active
-        reading?.buzzerActive == true -> R.string.buzzer_active
-        reading?.buzzerActive == false -> R.string.buzzer_inactive
+        sound?.buzzerAlarmActive == true && sound.buzzerEnabled == true -> R.string.buzzer_both_active
+        sound?.buzzerAlarmActive == true -> R.string.buzzer_alarm_active
+        sound?.buzzerActive == true -> R.string.buzzer_active
+        sound?.buzzerActive == false -> R.string.buzzer_inactive
         else -> R.string.buzzer_unknown
     }
-    val actuatorStatus = when (reading?.actuatorMode) {
-        ActuatorMode.IDLE -> R.string.overview_actuator_idle
+    val actuatorStatus = when (sound?.actuatorMode) {
+        ActuatorMode.IDLE -> if (cloud.alarmTestActive) {
+            R.string.alarm_testing
+        } else {
+            R.string.overview_actuator_idle
+        }
         ActuatorMode.LOAD -> R.string.overview_loading
         ActuatorMode.DUMP -> R.string.overview_dumping
-        ActuatorMode.ALARM -> R.string.overview_actuator_alarm
+        ActuatorMode.ALARM -> if (cloud.managedAlarm) R.string.alarm_safety_hold else R.string.overview_actuator_alarm
         null -> R.string.controls_unknown
     }
 
@@ -409,7 +420,8 @@ private fun CommandButton(
     modifier: Modifier,
     tone: CommandTone = CommandTone.Standard,
 ) {
-    ControlButton(action.buttonLabel, action.icon, height, modifier, cloud.canCommand, tone) {
+    val awaitingVehicle = action.label == R.string.actuator_alarm && cloud.cloudMode && cloud.telemetry == null
+    ControlButton(action.buttonLabel, action.icon, height, modifier, cloud.canCommand && !awaitingVehicle, tone) {
         cloud.sendCommand(action.command, action.label)
     }
 }
@@ -514,6 +526,18 @@ private fun DetailReading(@StringRes label: Int, value: String) {
 private fun commandStatus(cloud: VehicleCloudViewModel, compact: Boolean): String {
     val status = cloud.commandStatus
     if (status == R.string.command_rejected) {
+        if (compact && cloud.commandResultCode == 2) {
+            val reading = cloud.soundReading
+            when (cloud.commandLabelRes) {
+                R.string.actuator_idle, R.string.alarm_test -> {
+                    if (reading?.safetyHold == true) return stringResource(R.string.alarm_safety_hold)
+                    if (reading?.motorArmed == true) return stringResource(R.string.alarm_lock_first)
+                    if (reading?.actuatorMode == ActuatorMode.LOAD || reading?.actuatorMode == ActuatorMode.DUMP) {
+                        return stringResource(R.string.alarm_idle_first)
+                    }
+                }
+            }
+        }
         return stringResource(
             if (compact) R.string.controls_rejected else status,
             cloud.commandResultCode ?: 0,
@@ -547,7 +571,6 @@ private fun controlsReadback(cloud: VehicleCloudViewModel): Int {
 
     return when (cloud.commandLabelRes) {
         R.string.light_on, R.string.light_off -> cloud.ambientReadbackStatus ?: status
-        R.string.actuator_load, R.string.actuator_dump, R.string.actuator_alarm, R.string.actuator_idle,
         R.string.policy_default, R.string.policy_slow -> when {
             status == R.string.command_readback_confirmed -> R.string.controls_sample_received
             status == R.string.command_readback_pending && cloud.canCommand -> R.string.command_readback_no_fresh_sample
@@ -598,10 +621,14 @@ private val ambient = listOf(
     ControlAction(VehicleCommand.AmbientStrip(true), R.string.light_on, R.drawable.control_light_on),
     ControlAction(VehicleCommand.AmbientStrip(false), R.string.light_off, R.drawable.control_light_off),
 )
-private val actuator = listOf(
+private fun actuatorActions(managed: Boolean) = listOf(
     ControlAction(VehicleCommand.ActuatorAction(ActuatorMode.LOAD, false), R.string.actuator_load, R.drawable.control_load, R.string.overview_loading),
     ControlAction(VehicleCommand.ActuatorAction(ActuatorMode.DUMP, false), R.string.actuator_dump, R.drawable.control_dump, R.string.overview_dumping),
-    ControlAction(VehicleCommand.ActuatorAction(ActuatorMode.ALARM, true), R.string.actuator_alarm, R.drawable.control_alarm, R.string.controls_alarm),
+    if (managed) {
+        ControlAction(VehicleCommand.ActuatorAction(ActuatorMode.IDLE, true), R.string.alarm_test, R.drawable.control_alarm)
+    } else {
+        ControlAction(VehicleCommand.ActuatorAction(ActuatorMode.ALARM, true), R.string.actuator_alarm, R.drawable.control_alarm, R.string.controls_alarm)
+    },
     ControlAction(VehicleCommand.ActuatorAction(ActuatorMode.IDLE, false), R.string.actuator_idle, R.drawable.control_clear_alarm, R.string.controls_clear_alarm),
 )
 private val buzzer = listOf(

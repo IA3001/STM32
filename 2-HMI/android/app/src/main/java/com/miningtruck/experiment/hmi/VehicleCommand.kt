@@ -100,6 +100,23 @@ internal fun commandReadbackForSample(command: VehicleCommand, reading: VehicleT
             reading.speedPct == 0 -> return R.string.command_readback_motion_not_observed
             else -> (reading.speedPct > 0) == (command.throttle > 0)
         }
+        is VehicleCommand.ActuatorAction -> {
+            val hold = command.mode == ActuatorMode.ALARM
+            val modeMatches = reading.actuatorMode == command.mode && reading.safetyHold == hold
+            if (!modeMatches) return R.string.command_readback_mismatch
+            if (command.mode == ActuatorMode.IDLE || hold) {
+                val alarm = reading.buzzerAlarmActive ?: return R.string.command_readback_unavailable
+                val active = reading.buzzerActive ?: return R.string.command_readback_unavailable
+                val manual = reading.buzzerEnabled ?: return R.string.command_readback_unavailable
+                if (command.alarm) {
+                    alarm && active && !reading.motorArmed && reading.speedPct == 0
+                } else {
+                    !alarm && !active && !manual
+                }
+            } else {
+                reading.buzzerAlarmActive != true
+            }
+        }
         is VehicleCommand.BuzzerControl -> {
             val enabled = reading.buzzerEnabled ?: return R.string.command_readback_unavailable
             enabled == command.enabled

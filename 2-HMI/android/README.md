@@ -199,7 +199,7 @@ IAM 用户管理页用于确认 IAM 用户名、密码和 IoTDA 权限；API 凭
 | 氛围灯 | 开灯 / 关灯 → `AmbientStrip` | [2.4](../../docs/smartmine-contract.md#24-ambientstrip) |
 | 动力 | 解锁动力 / 停车并锁定 → `CarEnable` | [2.5](../../docs/smartmine-contract.md#25-carenable) |
 | 点动 | 前进 / 后退 / 左转 / 右转 / 停车 → `VehicleMotion` | [2.6](../../docs/smartmine-contract.md#26-vehiclemotion) |
-| 装卸与告警 | 装料 / 卸料 / 声光告警 / 解除告警 → `ActuatorAction` | [2.7](../../docs/smartmine-contract.md#27-actuatoraction) |
+| 装卸与告警 | 装料 / 卸料 / 声光测试（独立模式为声光告警）/ 解除告警 → `ActuatorAction`，解除后再关手动蜂鸣 | [2.7](../../docs/smartmine-contract.md#27-actuatoraction) |
 | 蜂鸣器 | 开启蜂鸣器 / 关闭蜂鸣器 → `BuzzerControl` | [物模型](../../docs/smartmine-contract.md#2-iotda-物模型smartcockpit) |
 | 边缘策略 | 默认策略 / 坡道限速 40% → `EdgePolicy` | [2.8](../../docs/smartmine-contract.md#28-edgepolicy) |
 
@@ -208,6 +208,8 @@ IAM 用户管理页用于确认 IAM 用户名、密码和 IoTDA 权限；API 凭
 动力命令收到 STM32 回执后，车机在后台查询新的属性采样，期间可以继续发送停车命令。短时前进后采到零速时显示「车况未采到短时运动」。验收时用同一设备 ID 核对平板提示、USART1 日志、IoTDA 属性和轮子的实物动作。
 
 实机蜂鸣器要求板子运行支持 `BuzzerControl` 的固件，IoTDA 产品模型包含该命令与 `BuzzerEnabled`、`BuzzerActive`、`BuzzerAlarmActive`。点按一次后，车辆控制页分别显示命令回执和新采样结果。手动关闭只清除手动鸣响，正式告警仍显示「告警鸣响中」。验收时在板子旁确认点开后循环发声、点关后停止。
+
+受控台架先更新 #112 固件。动力锁定、装卸空闲时点「声光测试」，五对灯常亮并鸣响，测试期间禁止解锁。点「解除告警」一次，车机先退出测试，再关闭手动蜂鸣。核对两步回执、空闲、无联锁和三个蜂鸣属性均为 false，再点一次应仍静音。第二步未确认时可单独点「关闭蜂鸣器」。真实安全事件由安全员解除，普通操作被拒后车机继续查询新影子，提示联锁状态。独立固件与离线样例仍用 ALARM 触发停车联锁。[声光测试契约](../../docs/smartmine-contract.md#41-安全锁运动看门狗与-safetyhold)
 
 ### 车辆控制单屏验收
 
