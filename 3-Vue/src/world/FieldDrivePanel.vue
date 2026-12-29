@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const props = defineProps<{ truckId: string }>()
 type DriveState = {
@@ -17,6 +17,7 @@ type DriveState = {
 }
 type Action = Record<string, number | string>
 
+const emit = defineEmits<{ pinned: [active: boolean] }>()
 const accessCode = ref('')
 let panelId = location.protocol === 'https:' ? crypto.randomUUID() : ''
 const stopping = ref(false)
@@ -25,6 +26,11 @@ const message = ref('')
 const busy = ref(false)
 const loggedIn = ref(false)
 const disconnected = ref(false)
+// Keep the active handoff and stop controls in view while inspecting the map.
+const pinned = computed(() => busy.value || stopping.value || !!state.value?.lease_id ||
+  !!state.value?.request_id || state.value?.status === 'parking_unconfirmed')
+watch(pinned, value => emit('pinned', value), { flush: 'sync' })
+
 const ownerLabels = { none: '无人持有', local: '现场驾驶员', dispatcher: '大屏调度员' }
 const canDrive = computed(() => {
   const current = state.value
@@ -255,6 +261,7 @@ onMounted(() => {
 onUnmounted(() => {
   loseFocus()
   disposed = true
+  emit('pinned', false)
   clearTimeout(timer)
   window.removeEventListener('blur', loseFocus)
   window.removeEventListener('focus', regainFocus)

@@ -11,6 +11,7 @@ export function createWorker() {
   function part(material: MeshStandardMaterial, size: [number, number, number], x: number, y: number, z = 0) {
     const mesh = new Mesh(new BoxGeometry(...size), material)
     mesh.position.set(x, y, z)
+    mesh.castShadow = true
     worker.add(mesh)
   }
 

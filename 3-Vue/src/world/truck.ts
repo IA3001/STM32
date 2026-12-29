@@ -83,6 +83,7 @@ export function createTruck({ truckId = 'DEMO-01', color = 0xe6a32d }: { truckId
   truck.add(beam, beam.target)
   const ambient = indicator('ambient-strip', 0xb783ff, 0, 0.8, 2.24, 1.35)
 
+  truck.traverse(part => { if (part instanceof Mesh) part.castShadow = true })
   let disposed = false
   void loadTruckAsset({ truckId, color, role: truckId === 'DEMO-01' ? 'real' : 'sim' })?.then((model) => {
     if (!model) return
@@ -93,6 +94,7 @@ export function createTruck({ truckId = 'DEMO-01', color = 0xe6a32d }: { truckId
     normalizeTruckAsset(model)
     body.remove(procedural)
     disposeMeshes(procedural)
+    model.traverse(part => { if (part instanceof Mesh) part.castShadow = true })
     body.add(model)
   }).catch((error: unknown) => console.warn('矿卡模型加载失败，继续使用程序化车体', error))
 

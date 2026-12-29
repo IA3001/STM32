@@ -1,9 +1,11 @@
-import { LineSegments, PerspectiveCamera, Vector3, WebGLRenderer } from 'three'
+import { PCFSoftShadowMap, LineSegments, PerspectiveCamera, WebGLRenderer } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { GeofenceEventRequest, Truck, TruckId } from '../contracts'
 import { disposeMeshes } from './assets'
+import { bindLensZoom, createTrackingCamera } from './cameras'
 import { createMineDriving, type DrivingView, type MineConnection } from './driving'
 import { createFleetScene, type SceneStatus } from './fleetScene'
+import { bindMap, type MapItem } from './mapInteraction'
 import { createMine } from './mine'
 import { createSimulation, type MotionKey, type SimulationStatus } from './simulation'
 
@@ -24,8 +26,13 @@ export function mountViewport(
   onSceneStatus: (status: SceneStatus) => void,
   onDriving: (view: DrivingView) => void,
   reportGeofence: (event: GeofenceEventRequest) => Promise<unknown>,
+  labels: Map<MapItem, HTMLElement>,
+  inspect: (item: MapItem | null) => void,
+  onLensZoom: (zoom: number | null) => void,
 ) {
   const renderer = new WebGLRenderer({ antialias: true })
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = PCFSoftShadowMap
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   const canvas = renderer.domElement
   canvas.setAttribute('aria-label', '矿区三维场景')
@@ -43,9 +50,9 @@ export function mountViewport(
   const fleet = createFleetScene(mine, reportGeofence, onSceneStatus)
   let cruiseSpeed: number | null = null
   const overview = new PerspectiveCamera(46, 1, 0.1, 180)
-  overview.position.set(35, 39, 42)
+  overview.position.set(32, 40, 41)
   const controls = new OrbitControls(overview, renderer.domElement)
-  controls.target.set(12, 0, 0)
+  controls.target.set(11, 0, -1)
   controls.minDistance = 9
   controls.maxDistance = 93
   controls.maxPolarAngle = Math.PI * 0.48
@@ -53,16 +60,15 @@ export function mountViewport(
   controls.update()
   controls.saveState()
 
-  const follow = new PerspectiveCamera(54, 1, 0.1, 180)
+  const map = bindMap(canvas, mine, overview, labels, inspect)
+  const follow = createTrackingCamera(canvas, mine.obstacles)
+  const lens = bindLensZoom(canvas, onLensZoom)
   let currentView: WorldView = 'overview'
   let camera = overview
   let lastFrame = 0
   let previousStatus: SimulationStatus | undefined
   const pressed = new Map<string, MotionKey>()
   const held = new Set<MotionKey>()
-  const followOffset = new Vector3()
-  const followTarget = new Vector3()
-  const up = new Vector3(0, 1, 0)
 
   function reportStatus() {
     const status = simulation.status()
@@ -76,27 +82,20 @@ export function mountViewport(
     onStatus(status)
   }
 
-  function updateFollow(blend: number) {
-    const truck = rig.truck
-    const subject = simulation.status().mode === 'walk' ? simulation.subject : truck
-    if (subject === truck) {
-      followOffset.set(0, 4.8, 8.4).applyAxisAngle(up, truck.rotation.y)
-      followTarget.set(0, 1.2, -2.2).applyAxisAngle(up, truck.rotation.y)
-    } else {
-      followOffset.set(0, 3.7, 5.7)
-      followTarget.set(0, 0.9, -0.45)
-    }
-    follow.position.lerp(followOffset.add(subject.position), blend)
-    follow.lookAt(followTarget.add(subject.position))
+  function updateFollow(reset = false) {
+    const walking = simulation.status().mode === 'walk'
+    follow.track(walking ? mine.worker : rig.truck, walking, reset)
   }
 
   function setView(view: WorldView) {
     currentView = view
-    camera = view === 'overview' ? overview : view === 'follow' ? follow : rig[view]
+    camera = view === 'overview' ? overview : view === 'follow' ? follow.camera : rig[view]
     controls.enabled = view === 'overview'
-    fleet.focusTruck(view === 'overview' ? undefined : selected)
-    for (const label of mine.labels) label.sprite.visible = view === 'overview'
-    if (view === 'follow') updateFollow(1)
+    follow.orbit.enabled = view === 'follow'
+    map.enable(controls.enabled)
+    lens.select(view === 'cabin' || view === 'road' ? camera : undefined)
+    if (follow.orbit.enabled) updateFollow()
+    else follow.restoreObstacles()
   }
 
   function clearInput() {
@@ -140,7 +139,6 @@ export function mountViewport(
   function interact() {
     if (simulation.interact()) {
       pressed.clear()
-      if (camera === follow) updateFollow(1)
       reportStatus()
     }
   }
@@ -178,8 +176,9 @@ export function mountViewport(
     const { clientWidth: width, clientHeight: height } = host
     if (!width || !height) return
     renderer.setSize(width, height, false)
-    for (const view of [overview, follow, mine.demo.cabin, mine.demo.road, mine.secondary.cabin, mine.secondary.road]) {
+    for (const view of [overview, follow.camera, mine.demo.cabin, mine.demo.road, mine.secondary.cabin, mine.secondary.road]) {
       view.aspect = width / height
+      if (view === overview) view.fov = Math.min(78, 46 / Math.min(1, view.aspect))
       view.updateProjectionMatrix()
     }
   })
@@ -199,13 +198,34 @@ export function mountViewport(
     mine.demo.driver.visible = driving.source('DEMO-01') === 'automatic' || selected === 'DEMO-01' && simulation.seated
     mine.secondary.driver.visible = driving.source('SIM-02') === 'automatic' || selected === 'SIM-02' && simulation.seated
     reportStatus()
-    if (controls.enabled) controls.update()
-    if (camera === follow) updateFollow(1 - Math.exp(-8 * dt))
+    if (controls.enabled) {
+      controls.update()
+      overview.updateMatrixWorld()
+      map.update()
+    }
+    if (follow.orbit.enabled) updateFollow()
     renderer.render(scene, camera)
   })
 
   return {
     setView,
+    highlight: map.highlight,
+    center(id: MapItem) {
+      const position = map.position(id)
+      if (!position) return
+      overview.position.sub(controls.target).setLength(26).add(position)
+      controls.target.copy(position)
+      controls.update()
+    },
+    zoom(factor: number) {
+      if (currentView === 'cabin' || currentView === 'road') {
+        lens.setZoom(camera.zoom * factor)
+        return
+      }
+      const orbit = controls.enabled ? controls : follow.orbit
+      camera.position.sub(orbit.target).divideScalar(factor).add(orbit.target)
+      orbit.update()
+    },
     setFleet(trucks: Truck[], connection: MineConnection) {
       driving.setFleet(connection, trucks)
       fleet.setFleet(trucks, connection === 'mock' || connection === 'live')
@@ -262,8 +282,10 @@ export function mountViewport(
       canvas.focus({ preventScroll: true })
     },
     interact,
-    resetOverview() {
-      controls.reset()
+    resetView() {
+      if (controls.enabled) controls.reset()
+      else if (follow.orbit.enabled) updateFollow(true)
+      else lens.setZoom(1)
     },
     dispose() {
       resize.disconnect()
@@ -274,8 +296,10 @@ export function mountViewport(
       window.removeEventListener('blur', releaseOnFocusLoss)
       document.removeEventListener('visibilitychange', onVisibility)
       controls.dispose()
+      follow.orbit.dispose()
+      lens.dispose()
       fleet.dispose()
-      for (const label of mine.labels) label.dispose()
+      map.dispose()
       for (const rig of [mine.demo, mine.secondary]) {
         rig.dispose()
         rig.truck.removeFromParent()

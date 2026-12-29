@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import type { SimulationStatus } from './simulation'
+import { MAX_LENS_ZOOM } from './cameras'
 import { mountViewport, type WorldView } from './viewport'
 import { TRUCK_IDS, type GeofenceEventRequest, type TimelineEntry, type TruckId } from '../contracts'
 import DispatchPanel from '../dispatch/DispatchPanel.vue'
@@ -8,16 +9,19 @@ import FieldDrivePanel from './FieldDrivePanel.vue'
 import { createTwinApi, TwinApiError } from '../dispatch/api'
 import { initialDispatchState, offlineTrucks, taskStatusLabel, timelineFromAlert, type DispatchState } from '../dispatch/model'
 import { createTwinSession } from '../dispatch/session'
-import { zoneById, zonesAt } from './geofence'
+import { GEOFENCE_ZONES, zonesAt } from './geofence'
 import type { SceneStatus } from './fleetScene'
 import { createMineDriving, type MineConnection } from './driving'
+import MapIcon from './MapIcon.vue'
+import TruckOverview from './TruckOverview.vue'
+import type { MapItem } from './mapInteraction'
 import './world.css'
 
 const views = [
-  { id: 'overview', label: '全局视角' },
-  { id: 'follow', label: '跟随视角' },
-  { id: 'cabin', label: '驾驶舱镜头' },
-  { id: 'road', label: '前方道路镜头' },
+  { id: 'overview', label: '全景' },
+  { id: 'follow', label: '跟随' },
+  { id: 'cabin', label: '驾驶舱' },
+  { id: 'road', label: '道路' },
 ] as const
 const driveLabels = { automatic: '自动模拟运行', manual: '人工接管', paused: '驻车待命' }
 const pauseLabels = {
@@ -49,6 +53,13 @@ const canBenchUrl = configuredCanUrl && /^https?:\/\//i.test(configuredCanUrl) &
 const host = useTemplateRef('host')
 const controlButton = useTemplateRef('controlButton')
 const view = ref<WorldView>('overview')
+const lensZoom = ref<number | null>(null)
+const resetLabel = computed(() => ({
+  overview: '重置全局视角',
+  follow: '重置跟随视角',
+  cabin: '前摄恢复 1×',
+  road: '后摄恢复 1×',
+})[view.value])
 const error = ref('')
 const sceneStatus = ref<SceneStatus>({ zones: [], speedLimitPct: 100 })
 const selected = ref<TruckId>('DEMO-01')
@@ -81,6 +92,69 @@ const connectionLabel = computed(() => ({
   mock: '孪生 Mock · 已连接',
   live: 'IoTDA live · 已连接',
 })[connection(dispatch.value)])
+
+const panels = [
+  { id: 'overview', label: '车况', icon: 'pulse' },
+  { id: 'tasks', label: '调度', icon: 'dispatch' },
+  { id: 'drive', label: '驾控', icon: 'cabin' },
+  { id: 'alerts', label: '告警', icon: 'bell' },
+] as const
+const panel = ref<typeof panels[number]['id']>('overview')
+const details = useTemplateRef('details')
+const labels = new Map<MapItem, HTMLElement>()
+const items = [
+  ...TRUCK_IDS.map(id => ({ id, label: id, icon: 'truck' as const })),
+  { id: 'worker', label: '作业员', icon: 'worker' },
+  ...GEOFENCE_ZONES.map(zone => ({ id: zone.id, label: zone.label, icon: zone.kind })),
+] as const
+const zoneRules = {
+  ramp: '进入坡道后按区域上限限速',
+  dark: '进入暗区后按策略开启前照灯',
+  load: '运石车辆到位后停留装料',
+  dump: '满载车辆到位后停留卸料',
+}
+const showItems = ref(false)
+const inspected = ref<MapItem | null>(null)
+const inspectedItem = computed(() => items.find(item => item.id === inspected.value))
+const inspectedTruck = computed(() => dispatch.value.trucks.find(truck => truck.truck_id === inspected.value))
+const inspectedZone = computed(() => GEOFENCE_ZONES.find(zone => zone.id === inspected.value))
+const live = computed(() => connection(dispatch.value) === 'live')
+const handoff = computed(() => live.value && fieldDriveEnabled && selected.value === 'DEMO-01')
+const fieldPinned = ref(false)
+const zoneVehicles = computed(() => {
+  const zone = inspectedZone.value
+  if (!zone || dispatch.value.connection !== 'online') return '待连接'
+  const vehicles = dispatch.value.trucks.filter(truck => truck.zones.includes(zone.id))
+  return vehicles.map(truck => truck.truck_id).join('、') || '无'
+})
+const pinned = computed(() => (handoff.value && target.value?.online && fieldPinned.value) ||
+  selectedDriving.value.source === 'manual')
+watch(pinned, active => { if (active) panel.value = 'drive' })
+watch([panel, selected], () => { if (details.value) details.value.scrollTop = 0 })
+
+function registerLabel(id: MapItem, element: unknown) {
+  if (element instanceof HTMLElement) labels.set(id, element)
+  else labels.delete(id)
+}
+
+function inspect(item: MapItem | null) {
+  showItems.value = false
+  inspected.value = item
+  viewport?.highlight(item ?? selected.value)
+  if (item === 'DEMO-01' || item === 'SIM-02') {
+    if (pinned.value) return
+    selected.value = item
+    viewport?.selectTruck(item)
+    panel.value = 'overview'
+    if (details.value) details.value.scrollTop = 0
+  }
+}
+
+function selectFromList(id: MapItem) {
+  selectView('overview')
+  inspect(id)
+  viewport?.center(id)
+}
 
 function cancelFenceReports() {
   fenceEpoch.abort()
@@ -145,6 +219,7 @@ const session = createTwinSession({
 })
 
 function locateAlert(entry: TimelineEntry) {
+  inspect(null)
   unmappedAlert.value = !viewport?.focusAlert(entry.event_id)
   if (!unmappedAlert.value) view.value = 'overview'
 }
@@ -167,7 +242,8 @@ onMounted(() => {
   try {
     if (!host.value) return
     viewport = mountViewport(host.value, (next) => { status.value = next }, releaseControl,
-      (next) => { sceneStatus.value = next }, (next) => { driving.value = next }, reportFence)
+      (next) => { sceneStatus.value = next }, (next) => { driving.value = next }, reportFence, labels, inspect,
+      (zoom) => { lensZoom.value = zoom })
     viewport.setFleet(dispatch.value.trucks, connection(dispatch.value))
   } catch (cause) {
     console.error('启动矿区场景失败', cause)
@@ -185,8 +261,18 @@ onUnmounted(() => {
 })
 
 function selectView(next: WorldView) {
+  inspect(null)
   viewport?.setView(next)
   view.value = next
+  if (status.value.mode !== 'observe') viewport?.focus()
+}
+
+function adjustView(factor?: number) {
+  if (factor) viewport?.zoom(factor)
+  else {
+    if (view.value === 'overview') inspect(null)
+    viewport?.resetView()
+  }
   if (status.value.mode !== 'observe') viewport?.focus()
 }
 
@@ -194,11 +280,6 @@ function releaseControl() {
   viewport?.releaseControl()
   selectView('overview')
   void nextTick(() => controlButton.value?.focus({ preventScroll: true }))
-}
-
-function selectTruck(id: TruckId) {
-  selected.value = id
-  viewport?.selectTruck(id)
 }
 
 function takeControl() {
@@ -213,116 +294,153 @@ function interact() {
 
 <template>
   <header class="topbar">
-    <a class="brand" href="./" aria-label="智慧矿卡首页">
-      <span class="brand-icon" aria-hidden="true">▦</span>
-      智慧矿卡
-    </a>
+    <a class="brand" href="./" aria-label="智慧矿卡首页"><MapIcon name="mine" />智慧矿卡</a>
     <nav aria-label="项目模块">
-      <a href="./" aria-current="page">矿区仿真</a>
-      <a href="./north.html">北采区演练</a>
-      <a href="./telemetry.html">实时车况</a>
+      <a href="./" aria-current="page"><MapIcon name="map" />开放矿区</a>
+      <a href="./north.html"><MapIcon name="play" />北采区演练</a>
+      <a href="./telemetry.html"><MapIcon name="pulse" />实时车况</a>
       <a v-if="canBenchUrl" :href="canBenchUrl">CAN 测试工具</a>
     </nav>
+    <span class="local-status"><span class="dot" :class="{ connected: dispatch.connection === 'online' }"></span>{{ connectionLabel }}</span>
   </header>
 
   <main class="world">
-    <div class="world-heading">
-      <h1>开放矿区</h1>
-      <span class="local-status"><span aria-hidden="true"></span>{{ connectionLabel }}</span>
-    </div>
-
-    <div class="world-layout">
-      <section class="viewport" aria-label="场景视口">
-        <div ref="host" class="viewport-canvas"></div>
-        <p v-if="error" class="viewport-error" role="alert">{{ error }}</p>
-        <div v-else class="viewport-hint">
-          <template v-if="view === 'overview'">拖动旋转 · 滚轮缩放 · 右键平移</template>
-          <template v-else-if="view === 'follow'">跟随 {{ status.mode === 'walk' ? '当前作业员' : selected }}</template>
-          <template v-else>{{ selected }} · {{ view === 'cabin' ? '驾驶舱镜头' : '前方道路镜头' }}</template>
+    <section class="viewport" aria-label="场景视口" data-drive-ui @keydown.esc="inspect(null)">
+      <div ref="host" class="viewport-canvas" :data-view="view"></div>
+      <p v-if="error" class="viewport-error" role="alert">{{ error }}</p>
+      <div v-show="view === 'overview' && !error" class="map-labels">
+        <button v-for="item in items" :key="item.id"
+          :ref="element => registerLabel(item.id, element)"
+          :data-item="item.id" :class="['marker', item.icon]"
+          :aria-pressed="(inspected ?? selected) === item.id" @click="inspect(item.id)">
+          <MapIcon :name="item.icon" />{{ item.label }}
+        </button>
+      </div>
+      <div class="objects">
+        <button class="overlay" :aria-expanded="showItems" :disabled="!!error" @click="showItems = !showItems">
+          <MapIcon name="layers" />场景对象<MapIcon name="down" />
+        </button>
+        <div v-if="showItems" class="object-list overlay">
+          <button v-for="item in items" :key="item.id" :disabled="item.id === 'worker' && status.mode === 'drive'"
+            @click="selectFromList(item.id)"><MapIcon :name="item.icon" />{{ item.label }}</button>
         </div>
-        <div v-if="selectedDriving.reason === 'interlock'" class="viewport-alert" role="alert">{{ selected }} · SAFETY_HOLD</div>
-      </section>
-      <aside class="controls" aria-label="场景控制">
-        <div class="vehicle" data-drive-ui>
-          <label class="dispatch-target">目标车辆
-            <select :value="selected" @change="selectTruck(($event.target as HTMLSelectElement).value as TruckId)">
-              <option v-for="id in TRUCK_IDS" :key="id" :value="id">{{ id }}</option>
-            </select>
-          </label>
-          <div class="vehicle-speed" aria-label="当前车速">
-            <strong>{{ status.speedKmh }}</strong> <span>km/h</span>
-          </div>
-        </div>
-        <template v-if="connection(dispatch) === 'live'">
-          <FieldDrivePanel
-            v-if="fieldDriveEnabled && target?.truck_id === 'DEMO-01' && target.online"
-            :truck-id="target.truck_id"
-            data-drive-ui
-          />
-          <p v-else class="keyboard" role="status">{{ selected }} · 实车接管不可用</p>
-        </template>
-        <section v-else aria-labelledby="control-heading" data-drive-ui>
-          <div class="control-heading">
-            <h2 id="control-heading">驾驶来源</h2>
-            <span role="status">{{ driveLabels[selectedDriving.source] }}</span>
-          </div>
-          <p v-if="target?.task" class="keyboard">当前任务 {{ taskStatusLabel(target.task.status) }}</p>
-          <p v-if="selectedDriving.reason" class="keyboard" role="status">{{ pauseLabels[selectedDriving.reason] }}</p>
-          <p v-if="selectedDriving.source === 'manual'" class="keyboard">接管剩余 {{ selectedDriving.remainingSeconds }} 秒</p>
-          <button v-if="selectedDriving.source === 'manual'" type="button" class="take-control" @click="releaseControl">交还车辆</button>
-          <button v-else ref="controlButton" type="button" class="take-control" :disabled="!!error || !selectedDriving.allowed" @click="takeControl">接管车辆</button>
-          <button v-if="selectedDriving.source === 'paused'" type="button" class="reset" :disabled="!!error || !selectedDriving.allowed" @click="viewport?.resumeAutomatic()">恢复自动驾驶</button>
-          <button v-if="selectedDriving.source === 'automatic'" type="button" class="reset" :disabled="!!error" @click="viewport?.pauseAutomatic()">暂停自动驾驶</button>
-          <div v-if="status.mode !== 'observe'" class="interaction">
-            <button
-              type="button"
-              :disabled="status.interaction !== 'board' && status.interaction !== 'exit'"
-              aria-describedby="interaction-hint"
-              @click="interact"
-            >
-              {{ status.mode === 'drive' ? '下车' : '上车' }}
-            </button>
-            <p id="interaction-hint">{{ interactionHints[status.interaction] }}</p>
-          </div>
-          <p id="world-keyboard" class="keyboard">
-            <template v-if="status.mode === 'walk'">W A S D / 方向键移动 · E 上车 · Esc 交还</template>
-            <template v-else-if="status.mode === 'drive'">W 前进 · S 倒车 · A / D 转向 · 空格刹车 · E 下车 · Esc 交还</template>
-            <template v-else>接管后点击场景即可用键盘驾驶。</template>
+      </div>
+      <div v-if="!error" class="zoom overlay">
+        <button aria-label="放大" title="放大" :disabled="lensZoom === MAX_LENS_ZOOM" @click="adjustView(1.25)">
+          <MapIcon name="plus" />
+        </button>
+        <span v-if="lensZoom !== null" class="magnification">{{ Number(lensZoom.toFixed(2)) }}×</span>
+        <button aria-label="缩小" title="缩小" :disabled="lensZoom === 1" @click="adjustView(0.8)">
+          <MapIcon name="minus" />
+        </button>
+        <button :aria-label="resetLabel" :title="resetLabel" @click="adjustView()"><MapIcon name="reset" /></button>
+      </div>
+      <article v-if="inspectedItem && !showItems" class="map-card overlay" role="status">
+        <header>
+          <MapIcon :name="inspectedItem.icon" /><strong>{{ inspectedItem.label }}</strong>
+          <button title="关闭" aria-label="关闭详情" @click="inspect(null)"><MapIcon name="close" /></button>
+        </header>
+        <template v-if="inspectedItem.icon === 'truck'">
+          <p v-if="inspectedTruck">
+            {{ inspectedTruck.telemetry_source.kind === 'local_sample' ? '本机样例' : inspectedTruck.online ? '在线' : '离线' }}
+            · {{ taskStatusLabel(inspectedTruck.task?.status) }} · 输出 {{ inspectedTruck.telemetry.SpeedPct ?? '—' }}%
           </p>
-        </section>
-        <section aria-labelledby="cruise-heading">
-          <h2 id="cruise-heading">电子围栏</h2>
-          <p v-if="zoneFeedback" class="keyboard" role="status">{{ zoneFeedback }}</p>
-          <p class="keyboard" role="status">场景限速 {{ sceneStatus.speedLimitPct }}% · {{ sceneStatus.zones.map((id) => zoneById(id)?.label).join(' / ') || '围栏外' }}</p>
-        </section>
-        <section aria-labelledby="camera-heading" data-drive-ui>
-          <h2 id="camera-heading">观察视角</h2>
-          <div class="view-buttons">
-            <button
-              v-for="item in views"
-              :key="item.id"
-              type="button"
-              :aria-pressed="view === item.id"
-              :disabled="!!error"
-              @click="selectView(item.id)"
-            >
-              {{ item.label }}
-            </button>
-          </div>
-          <button
-            class="reset"
-            type="button"
-            :disabled="!!error || view !== 'overview'"
-            @click="viewport?.resetOverview()"
-          >
-            重置全局视角
-          </button>
-        </section>
-        <DispatchPanel :selected="selected" :state="dispatch" :api="api"
+          <p v-else>等待车辆数据</p>
+          <p v-if="inspected !== selected">当前目标 {{ selected }} · 仅查看车况</p>
+          <button v-else-if="!error && status.mode !== 'walk'" class="inline-link" @click="selectView('follow')"><MapIcon name="follow" />跟随车辆</button>
+        </template>
+        <template v-else-if="inspectedZone">
+          <p>{{ zoneRules[inspectedZone.kind] }} {{ inspectedZone.speedLimitPct ? inspectedZone.speedLimitPct + '%' : '' }}</p>
+          <p>服务端区内车辆 · {{ zoneVehicles }}</p>
+        </template>
+        <template v-else>
+          <p>仿真作业员 · {{ status.mode === 'walk' ? '步行操作中' : '地面待命' }}</p>
+          <p>{{ status.mode === 'walk' ? interactionHints[status.interaction] : '在仿真驾控中接管车辆，停车下车后可步行。' }}</p>
+        </template>
+      </article>
+      <div v-if="selectedDriving.reason === 'interlock'" class="viewport-alert" role="alert">{{ selected }} · 安全联锁</div>
+      <div class="view-dock overlay" aria-label="观察视角">
+        <button v-for="item in views" :key="item.id" :aria-pressed="view === item.id"
+          :disabled="!!error" @click="selectView(item.id)">
+          <MapIcon :name="item.id" />{{ item.label }}
+        </button>
+      </div>
+      <div v-if="!error" class="viewport-hint">
+        <template v-if="view === 'overview'"><MapIcon name="mouse" />点选对象查看详情 · 拖动旋转 · 滚轮缩放 · 右键平移</template>
+        <template v-else-if="view === 'follow'">
+          <MapIcon name="follow" />跟随 {{ status.mode === 'walk' ? '作业员' : selected }} · 拖动环绕 · 滚轮或双指缩放
+        </template>
+        <template v-else>
+          {{ selected }} · 模拟平板{{ view === 'cabin' ? '前摄 · 驾驶舱' : '后摄 · 道路' }} · 滚轮或双指变焦
+        </template>
+      </div>
+    </section>
+
+    <aside class="controls" aria-label="场景控制" data-drive-ui>
+      <div class="fleet-select" aria-label="目标车辆">
+        <button v-for="id in TRUCK_IDS" :key="id" :aria-pressed="selected === id" :disabled="pinned && id !== selected"
+          @click="inspect(id)"><MapIcon name="truck" />{{ id }}</button>
+      </div>
+      <div class="panel-tabs" aria-label="车辆工具">
+        <button v-for="tab in panels" :key="tab.id" :aria-pressed="panel === tab.id"
+          :disabled="pinned && tab.id !== 'drive'" @click="panel = tab.id">
+          <MapIcon :name="tab.icon" />{{ tab.label }}
+          <i v-if="tab.id === 'alerts' && dispatch.timeline.length">{{ dispatch.timeline.length }}</i>
+        </button>
+      </div>
+      <div ref="details" class="details">
+        <template v-if="panel === 'overview'">
+          <TruckOverview v-if="target" :truck="target" :scene="sceneStatus" :live="live" :speed="status.speedKmh"
+            :connected="dispatch.connection === 'online'" :driving="driveLabels[selectedDriving.source]">
+            <p v-if="selected === 'DEMO-01' && zoneFeedback" class="keyboard" role="status">{{ zoneFeedback }}</p>
+          </TruckOverview>
+          <p v-else role="status">{{ selected }} · 等待车辆数据</p>
+        </template>
+        <div v-show="panel === 'drive'">
+          <template v-if="live">
+            <FieldDrivePanel
+              v-if="handoff && target?.online"
+              :truck-id="target.truck_id"
+              @pinned="fieldPinned = $event"
+              data-drive-ui
+            />
+            <p v-else class="keyboard" role="status">{{ selected }} · 实车接管不可用</p>
+          </template>
+          <section v-else aria-labelledby="control-heading" data-drive-ui>
+            <div class="control-heading">
+              <h2 id="control-heading">驾驶来源</h2>
+              <span role="status">{{ driveLabels[selectedDriving.source] }}</span>
+            </div>
+            <p class="keyboard">{{ selected }} · 场景速度 {{ status.speedKmh }} km/h · {{ taskStatusLabel(target?.task?.status) }}</p>
+            <p v-if="selectedDriving.reason" class="keyboard" role="status">{{ pauseLabels[selectedDriving.reason] }}</p>
+            <p v-if="selectedDriving.source === 'manual'" class="keyboard">接管剩余 {{ selectedDriving.remainingSeconds }} 秒</p>
+            <button v-if="selectedDriving.source === 'manual'" type="button" class="take-control" @click="releaseControl">交还车辆</button>
+            <button v-else ref="controlButton" type="button" class="take-control" :disabled="!!error || !selectedDriving.allowed" @click="takeControl"><MapIcon name="cabin" />接管车辆</button>
+            <button v-if="selectedDriving.source === 'paused'" type="button" class="reset" :disabled="!!error || !selectedDriving.allowed" @click="viewport?.resumeAutomatic()">恢复自动驾驶</button>
+            <button v-if="selectedDriving.source === 'automatic'" type="button" class="reset" :disabled="!!error" @click="viewport?.pauseAutomatic()">暂停自动驾驶</button>
+            <div v-if="status.mode !== 'observe'" class="interaction">
+              <button
+                type="button"
+                :disabled="status.interaction !== 'board' && status.interaction !== 'exit'"
+                aria-describedby="interaction-hint"
+                @click="interact"
+              >
+                {{ status.mode === 'drive' ? '下车' : '上车' }}
+              </button>
+              <p id="interaction-hint">{{ interactionHints[status.interaction] }}</p>
+            </div>
+            <p id="world-keyboard" class="keyboard">
+              <template v-if="status.mode === 'walk'">W A S D / 方向键移动 · E 上车 · Esc 交还</template>
+              <template v-else-if="status.mode === 'drive'">W 前进 · S 倒车 · A / D 转向 · 空格刹车 · E 下车 · Esc 交还</template>
+              <template v-else>接管后点击场景即可用键盘驾驶。</template>
+            </p>
+          </section>
+        </div>
+        <DispatchPanel :selected="selected" :state="dispatch" :api="api" :panel="panel" :handoff="handoff"
           :mapped-here="(selected === 'DEMO-01' && connection(dispatch) === 'mock' && sceneStatus.zones.includes('LOAD_ZONE')) || (demo?.zones.includes('LOAD_ZONE') ?? false)"
           @locate="locateAlert" />
-        <p v-if="unmappedAlert" class="operation-feedback" role="status">此历史告警没有可用的场景坐标。</p>
-      </aside>
-    </div>
+        <p v-if="panel === 'alerts' && unmappedAlert" class="operation-feedback" role="status">此历史告警没有可用的场景坐标。</p>
+      </div>
+    </aside>
   </main>
 </template>
