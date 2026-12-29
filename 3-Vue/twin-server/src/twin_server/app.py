@@ -192,9 +192,16 @@ def create_app(
         payload["camera_facing"] = camera_facing
         return await asyncio.to_thread(service.heartbeat, truck_id, payload, ts)
 
+    def require_expected_mode(request: Request) -> None:
+        expected = request.headers.get("X-SmartMine-Expected-Mode")
+        if expected is not None and expected != service.mode:
+            raise ApiError("CONFLICT", "事件目标模式与孪生服务不一致",
+                           {"expected_mode": expected, "actual_mode": service.mode})
+
     @app.post("/api/v1/trucks/{truck_id}/events")
     async def post_event(truck_id: str, request: Request):
         require_truck(truck_id)
+        require_expected_mode(request)
         body = await _read_object(request)
         event = validate_detection_event(body, truck_id=truck_id)
         status, response_body = await asyncio.to_thread(service.handle_event, truck_id, event)
@@ -216,6 +223,7 @@ def create_app(
     @app.post("/api/v1/trucks/{truck_id}/geofence-events")
     async def geofence_event(truck_id: str, request: Request):
         require_truck(truck_id)
+        require_expected_mode(request)
         body = await _read_object(request)
         zone = body.get("zone")
         if zone not in GEOFENCE_ZONES:

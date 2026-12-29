@@ -717,6 +717,8 @@ MQTT 命令和 CAN 帧最终落到同一组车端状态。Android 和大屏显�
 - mock 和 live 两种模式的端点、字段和状态码完全相同，差别只在遥测从哪来、命令是否真的到达实车。`mode` 字段出现在 `health` 和 `fleet` 的响应里。
 - 服务自身不做鉴权，只在本机或可信局域网内使用。401 和 403 都来自 IoTDA 上游，见 [11](#11-错误码表)。
 
+Vue 开放矿区的模拟告警和场景围栏请求在 [6.5](#65-ai-检测事件上报-post-apiv1truckstruck_idevents) 和 [6.6](#66-围栏事件上报-post-apiv1truckstruck_idgeofence-events) 附带请求头 `X-SmartMine-Expected-Mode: mock`。孪生服务校验其值等于当前模式，模式不匹配时在记录事件或下发命令前返回 `409 CONFLICT`，`error.details` 包含 `expected_mode` 和 `actual_mode`。请求头可选，现有车机和现场事件客户端可继续使用原请求。
+
 ### 6.2 端点清单
 
 | 方法 | 路径 | 用途 | 调用方 |

@@ -100,7 +100,7 @@ export function createTwinApi(options: TwinApiOptions = {}) {
     } catch (cause) {
       throw new TwinApiError(
         'NETWORK_ERROR',
-        '无法连接孪生服务，请确认 twin-server 已启动',
+        init.signal?.reason?.name === 'TimeoutError' ? '等待孪生服务响应超时' : '无法连接孪生服务，请确认 twin-server 已启动',
         0,
         { cause: cause instanceof Error ? cause.message : String(cause) },
       )
@@ -129,12 +129,13 @@ export function createTwinApi(options: TwinApiOptions = {}) {
     return payload as T
   }
 
-  function post<T>(path: string, body: unknown): Promise<T> {
-    return request<T>(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+  function post<T>(path: string, body: unknown, options: {
+    expectedMode?: 'mock'
+    signal?: AbortSignal
+  } = {}): Promise<T> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (options.expectedMode) headers['X-SmartMine-Expected-Mode'] = options.expectedMode
+    return request<T>(path, { method: 'POST', headers, body: JSON.stringify(body), signal: options.signal })
   }
 
   const truckPath = (truckId: TruckId, suffix: string) =>
@@ -190,7 +191,7 @@ export function createTwinApi(options: TwinApiOptions = {}) {
         service_id: 'SmartCockpit',
         command_name: commandName,
         paras,
-      })
+      }, { signal: AbortSignal.timeout(25_000) })
     },
 
     simulateHelmetAlert(): Promise<unknown> {
@@ -204,11 +205,15 @@ export function createTwinApi(options: TwinApiOptions = {}) {
         frame_source: 'sample',
         occurred_at: new Date().toISOString(),
         debounce: { confirm_frames: 3, cooldown_ms: 3000, suppressed_count: 0 },
-      })
+      }, { expectedMode: 'mock' })
     },
 
-    reportGeofence(truckId: TruckId, event: GeofenceEventRequest): Promise<GeofenceResponse> {
-      return post<GeofenceResponse>(truckPath(truckId, 'geofence-events'), event)
+    reportGeofence(
+      truckId: TruckId,
+      event: GeofenceEventRequest,
+      options?: { expectedMode: 'mock'; signal?: AbortSignal },
+    ): Promise<GeofenceResponse> {
+      return post<GeofenceResponse>(truckPath(truckId, 'geofence-events'), event, options)
     },
   }
 }
