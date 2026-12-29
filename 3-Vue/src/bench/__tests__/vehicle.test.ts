@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyBenchCommand, benchEnvironment, createBench, stepBench, stopBench } from './vehicle'
+import { applyBenchCommand, benchEnvironment, createBench, stepBench, stopBench } from '../vehicle'
 
 const arm = { name: 'CarEnable', paras: { armed: true } } as const
 const drive = { name: 'VehicleMotion', paras: { throttle: -60, steer: 50, duration_ms: 800 } } as const
