@@ -179,3 +179,44 @@ def test_stop_after_handoff_readback_prevents_grant(tmp_path, monkeypatch):
     assert send(client, "local", "approve", request_id=request).status_code == 409
     assert board.owner == "none"
     assert [fields["action"] for _, fields in board.calls[first_approval_call:]] == ["status", "revoke", "status"]
+
+
+def test_renew_reuses_a_recent_vehicle_receipt_but_queries_after_it_ages(tmp_path, monkeypatch):
+    from twin_server import drive
+
+    now = 1.0
+    monkeypatch.setattr(drive, "monotonic", lambda: now)
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    lease = send(client, "local", "claim_local").json()["lease_id"]
+
+    now += 0.5
+    first = len(board.calls)
+    assert send(client, "local", "renew", lease_id=lease).status_code == 200
+    assert [fields["action"] for _, fields in board.calls[first:]] == ["renew"]
+    assert board.calls[-1][1]["valid_until_ms"] == 21500
+
+    now += 0.8
+    first = len(board.calls)
+    assert send(client, "local", "renew", lease_id=lease).status_code == 200
+    assert [fields["action"] for _, fields in board.calls[first:]] == ["status", "renew"]
+
+
+def test_release_confirms_parking_if_the_lease_expires_during_revoke(tmp_path, monkeypatch):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    lease = send(client, "local", "claim_local").json()["lease_id"]
+    create_command = board.create_command
+
+    def expire_before_revoke(request):
+        if request.body.paras["action"] == "revoke":
+            board._stop()
+            return SimpleNamespace(command_id="revoke", response={"result_code": 2})
+        return create_command(request)
+
+    monkeypatch.setattr(board, "create_command", expire_before_revoke)
+    assert send(client, "other", "release", lease_id=lease).status_code == 403
+    released = send(client, "local", "release", lease_id=lease)
+    assert released.status_code == 200
+    assert released.json()["owner"] == "none"
+    assert released.json()["MotorArmed"] is False

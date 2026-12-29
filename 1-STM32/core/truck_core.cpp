@@ -372,7 +372,7 @@ ResultCode TruckCore::applyDrive(const DriveRequest &request)
         }
         driveOwner_ = request.owner;
         std::memcpy(driveLease_, request.lease.data(), sizeof(driveLease_));
-        driveDeadline_ = now_ + kDriveWindowMs;
+        driveDeadline_ = now_ + kParkedDriveLeaseMs;
         driveSeq_ = request.seq;
         return ResultCode::Executed;
     }
@@ -382,11 +382,16 @@ ResultCode TruckCore::applyDrive(const DriveRequest &request)
     Command command;
     ResultCode result;
     switch (request.action) {
-    case DriveAction::Arm:
+    case DriveAction::Arm: {
+        const bool wasParked = !motorArmed_;
         command.kind = CommandKind::CarEnable;
         command.armed = true;
         result = applyCommand(command, now_, true);
+        if (result == ResultCode::Executed && wasParked) {
+            driveDeadline_ = now_ + kDriveWindowMs;
+        }
         break;
+    }
     case DriveAction::Move:
         command.kind = CommandKind::VehicleMotion;
         command.throttle = request.throttle;
@@ -398,7 +403,7 @@ ResultCode TruckCore::applyDrive(const DriveRequest &request)
         }
         break;
     case DriveAction::Renew:
-        driveDeadline_ = now_ + kDriveWindowMs;
+        driveDeadline_ = now_ + (motorArmed_ ? kDriveWindowMs : kParkedDriveLeaseMs);
         result = ResultCode::Executed;
         break;
     default: return ResultCode::Rejected;

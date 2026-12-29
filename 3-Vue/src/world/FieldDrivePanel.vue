@@ -45,7 +45,7 @@ async function exchange(body?: Action, keepalive = false): Promise<DriveState> {
     cache: 'no-store',
     redirect: 'error',
     keepalive,
-    signal: keepalive ? undefined : AbortSignal.timeout(body?.action === 'release' ? 5500 : 1400),
+    signal: keepalive ? undefined : AbortSignal.timeout(5500),
   })
   const data = await response.json()
   if (!response.ok) throw new Error(data.error?.message ?? '实车控制请求失败')

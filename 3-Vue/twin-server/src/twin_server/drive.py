@@ -15,7 +15,8 @@ from .errors import ApiError, require_command_confirmation, validation_error
 from .live import LiveBackend
 
 TRUCK_ID = "DEMO-01"
-LEASE_MS = 1500
+COMMAND_WINDOW_MS = 1500
+RECENT_RECEIPT_SECONDS = 0.7
 UINT32 = (1 << 32) - 1
 
 
@@ -49,6 +50,7 @@ class DriveController:
         self.last_decision: tuple[str, str, str] | None = None
         self.stop_pending = False
         self.stop_lock = Lock()
+        self.last_readback: tuple[float, dict[str, Any]] | None = None
 
     def authenticate(self, truck_id: str, authorization: str, *, secure: bool) -> DriveOperator:
         if truck_id != TRUCK_ID:
@@ -78,6 +80,7 @@ class DriveController:
         return self.exchange({"action": "status"})
 
     def exchange(self, paras: dict[str, Any]) -> dict[str, Any]:
+        started = monotonic()
         outcome = self.backend.send_command(TRUCK_ID, "DriveControl", paras, datetime.now(timezone.utc))
         require_command_confirmation(outcome, TRUCK_ID, "DriveControl")
         reply = outcome.response_paras or {}
@@ -98,7 +101,16 @@ class DriveController:
                 (reply["last_seq"] != paras["seq"] or reply["boot_epoch"] != paras["boot_epoch"]))
         ):
             raise ApiError("IOTDA_ERROR", "车端控制权回执不匹配")
+        with self.state_lock:
+            if self.last_readback is None or started >= self.last_readback[0]:
+                self.last_readback = (started, reply)
         return reply
+
+    def recent_readback(self) -> dict[str, Any] | None:
+        with self.state_lock:
+            if self.last_readback and monotonic() - self.last_readback[0] < RECENT_RECEIPT_SECONDS:
+                return self.last_readback[1]
+        return None
 
     def send(self, reply: dict[str, Any], action: str, **fields: Any) -> dict[str, Any]:
         if reply["last_seq"] >= UINT32:
@@ -108,7 +120,7 @@ class DriveController:
             "boot_epoch": reply["boot_epoch"],
             "generation": reply["generation"],
             "seq": reply["last_seq"] + 1,
-            "valid_until_ms": (reply["uptime_ms"] + LEASE_MS) & UINT32,
+            "valid_until_ms": (reply["uptime_ms"] + COMMAND_WINDOW_MS) & UINT32,
             **fields,
         })
 
@@ -149,6 +161,7 @@ class DriveController:
         with self.state_lock:
             self.interruption += 1
             self.lease = self.pending = None
+            self.last_readback = None
             self.stop_pending = True
             interruption = self.interruption
         with self.stop_lock:
@@ -202,7 +215,7 @@ class DriveController:
         if not self.transition_lock.acquire(blocking=False):
             raise ApiError("CONFLICT", "该车的控制操作正在处理")
         try:
-            return self.view(operator, self.query())
+            return self.view(operator, self.recent_readback() or self.query())
         finally:
             self.transition_lock.release()
 
@@ -234,6 +247,21 @@ class DriveController:
             self.pending = None
         return accepted
 
+    def release(self, lease: Lease, reply: dict[str, Any]) -> dict[str, Any]:
+        if (reply["lease_id"], reply["boot_epoch"], reply["generation"]) == (
+            lease.lease_id, lease.epoch, lease.generation
+        ):
+            try:
+                reply = self.send(reply, "revoke")
+            except ApiError as error:
+                if error.code != "VEHICLE_REJECTED":
+                    raise
+                reply = self.query()
+        if reply["owner"] != "none" or reply["boot_epoch"] != lease.epoch or reply["generation"] <= lease.generation:
+            raise ApiError("CONFLICT", "车端尚未确认交还控制权")
+        self.wait_for_locked_readback(reply)
+        return reply
+
     def execute(self, operator: DriveOperator, body: dict[str, Any]) -> dict[str, Any]:
         action = validate_action(body)
         if action == "stop":
@@ -254,10 +282,12 @@ class DriveController:
                                           "left": reply["left"], "right": reply["right"]})
             return self.view(operator, reply)
         except ApiError as error:
-            if error.status_code >= 500:
+            if error.status_code >= 500 or error.code == "VEHICLE_REJECTED":
                 with self.state_lock:
-                    self.lease = self.pending = None
-                    self.stop_pending = True
+                    self.last_readback = None
+                    if error.status_code >= 500:
+                        self.lease = self.pending = None
+                        self.stop_pending = True
             self.audit(operator, action, {"result": "failed", "error": error.code})
             raise
         finally:
@@ -267,10 +297,11 @@ class DriveController:
         with self.state_lock:
             starting = self.interruption
             self.check_interruption(starting)
-        reply = self.query()
+        recent = self.recent_readback() if action in ("arm", "motion", "renew", "release") else None
+        reply = recent or self.query()
         with self.state_lock:
             self.check_interruption(starting)
-            lease = self.current_lease(reply)
+            lease = self.lease if action == "release" else self.current_lease(reply)
             pending = self.pending
             if pending and monotonic() >= pending.deadline:
                 pending = self.pending = None
@@ -322,9 +353,7 @@ class DriveController:
         with self.state_lock:
             self.check_interruption(starting)
         if action == "release":
-            parked = self.send(reply, "revoke")
-            self.wait_for_locked_readback(parked)
-            return parked
+            return self.release(lease, reply)
         if action == "motion":
             return self.send(reply, action, lease_id=lease.lease_id, throttle=body["throttle"],
                              steer=body["steer"], duration_ms=body["duration_ms"])

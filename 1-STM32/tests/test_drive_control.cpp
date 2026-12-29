@@ -83,6 +83,28 @@ TEST(managed_stop_invalidates_queued_grant_and_interlock_resists_legacy_clear)
     CHECK_EQ(port.outputs().leftWheel.powerPct, 0);
 }
 
+TEST(managed_drive_switches_from_parked_to_armed_lease)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0, true, 42);
+    core.setCloudSubscribed(true, 0);
+
+    CHECK_EQ(send(core, 10, 1, 0, "grant", grant("local")), ResultCode::Executed);
+    CHECK_EQ(send(core, 3000, 2, 0, "renew", kLease), ResultCode::Executed);
+    CHECK_EQ(send(core, 6100, 3, 0, "arm", kLease), ResultCode::Executed);
+    CHECK_EQ(send(core, 7500, 4, 0, "arm", kLease), ResultCode::Executed);
+    CHECK_EQ(send(core, 7550, 5, 0, "motion", move(30)), ResultCode::Executed);
+    CHECK_EQ(port.outputs().leftWheel.powerPct, 30);
+    core.tick(7600);
+    CHECK_EQ(port.outputs().leftWheel.powerPct, 0);
+    CHECK(port.outputs().lampMask & static_cast<uint8_t>(Lamp::Lock));
+    CHECK_EQ(send(core, 7601, 6, 0, "renew", kLease), ResultCode::Rejected);
+
+    CHECK_EQ(send(core, 7610, 6, 1, "grant", grant("dispatcher")), ResultCode::Executed);
+    CHECK_EQ(send(core, 12610, 7, 1, "arm", kLease), ResultCode::Rejected);
+}
+
 TEST(managed_drive_wrap_and_fail_closed_epoch)
 {
     FakePort port;
