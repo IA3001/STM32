@@ -36,7 +36,7 @@ export interface CommandResult {
 
 export async function readBenchStatus(): Promise<Record<Mode, BenchStatus | null>> {
   const response = await fetch('/api/can/status')
-  if (!response.ok) throw new Error('无法读取台架状态。')
+  if (!response.ok) throw new Error('无法读取 CAN 状态。')
   return response.json()
 }
 

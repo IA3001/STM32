@@ -25,7 +25,7 @@ CAN 台架(Python) ──USB-CAN──▶ STM32；STM32 ──USART1 心跳─�
 | M4 | 命令回执 | STM32 → IoTDA → 调用方 | MQTT | [2.3](#23-命令公共规则) |
 | M5 | CAN 三帧 | CAN 台架 → STM32 | 扩展帧 500 kbit/s | [3](#3-can-扩展帧协议) |
 | M6 | 串口心跳回执 | STM32 → CAN 台架 | USART1 115200 | [3.6](#36-串口心跳回执) |
-| M7 | 台架本地 HTTP | CanBench 网页 ↔ Python 台架 | HTTP/JSON | [3.7](#37-can-台架本地-http-api) |
+| M7 | CAN 工具本地 HTTP | CAN 测试网页 ↔ Python 工具 | HTTP/JSON | [3.7](#37-can-测试工具本地-http-api) |
 | M8 | 服务健康、车机心跳 | Android → 孪生服务 | HTTP | [6.3](#63-健康检查-get-apiv1health)、[6.4](#64-车机心跳-post-apiv1truckstruck_idheartbeat) |
 | M9 | AI 检测事件 `DetectionEvent` | Android → 孪生服务 | HTTP | [6.5](#65-ai-检测事件上报-post-apiv1truckstruck_idevents)、[9](#9-ai-检测事件-detectionevent) |
 | M10 | 围栏进出事件 | Vue → 孪生服务 | HTTP | [6.6](#66-围栏事件上报-post-apiv1truckstruck_idgeofence-events)、[8](#8-电子围栏与命中策略) |
@@ -421,7 +421,7 @@ Content-Type: application/json
 
 ### 3.5 非法帧处理
 
-MQTT 命令和 CAN 帧进入同一个核心状态机，后到者覆盖先到者。设备不发送 CAN 帧，默认构建是静默监听。
+MQTT 命令和 CAN 帧进入同一个核心状态机，后到者覆盖先到者。STM32 使用 500 kbit/s 正常模式，由 CAN 控制器为收到的有效帧提供总线 ACK。固件的 CAN 业务接口接收控制帧，执行回执通过 USART1 心跳返回。
 
 | 情况 | 处理 |
 | --- | --- |
@@ -449,7 +449,7 @@ heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 last_frame=1ABCD
 
 台架在独占的隔离总线上比对发送前后的心跳：`can_rx` 和对应命令计数各加 1（32 位回绕），其他可见命令计数不变，且 `last_frame` 等于所发帧（旧版氛围灯用 `last_ambient`）。任一条件不能归属到本次发送时，不确认；例如 `can_rx` 增加而对应计数不变，不能证明本次执行。超时、复位或计数断点后的迟到心跳不得用于确认重试，恢复边界见 [CAN 台架说明](../1-STM32/can-simulator/README.md#回读暂停与恢复由现场人员操作)。
 
-### 3.7 CAN 台架本地 HTTP API
+### 3.7 CAN 测试工具本地 HTTP API
 
 `python can_tool.py serve` 在 `http://127.0.0.1:8765/` 提供服务，只接受同源请求（校验 `Host` 与 `Origin`），请求体是不超过 256 字节的 JSON。v0.1 的结果字段全部保留，`status` 仍是 `simulated`、`adapter_accepted`、`firmware_confirmed`、`confirmation_failed`、`error` 之一。请求体里的 `mode` 是设备模式（`virtual` 或 `hardware`），所以 0x1ABCDE03 的模式参数改名为 `actuator_mode`。虚拟模式只更新软件里的状态，不模拟看门狗。台架网页的表单和 CLI 子命令（新增动力、执行器两条，参数名由 #9 自定）都发同样的请求体，CLI 打印的结果 JSON 与下面的响应同形，方便脚本核对。
 

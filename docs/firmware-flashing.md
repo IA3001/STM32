@@ -82,21 +82,11 @@ notepad .\include\deployment_config.local.h
 
 ### 默认固件
 
-默认固件使用静默监听模式，产物在 `build/`：
+固件的 CAN 使用 500 kbit/s 正常模式，可直接应答 USB-CAN。产物在 `build/`。
 
 ```powershell
 .\build.ps1
 ```
-
-### 台架 ACK 固件
-
-当台架上只有 CAN 适配器和 STM32，需要由 STM32 提供总线 ACK 时使用独立的 `build-bench/`：
-
-```powershell
-.\build.ps1 -BenchCanAck
-```
-
-默认固件和台架 ACK 固件不能混用 HEX。烧录时要传入与构建时相同的选项。
 
 ### 自定义构建目录
 
@@ -132,12 +122,6 @@ What if: Performing the operation "Program, verify and reset STM32F103ZET6 via S
 
 ```powershell
 .\flash.ps1
-```
-
-### 台架 ACK 固件
-
-```powershell
-.\flash.ps1 -BenchCanAck
 ```
 
 ### 自定义构建目录
@@ -179,7 +163,7 @@ $backup = (Join-Path (Get-Location) 'backup-before-flash.bin').Replace('\', '/')
 烧录完成后打开板载调试串口，参数为 115200、8N1。复位后至少记录下面几类证据：
 
 1. 启动行中出现 `STM32F103ZET6 boot`。
-2. CAN 自检出现 `can loopback: ok`。默认固件应显示 `can listen: 500 kbit/s silent`，台架 ACK 固件应显示 `can listen: 500 kbit/s bench ACK`。
+2. CAN 自检出现 `can loopback: ok`。CAN 正常启动时显示 `can listen: 500 kbit/s normal`。
 3. 每秒心跳持续输出，格式包含 `can_rx`、`ambient_cmds` 和 `last_ambient`。
 4. 配置了 IoTDA 时，等待 `cloud: Wi-Fi connected` 和 `cloud: IoTDA online, subscribed`。
 
@@ -188,7 +172,6 @@ $backup = (Join-Path (Get-Location) 'backup-before-flash.bin').Replace('\', '/')
 | 字段 | 记录内容 |
 | --- | --- |
 | 提交或版本 | `git rev-parse --short HEAD` 的结果 |
-| 固件类型 | 默认或台架 ACK |
 | HEX 路径 | 实际烧录文件的完整路径 |
 | 探针 | ST-Link 型号和序列号（如果可得） |
 | 串口 | COM 号、115200、8N1 |
@@ -223,7 +206,7 @@ $env:STM32_OPENOCD = 'C:\tools\openocd\bin\openocd.exe'
 
 ### 烧录后行为与预期固件不一致
 
-检查构建和烧录是否使用同一组参数。默认固件使用 `build/`，台架 ACK 固件使用 `build-bench/`，自定义目录必须在两个命令中都传入相同的 `-BuildDir`。
+检查构建和烧录是否使用同一组参数。默认构建目录是 `build/`。使用自定义目录时，在两个命令中都传入相同的 `-BuildDir`。
 
 ## 11. 最小可复现流程
 

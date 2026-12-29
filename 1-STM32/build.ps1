@@ -1,19 +1,16 @@
 [CmdletBinding()]
 param(
-    [switch]$BenchCanAck,
     [string]$BuildDir
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'stm32-paths.ps1')
 
-$paths = Get-Stm32Paths -BenchCanAck:$BenchCanAck -BuildDir $BuildDir
+$paths = Get-Stm32Paths -BuildDir $BuildDir
 $cmake = (Get-Command cmake -CommandType Application -TotalCount 1).Source
-$ack = if ($BenchCanAck) { 'ON' } else { 'OFF' }
 $configure = @(
     '-S', $paths.Source, '-B', $paths.Build
     '-DCMAKE_BUILD_TYPE=MinSizeRel'
-    "-DMINING_TRUCK_BENCH_CAN_ACK=$ack"
 )
 
 <# 已配置的构建目录会记录所用的生成器和编译器。 #>
@@ -60,7 +57,6 @@ try {
     $env:Path = $previousPath
 }
 
-Write-Host "Bench CAN ACK: $ack"
 foreach ($extension in 'elf', 'hex', 'map') {
     $artifact = Get-Item -LiteralPath (Join-Path $paths.Build "mining_truck.$extension")
     Write-Host $artifact.FullName

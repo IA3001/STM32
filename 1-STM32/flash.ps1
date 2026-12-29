@@ -1,6 +1,5 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [switch]$BenchCanAck,
     [string]$BuildDir,
     [ValidatePattern('^[A-Za-z0-9_-]+$')]
     [string]$ProbeSerial
@@ -8,7 +7,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'stm32-paths.ps1')
-$paths = Get-Stm32Paths -BenchCanAck:$BenchCanAck -BuildDir $BuildDir
+$paths = Get-Stm32Paths -BuildDir $BuildDir
 $image = Join-Path $paths.Build 'mining_truck.hex'
 if (!(Test-Path -LiteralPath $image -PathType Leaf)) {
     throw "Firmware not found: $image. Run build.ps1 or build.bat with the same options first."
