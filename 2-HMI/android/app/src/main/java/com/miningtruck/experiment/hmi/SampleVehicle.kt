@@ -1,7 +1,7 @@
 package com.miningtruck.experiment.hmi
 
 /**
- * 离线样例模式下的本地车辆状态模拟，按契约 4.1 的车端语义响应五条命令。
+ * 离线样例按契约 4.1 的车端语义模拟车辆控制。
  */
 internal class SampleVehicleGateway(initial: VehicleTelemetry) : VehicleGateway {
     var telemetry: VehicleTelemetry = initial
@@ -31,7 +31,16 @@ internal class SampleVehicleGateway(initial: VehicleTelemetry) : VehicleGateway 
                     safetyHold = alarmMode,
                     motorArmed = if (alarmMode) false else telemetry.motorArmed,
                     speedPct = if (alarmMode) 0 else telemetry.speedPct,
+                    buzzerActive = command.alarm || telemetry.buzzerEnabled == true,
+                    buzzerAlarmActive = command.alarm,
                 )
+            }
+            is VehicleCommand.BuzzerControl -> {
+                telemetry = telemetry.copy(
+                    buzzerEnabled = command.enabled,
+                    buzzerActive = command.enabled || telemetry.buzzerAlarmActive == true,
+                )
+                return GatewayResult.Success(CommandReceipt.Confirmed)
             }
             is VehicleCommand.EdgePolicy -> telemetry
         }

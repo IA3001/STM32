@@ -188,7 +188,7 @@ TEST(dht11_invalid_checksum_keeps_the_previous_valid_reading_and_bad_humidity_is
 }
 
 
-TEST(five_smartcockpit_commands_dispatch_through_the_core_and_echo_their_receipts)
+TEST(smartcockpit_commands_dispatch_through_the_core_and_echo_their_receipts)
 {
     using namespace smartmine;
     using smartmine::test::FakePort;
@@ -232,10 +232,16 @@ TEST(five_smartcockpit_commands_dispatch_through_the_core_and_echo_their_receipt
     CHECK_EQ(ambient.code, smartmine::ResultCode::Executed);
     CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"on":false}})");
 
+    const CommandOutcome buzzer = core.onCommand(
+        "buzzer", R"({"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":true}})", 51);
+    CHECK_EQ(buzzer.commandName, "BuzzerControl");
+    CHECK_EQ(buzzer.code, ResultCode::Executed);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"enabled":true}})");
+
     core.onLightSample(20, 60);
     const ClimateSample climate{true, 450, 56};
     core.onClimateSample(climate, 70);
     core.reportProperties(75);
     CHECK_EQ(port.lastReport(),
-             R"({"services":[{"service_id":"SmartCockpit","properties":{"Temp":45.0,"Humi":56,"LightPct":20,"AmbientOn":false,"MotorArmed":true,"SpeedPct":40,"FanPct":100,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":13}}]})");
+             R"({"services":[{"service_id":"SmartCockpit","properties":{"Temp":45.0,"Humi":56,"LightPct":20,"AmbientOn":false,"MotorArmed":true,"SpeedPct":40,"FanPct":100,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":13,"BuzzerEnabled":true,"BuzzerActive":true,"BuzzerAlarmActive":false}}]})");
 }

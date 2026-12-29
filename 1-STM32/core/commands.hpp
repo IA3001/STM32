@@ -1,6 +1,6 @@
 #pragma once
 
-// SmartCockpit 五条下行命令的校验与回执序列化，规则见契约 2.3–2.8。
+// SmartCockpit 下行命令的校验与回执序列化，规则见契约 2。
 // CAN 帧（契约 3）解码后也产出同一个 Command，和 MQTT 命令进入同一状态机。
 
 #include <cstdint>
@@ -15,7 +15,7 @@ enum class ActuatorMode : uint8_t { Idle = 0, Load = 1, Dump = 2, Alarm = 3 };
 enum class ResultCode :uint8_t { Executed = 0, Invalid = 1, Rejected = 2 };
 
 enum class CommandKind :uint8_t {
-    AmbientStrip, CarEnable, VehicleMotion, ActuatorAction, EdgePolicy,
+    AmbientStrip, CarEnable, VehicleMotion, ActuatorAction, EdgePolicy, BuzzerControl,
 };
 
 // 契约 2.8 的 EdgePolicy：三个参数整体替换。上电默认三项全开、限速 100%。
@@ -36,11 +36,12 @@ struct Command {
     ActuatorMode mode = ActuatorMode::Idle;  // ActuatorAction
     bool alarm = false;      // ActuatorAction
     EdgePolicy policy;       // EdgePolicy
+    bool buzzerEnabled = false;  // BuzzerControl
 };
 
 // onCommand() 的返回值，供链路层写日志；回执报文本身经端口下发。
 struct CommandOutcome {
-    std::string_view commandName;  // 报文里不是五条命令之一时为空
+    std::string_view commandName;  // 无法识别命令时为空
     ResultCode code = ResultCode::Invalid;
     bool ambientOn = false;  // 仅 AmbientStrip 执行成功时用于兼容原串口日志
 };

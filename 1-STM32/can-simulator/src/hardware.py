@@ -10,14 +10,16 @@ import time
 DEVICE_TYPE = 4
 DEVICE_INDEX = 0
 CAN_CHANNEL = 0
-MAX_HEARTBEAT_LINE_BYTES = 256
+MAX_HEARTBEAT_LINE_BYTES = 320
 HEARTBEAT = re.compile(rb"heartbeat can_rx=(\d+) ambient_cmds=(\d+) last_ambient=(none|[0-9A-F]{8}#[0-9A-F]{2})\r?\n")
 EXTENDED_HEARTBEAT = re.compile(
     rb"heartbeat can_rx=(\d+) ambient_cmds=(\d+) motor_cmds=(\d+) actuator_cmds=(\d+) "
     rb"(?:alarm=(?P<alarm>0|1) )?last_frame=(?P<last_frame>none|[0-9A-F]{8}#(?:[0-9A-F]{2}|[0-9A-F]{6}|[0-9A-F]{8}))"
     rb"(?: motor_armed=(?P<motor_armed>0|1) safety_hold=(?P<safety_hold>0|1)"
     rb" left=(?P<left>-?\d+) right=(?P<right>-?\d+) beeper=(?P<beeper>0|1)"
-    rb" mode=(?P<mode>IDLE|LOAD|DUMP|ALARM)(?: motion_only=(?P<motion_only>0|1))?)?\r?\n"
+    rb" mode=(?P<mode>IDLE|LOAD|DUMP|ALARM)(?: motion_only=(?P<motion_only>0|1))?)?"
+    rb"(?: buzzer_cmds=(?P<buzzer_cmds>\d+) buzzer_enabled=(?P<buzzer_enabled>0|1)"
+    rb" buzzer_active=(?P<buzzer_active>0|1) buzzer_alarm_active=(?P<buzzer_alarm_active>0|1))?\r?\n"
 )
 
 
@@ -166,11 +168,12 @@ def read_heartbeat(
                 report = {"can_rx": int(match[1]), "ambient_cmds": int(match[2]),
                           "motor_cmds": int(match[3]), "actuator_cmds": int(match[4]),
                           "last_frame": match.group("last_frame").decode("ascii")}
-                for name in ("alarm", "motor_armed", "safety_hold", "beeper", "motion_only"):
+                for name in ("alarm", "motor_armed", "safety_hold", "beeper", "motion_only",
+                             "buzzer_enabled", "buzzer_active", "buzzer_alarm_active"):
                     value = match.group(name)
                     if value is not None:
                         report[name] = bool(int(value))
-                for name in ("left", "right"):
+                for name in ("left", "right", "buzzer_cmds"):
                     value = match.group(name)
                     if value is not None:
                         report[name] = int(value)

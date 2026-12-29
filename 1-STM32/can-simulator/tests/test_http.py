@@ -44,6 +44,7 @@ def test_same_origin_required_for_all_commands_and_status(request_can):
         ("ambient", {"state": "off"}),
         ("motion", {"armed": True, "throttle": 60, "steer": 0, "ttl_100ms": 5}),
         ("actuator", {"actuator_mode": "ALARM", "alarm": True, "speed_limit_pct": 40}),
+        ("buzzer", {"enabled": True}),
         ("hold/start", {"throttle": 40, "steer": 0}),
         ("hold/renew", {"id": "old-hold"}),
         ("hold/release", {"id": "old-hold"}),
@@ -114,6 +115,44 @@ def test_virtual_actuator_applies_limit_and_latches_alarm(request_can):
     state = request_can("status")[1]["virtual"]
     assert (state["armed"], state["throttle"], state["steer"]) == (False, 0, 0)
     assert request_can("motion", motion)[1]["throttle"] == 40
+
+
+def test_virtual_buzzer_preserves_motion_and_actuator_state(request_can):
+    assert request_can("actuator", {"actuator_mode": "LOAD", "alarm": False, "speed_limit_pct": 40})[0] == HTTPStatus.OK
+    assert request_can("motion", {"armed": True, "throttle": 60, "steer": 20, "ttl_100ms": 5})[0] == HTTPStatus.OK
+
+    for invalid in (1, 0, "on", None):
+        assert request_can("buzzer", {"enabled": invalid})[0] == HTTPStatus.BAD_REQUEST
+    assert request_can("status")[1]["virtual"]["buzzer_active"] is False
+
+    for enabled in (True, True, False, False):
+        status, result = request_can("buzzer", {"enabled": enabled})
+        assert status == HTTPStatus.OK
+        assert result["status"] == "simulated"
+        assert result["frame"] == {"id": "1ABCDE04", "extended": True, "bitrate": 500000,
+                                   "dlc": 1, "data": "01" if enabled else "00"}
+        assert result["buzzer_enabled"] is enabled
+        assert result["buzzer_active"] is enabled
+        assert result["buzzer_alarm_active"] is False
+        current = request_can("status")[1]["virtual"]
+        assert current["buzzer_active"] is enabled
+        assert (current["armed"], current["throttle"], current["steer"]) == (True, 40, 20)
+        assert (current["actuator_mode"], current["speed_limit_pct"]) == ("LOAD", 40)
+
+
+def test_virtual_manual_off_leaves_alarm_sounding_until_cleared(request_can):
+    assert request_can("buzzer", {"enabled": True})[0] == HTTPStatus.OK
+    alarm = {"actuator_mode": "ALARM", "alarm": True, "speed_limit_pct": 40}
+    assert request_can("actuator", alarm)[0] == HTTPStatus.OK
+    status, result = request_can("buzzer", {"enabled": False})
+    assert status == HTTPStatus.OK
+    assert (result["buzzer_enabled"], result["buzzer_active"], result["buzzer_alarm_active"]) == (False, True, True)
+    current = request_can("status")[1]["virtual"]
+    assert (current["actuator_mode"], current["armed"]) == ("ALARM", False)
+    assert request_can("actuator", alarm | {"actuator_mode": "IDLE", "alarm": False})[0] == HTTPStatus.OK
+    current = request_can("status")[1]["virtual"]
+    assert (current["buzzer_enabled"], current["buzzer_active"], current["buzzer_alarm_active"]) == (False, False, False)
+    assert current["armed"] is False
 
 
 def wait_for_hold(request, operation, phase):

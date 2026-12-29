@@ -8,6 +8,7 @@ internal enum class VehicleCommandKind {
     CarEnable,
     VehicleMotion,
     ActuatorAction,
+    BuzzerControl,
     EdgePolicy,
 }
 
@@ -58,6 +59,11 @@ internal sealed interface VehicleCommand {
         override val paras: Map<String, Any> = mapOf("mode" to mode.name, "alarm" to alarm)
     }
 
+    data class BuzzerControl(val enabled: Boolean) : VehicleCommand {
+        override val kind = VehicleCommandKind.BuzzerControl
+        override val paras: Map<String, Any> = mapOf("enabled" to enabled)
+    }
+
     data class EdgePolicy(
         val autoHeadlight: Boolean,
         val autoFan: Boolean,
@@ -93,6 +99,10 @@ internal fun commandReadbackForSample(command: VehicleCommand, reading: VehicleT
             command.throttle == 0 -> reading.speedPct == 0
             reading.speedPct == 0 -> return R.string.command_readback_motion_not_observed
             else -> (reading.speedPct > 0) == (command.throttle > 0)
+        }
+        is VehicleCommand.BuzzerControl -> {
+            val enabled = reading.buzzerEnabled ?: return R.string.command_readback_unavailable
+            enabled == command.enabled
         }
         else -> true
     }

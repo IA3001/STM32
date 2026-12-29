@@ -37,6 +37,7 @@ def test_hello_carries_mode_and_trucks_like_fleet(ws_twin):
     assert set(hello["data"]["trucks"][0]["telemetry"]) == {
         "Temp", "Humi", "LightPct", "AmbientOn", "MotorArmed",
         "SpeedPct", "FanPct", "ActuatorMode", "SafetyHold", "LampMask",
+        "BuzzerEnabled", "BuzzerActive", "BuzzerAlarmActive",
     }
 
 

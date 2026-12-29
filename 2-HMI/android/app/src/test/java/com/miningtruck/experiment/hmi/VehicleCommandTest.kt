@@ -27,7 +27,7 @@ class VehicleCommandTest {
     }
 
     @Test
-    fun `五条命令序列化为契约规定的 SmartCockpit 报文`() {
+    fun `车辆命令序列化为契约规定的 SmartCockpit 报文`() {
         assertEquals(
             mapOf(
                 "service_id" to "SmartCockpit",
@@ -63,6 +63,14 @@ class VehicleCommandTest {
         assertEquals(
             mapOf(
                 "service_id" to "SmartCockpit",
+                "command_name" to "BuzzerControl",
+                "paras" to mapOf("enabled" to true),
+            ),
+            VehicleCommand.BuzzerControl(true).payload(),
+        )
+        assertEquals(
+            mapOf(
+                "service_id" to "SmartCockpit",
                 "command_name" to "EdgePolicy",
                 "paras" to mapOf(
                     "auto_headlight" to true,
@@ -71,6 +79,37 @@ class VehicleCommandTest {
                 ),
             ),
             VehicleCommand.EdgePolicy(true, true, 40).payload(),
+        )
+    }
+
+    @Test
+    fun `关闭蜂鸣器核对布尔回执和手动请求回读 即使告警仍在鸣响`() {
+        val command = VehicleCommand.BuzzerControl(false)
+        val mapper = ObjectMapper()
+        fun receipt(enabledJson: String) = CommandReceipts.judge(
+            command,
+            mapper.readValue(
+                """{"response":{"result_code":0,"paras":{"enabled":$enabledJson}}}""",
+                CreateCommandResponse::class.java,
+            ),
+        )
+
+        assertEquals(CommandReceipt.Confirmed, receipt("false"))
+        assertEquals(CommandReceipt.Unconfirmed, receipt("true"))
+        assertEquals(CommandReceipt.Unconfirmed, receipt("0"))
+        val alarm = sampleTelemetry.first().copy(
+            buzzerEnabled = false,
+            buzzerActive = true,
+            buzzerAlarmActive = true,
+        )
+        assertEquals(R.string.command_readback_confirmed, commandReadbackForSample(command, alarm))
+        assertEquals(
+            R.string.command_readback_mismatch,
+            commandReadbackForSample(command, alarm.copy(buzzerEnabled = true)),
+        )
+        assertEquals(
+            R.string.command_readback_unavailable,
+            commandReadbackForSample(command, alarm.copy(buzzerEnabled = null)),
         )
     }
 

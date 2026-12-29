@@ -12,6 +12,9 @@ PROPERTIES = {
     "ActuatorMode",
     "SafetyHold",
     "LampMask",
+    "BuzzerEnabled",
+    "BuzzerActive",
+    "BuzzerAlarmActive",
 }
 
 

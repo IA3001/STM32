@@ -59,7 +59,7 @@ class TruckPage(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         hold_action = self.path.removeprefix(HOLD_API) if self.path.startswith(HOLD_API) else None
-        if (self.path not in ("/api/can/ambient", "/api/can/motion", "/api/can/actuator")
+        if (self.path not in ("/api/can/ambient", "/api/can/motion", "/api/can/actuator", "/api/can/buzzer")
                 and hold_action not in ("start", "renew", "release", "status")):
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown command endpoint."})
             return
@@ -94,6 +94,8 @@ class TruckPage(SimpleHTTPRequestHandler):
                 result = truck.set_motion(*(command.get(field) for field in (
                     "armed", "throttle", "steer", "ttl_100ms",
                 )))
+            elif self.path == "/api/can/buzzer":
+                result = truck.set_buzzer(command.get("enabled"))
             else:
                 result = truck.set_actuator(*(command.get(field) for field in (
                     "actuator_mode", "alarm", "speed_limit_pct",
@@ -131,6 +133,9 @@ def main():
     actuator.add_argument("alarm", choices=("on", "off"))
     actuator.add_argument("speed_limit_pct", type=int, help="20..100 percent")
     add_hardware_options(actuator)
+    buzzer = commands.add_parser("buzzer", help="Set the manual buzzer request and print JSON.")
+    buzzer.add_argument("state", choices=("on", "off"))
+    add_hardware_options(buzzer)
     commands.add_parser("demo", help="Run off/on against one virtual truck and print JSON.")
     commands.add_parser("find-port", help="Find a serial port that emits an STM32 heartbeat.")
     serve = commands.add_parser("serve", help="Serve the built Vue page on localhost.")
@@ -168,6 +173,8 @@ def main():
                 result = truck.set_ambient(args.state)
             elif args.command == "motion":
                 result = truck.set_motion(args.armed == "armed", args.throttle, args.steer, args.ttl_100ms)
+            elif args.command == "buzzer":
+                result = truck.set_buzzer(args.state == "on")
             else:
                 result = truck.set_actuator(args.actuator_mode, args.alarm == "on", args.speed_limit_pct)
         except ValueError as error:

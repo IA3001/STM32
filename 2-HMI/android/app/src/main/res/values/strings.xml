@@ -93,6 +93,7 @@
     <string name="command_section_power">动力</string>
     <string name="command_section_motion">行驶</string>
     <string name="command_section_actuator">装卸与告警</string>
+    <string name="command_section_buzzer">蜂鸣器</string>
     <string name="command_section_policy">边缘策略</string>
     <string name="command_idle">暂无执行回执</string>
     <string name="command_waiting">等待车辆确认…</string>
@@ -105,7 +106,7 @@
     <string name="command_forbidden">IAM 身份缺少命令下发权限</string>
     <string name="command_http_status">%1$s（HTTP %2$d）</string>
     <string name="command_readback_idle">暂无车端回读</string>
-    <string name="command_readback_pending">云端已回执，等待 STM32 属性回读</string>
+    <string name="command_readback_pending">等待 STM32 属性回读</string>
     <string name="command_readback_no_fresh_sample">尚无新的 STM32 属性可核对</string>
     <string name="command_readback_confirmed">STM32 属性回读与命令一致</string>
     <string name="command_readback_simulated">本地车辆模拟回读</string>
@@ -128,6 +129,14 @@
     <string name="actuator_dump">卸料 DUMP</string>
     <string name="actuator_alarm">声光告警 ALARM</string>
     <string name="actuator_idle">解除告警 IDLE</string>
+    <string name="buzzer_on">开启蜂鸣器</string>
+    <string name="buzzer_off">关闭蜂鸣器</string>
+    <string name="buzzer_readback">最近回读</string>
+    <string name="buzzer_simulated">模拟状态</string>
+    <string name="buzzer_alarm_active">告警鸣响中</string>
+    <string name="buzzer_active">鸣响中</string>
+    <string name="buzzer_inactive">已静音</string>
+    <string name="buzzer_unknown">状态未确认</string>
     <string name="policy_default">默认策略（全开 · 限速 100%）</string>
     <string name="policy_slow">坡道限速 40%</string>
     <string name="cloud_stale">暂无更新，显示上次采样</string>

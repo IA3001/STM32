@@ -235,9 +235,12 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
                         if (requestGeneration != generation) return@launch
                         applyReceipt(command, result.value)
                         if (result.value == CommandReceipt.Confirmed) {
-                            if (command is VehicleCommand.CarEnable || command is VehicleCommand.VehicleMotion) {
+                            if (command is VehicleCommand.CarEnable ||
+                                command is VehicleCommand.VehicleMotion ||
+                                command is VehicleCommand.BuzzerControl
+                            ) {
                                 commandReadbackJob = viewModelScope.launch {
-                                    pollPowerReadback(activeGateway, command, readbackAfter)
+                                    pollCommandReadback(activeGateway, command, readbackAfter)
                                 }
                             } else {
                                 val readback = readCommandReadback(activeGateway, command, readbackAfter)
@@ -503,13 +506,13 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         }
     }
 
-    private suspend fun pollPowerReadback(
+    private suspend fun pollCommandReadback(
         activeGateway: VehicleGateway,
         command: VehicleCommand,
         after: Instant,
     ) {
         var lastStatus = R.string.command_readback_no_fresh_sample
-        withTimeoutOrNull<Unit>(POWER_READBACK_TIMEOUT_MS) {
+        withTimeoutOrNull<Unit>(COMMAND_READBACK_TIMEOUT_MS) {
             while (true) {
                 when (val status = readCommandReadback(activeGateway, command, after)) {
                     R.string.command_readback_confirmed -> {
@@ -528,7 +531,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
                         }
                     }
                 }
-                delay(POWER_READBACK_INTERVAL_MS)
+                delay(COMMAND_READBACK_INTERVAL_MS)
             }
         }
         commandReadbackStatus = lastStatus
@@ -560,7 +563,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     private companion object {
         const val PREFS_NAME = "smartmine_config"
         const val HEARTBEAT_INTERVAL_MS = 5_000L
-        const val POWER_READBACK_TIMEOUT_MS = 4_000L
-        const val POWER_READBACK_INTERVAL_MS = 500L
+        const val COMMAND_READBACK_TIMEOUT_MS = 4_000L
+        const val COMMAND_READBACK_INTERVAL_MS = 500L
     }
 }

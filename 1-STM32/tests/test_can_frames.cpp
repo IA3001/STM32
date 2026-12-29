@@ -141,7 +141,8 @@ TEST(invalid_frames_are_atomic_and_do_not_refresh_the_motion_watchdog)
     CanFrame remote = canFrame(0x1ABCDE02, "00000001");
     remote.remote = true;
     const CanFrame invalid[] = {
-        standard, remote, canFrame(0x1ABCDE04, "00"),
+        standard, remote, canFrame(0x1ABCDE05, "00"),
+        canFrame(kBuzzerCanId, ""), canFrame(kBuzzerCanId, "0000"), canFrame(kBuzzerCanId, "02"),
         canFrame(0x1ABCDE01, ""), canFrame(0x1ABCDE01, "0000"), canFrame(0x1ABCDE01, "02"),
         canFrame(0x1ABCDE02, "013C00"), canFrame(0x1ABCDE02, "013C000500"),
         canFrame(0x1ABCDE02, "033C0005"), canFrame(0x1ABCDE02, "01960005"),
@@ -170,6 +171,9 @@ TEST(can_readback_preserves_the_old_ambient_line_and_counts_only_executed_frames
     CHECK_EQ(port.lastLine(),
              "heartbeat can_rx=0 ambient_cmds=0 last_ambient=none\r\n"
              "heartbeat can_rx=0 ambient_cmds=0 motor_cmds=0 actuator_cmds=0 alarm=0 last_frame=none "
+             "motor_armed=0 safety_hold=0 left=0 right=0 beeper=0 mode=IDLE motion_only=1 "
+             "buzzer_cmds=0 buzzer_enabled=0 buzzer_active=0 buzzer_alarm_active=0\r\n"
+             "heartbeat can_rx=0 ambient_cmds=0 motor_cmds=0 actuator_cmds=0 alarm=0 last_frame=none "
              "motor_armed=0 safety_hold=0 left=0 right=0 beeper=0 mode=IDLE motion_only=1\r\n");
     CHECK(core.onCanFrame(canFrame(0x1ABCDE01, "00"), 1));
     CHECK(!core.onCanFrame(canFrame(0x1ABCDE01, "02"), 2));
@@ -180,10 +184,13 @@ TEST(can_readback_preserves_the_old_ambient_line_and_counts_only_executed_frames
     CHECK_EQ(port.lastLine(),
              "heartbeat can_rx=5 ambient_cmds=1 last_ambient=1ABCDE01#00\r\n"
              "heartbeat can_rx=5 ambient_cmds=1 motor_cmds=1 actuator_cmds=1 alarm=1 last_frame=1ABCDE03#030128 "
+             "motor_armed=0 safety_hold=1 left=0 right=0 beeper=1 mode=ALARM motion_only=1 "
+             "buzzer_cmds=0 buzzer_enabled=0 buzzer_active=1 buzzer_alarm_active=1\r\n"
+             "heartbeat can_rx=5 ambient_cmds=1 motor_cmds=1 actuator_cmds=1 alarm=1 last_frame=1ABCDE03#030128 "
              "motor_armed=0 safety_hold=1 left=0 right=0 beeper=1 mode=ALARM motion_only=1\r\n");
 }
 
-TEST(can_readback_preserves_both_lines_as_counters_grow)
+TEST(can_readback_preserves_all_lines_as_counters_grow)
 {
     FakePort port;
     TruckCore core(port);
@@ -200,5 +207,44 @@ TEST(can_readback_preserves_both_lines_as_counters_grow)
     CHECK_EQ(port.lastLine(),
              "heartbeat can_rx=3000 ambient_cmds=1000 last_ambient=1ABCDE01#00\r\n"
              "heartbeat can_rx=3000 ambient_cmds=1000 motor_cmds=1000 actuator_cmds=1000 alarm=0 "
+             "last_frame=1ABCDE02#019C0005 motor_armed=1 safety_hold=0 left=-100 right=-100 beeper=0 mode=LOAD motion_only=1 "
+             "buzzer_cmds=0 buzzer_enabled=0 buzzer_active=0 buzzer_alarm_active=0\r\n"
+             "heartbeat can_rx=3000 ambient_cmds=1000 motor_cmds=1000 actuator_cmds=1000 alarm=0 "
              "last_frame=1ABCDE02#019C0005 motor_armed=1 safety_hold=0 left=-100 right=-100 beeper=0 mode=LOAD motion_only=1\r\n");
+}
+
+TEST(buzzer_can_only_controls_the_manual_request_and_reports_the_effective_state)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+
+    CHECK(core.onCanFrame(canFrame(kMotorCanId, "013C0005"), 1));
+    CHECK(core.onCanFrame(canFrame(kActuatorCanId, "010028"), 2));
+    CHECK(core.onCanFrame(canFrame(kBuzzerCanId, "01"), 3));
+    CHECK(port.outputs().beeperOn);
+    CHECK_EQ(port.outputs().leftWheel.powerPct, 40);
+    CHECK_EQ(port.outputs().lampMask, static_cast<uint8_t>(Lamp::Load));
+    core.tick(203);
+    CHECK(!port.outputs().beeperOn);
+    CHECK(core.onCanFrame(canFrame(kBuzzerCanId, "01"), 210));
+    CHECK(!port.outputs().beeperOn);
+    core.reportCanHeartbeat();
+    CHECK(port.lastLine().find("last_frame=1ABCDE04#01 motor_armed=1 safety_hold=0") != std::string::npos);
+    CHECK(port.lastLine().find("buzzer_cmds=2 buzzer_enabled=1 buzzer_active=1 buzzer_alarm_active=0") != std::string::npos);
+
+    CHECK(core.onCanFrame(canFrame(kActuatorCanId, "030128"), 211));
+    CHECK(port.outputs().beeperOn);
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK(core.onCanFrame(canFrame(kBuzzerCanId, "00"), 212));
+    CHECK(port.outputs().beeperOn);
+    CHECK_EQ(port.outputs().ambient, AmbientMode::HoldAllOn);
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    core.reportCanHeartbeat();
+    CHECK(port.lastLine().find("last_frame=1ABCDE04#00 motor_armed=0 safety_hold=1") != std::string::npos);
+    CHECK(port.lastLine().find("buzzer_cmds=3 buzzer_enabled=0 buzzer_active=1 buzzer_alarm_active=1") != std::string::npos);
+    CHECK(core.onCanFrame(canFrame(kActuatorCanId, "020028"), 213));
+    CHECK(!port.outputs().beeperOn);
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().lampMask, static_cast<uint8_t>(Lamp::Lock) | static_cast<uint8_t>(Lamp::Load));
 }

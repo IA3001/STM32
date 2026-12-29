@@ -12,11 +12,11 @@
 
 | 入口 | 负责什么 | 第一次运行 |
 | --- | --- | --- |
-| [1-STM32](1-STM32/README.md) | 战舰板固件、外设自治、CAN 三帧与设备侧 IoTDA | 先装工具链，跑宿主测试并构建固件；软件回归不烧录。需要写入实板时，按 [STM32 烧录教程](docs/firmware-flashing.md) 操作。 |
+| [1-STM32](1-STM32/README.md) | 战舰板固件、外设自治、CAN 控制帧与设备侧 IoTDA | 先装工具链，跑宿主测试并构建固件；软件回归不烧录。需要写入实板时，按 [STM32 烧录教程](docs/firmware-flashing.md) 操作。 |
 | [2-HMI](2-HMI/README.md) | Android 车况、车辆控制、三场景 ONNX 和孪生上报 | 在 Android Studio 打开 `2-HMI/android/`，用 JDK 17 和 Android SDK 36 构建；先用离线样例。 |
 | [3-Vue](3-Vue/README.md) | 矿区仿真、两车遥测、电子围栏与调度 | 先在 `3-Vue/twin-server/` 运行 `uv run --locked twin-server --mode mock`，再从 `3-Vue/` 启动大屏；单独启动大屏可离线仿真。 |
-| [CAN 测试工具](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器发送氛围灯、动力、装卸/告警与限速帧并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |
-| [跨端协议契约](docs/smartmine-contract.md) | IoTDA 物模型、CAN 三条扩展帧、孪生服务 REST 与 WebSocket、引脚分配和错误码的唯一事实来源 | 接 #3–#9 的任务前先读[按任务取用](docs/smartmine-contract.md#13-按任务取用)。改完契约运行 `python -I tools/check_contract.py`。 |
+| [CAN 测试工具](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器发送氛围灯、动力、蜂鸣器、装卸/告警与限速帧并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |
+| [跨端协议契约](docs/smartmine-contract.md) | IoTDA 物模型、CAN 扩展帧、孪生服务 REST 与 WebSocket、引脚分配和错误码的唯一事实来源 | 接 #3–#9 的任务前先读[按任务取用](docs/smartmine-contract.md#13-按任务取用)。改完契约运行 `python -I tools/check_contract.py`。 |
 
 ## 小组成果与演练
 
@@ -53,8 +53,8 @@ flowchart LR
 | 链路 | 现在能跑到哪一步 | 证据 |
 | --- | --- | --- |
 | Android → IoTDA → STM32 氛围灯 | 车机通过 SDK 下发 `SmartCockpit.AmbientStrip`，固件执行后按原请求编号回执。 | 平板的「车辆已确认」、串口处理日志和灯脚回读。[氛围灯接口与实板记录](docs/ambient-strip.md) |
-| Android → IoTDA 设备影子 | 读取 `SmartCockpit` 的 10 个车况属性及上报时间；v0.2 固件首次有效采样前省略温湿度。 | 现场以本组最新设备影子为准。车机和 Vue 的离线读数不是设备影子。 |
-| CAN 测试工具 → STM32 | CLI 和网页共用三条扩展帧；虚拟模式不向适配器发送，实板模式才接总线。 | `firmware_confirmed` 是匹配的串口执行回执；`adapter_accepted` 仅是适配器受理。[CAN 验收](1-STM32/can-simulator/README.md#验收记录) |
+| Android → IoTDA 设备影子 | 读取 `SmartCockpit` 车况属性及上报时间；v0.2 固件首次有效采样前省略温湿度。 | 现场以本组最新设备影子为准。车机和 Vue 的离线读数不是设备影子。 |
+| CAN 测试工具 → STM32 | CLI 和网页共用四条扩展帧；虚拟模式不向适配器发送，实板模式才接总线。 | `firmware_confirmed` 是匹配的串口执行回执；`adapter_accepted` 仅是适配器受理。[CAN 验收](1-STM32/can-simulator/README.md#验收记录) |
 | Vue → 孪生服务，Android → 孪生服务 | 大屏展示两车遥测、任务、围栏和告警；车机上报心跳及事件。默认 `mock` 不访问云端，`live` 由现场单独启用。 | [大屏启动与验收](3-Vue/README.md)；大屏内的驾驶和巡航不直接驱动实车。 |
 
 ### CAN 在哪一段

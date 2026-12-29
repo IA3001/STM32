@@ -62,8 +62,12 @@ def bench(monkeypatch, tmp_path):
 
 
 def heartbeat(rx, *, ambient=0, motor=0, actuator=0, alarm=False, frame="none",
-              armed=False, safety_hold=False, left=0, right=0, beeper=False, mode="IDLE", motion_only=None):
+              armed=False, safety_hold=False, left=0, right=0, beeper=False, mode="IDLE", motion_only=None,
+              buzzer=None, buzzer_enabled=False, buzzer_active=False, buzzer_alarm_active=False):
     capability = "" if motion_only is None else f" motion_only={int(motion_only)}"
+    if buzzer is not None:
+        capability += (f" buzzer_cmds={buzzer} buzzer_enabled={int(buzzer_enabled)}"
+                       f" buzzer_active={int(buzzer_active)} buzzer_alarm_active={int(buzzer_alarm_active)}")
     return (f"heartbeat can_rx={rx} ambient_cmds={ambient} motor_cmds={motor} "
             f"actuator_cmds={actuator} alarm={int(alarm)} last_frame={frame} "
             f"motor_armed={int(armed)} safety_hold={int(safety_hold)} left={left} right={right} "
@@ -88,6 +92,55 @@ def test_extended_serial_confirms_only_matching_frame_and_count(bench, command, 
     assert result["ok"] and result["adapter_accepted"]
     assert result["status"] == "firmware_confirmed"
     assert result["firmware"]["last_frame"] == shorthand
+
+
+def test_hardware_buzzer_parses_fragmented_receipt_and_ignores_pin_changes_before_confirmation(bench):
+    baseline = dict(alarm=True, buzzer=4294967295, buzzer_active=True, buzzer_alarm_active=True,
+                    motion_only=True, mode="ALARM", safety_hold=True, frame="1ABCDE04#01", buzzer_enabled=True)
+    compatibility = {**baseline, "buzzer": None}
+    bench.lines.extend([heartbeat(4294967295, beeper=True, **compatibility),
+                        heartbeat(4294967295, beeper=True, **baseline)])
+    receipt = heartbeat(0, beeper=False, **(baseline | {"buzzer": 0, "frame": "1ABCDE04#00", "buzzer_enabled": False}))
+    bench.after_send = [heartbeat(4294967295, beeper=False, **compatibility),
+                        heartbeat(4294967295, beeper=False, **baseline), receipt[:80], receipt[80:]]
+    truck = Truck(Path("fake.dll"), "fake-port")
+    result = truck.set_buzzer(False)
+    assert bench.frames == [(4, 0, 0, 1, 0x1ABCDE04, 1, 0, 1, b"\x00")]
+    assert result["status"] == "firmware_confirmed"
+    assert result["firmware"]["buzzer_cmds"] == 0
+    assert result["firmware"]["beeper"] is False
+    assert (result["buzzer_enabled"], result["buzzer_active"], result["buzzer_alarm_active"]) == (False, True, True)
+    assert truck.status()["buzzer_active"] is True
+
+
+def test_hardware_buzzer_rejection_preserves_last_confirmed_snapshot(bench):
+    truck = Truck(Path("fake.dll"), "fake-port")
+    baseline = heartbeat(0, buzzer=0)
+    enabled = heartbeat(1, buzzer=1, frame="1ABCDE04#01", buzzer_enabled=True, buzzer_active=True)
+    bench.lines.append(baseline)
+    bench.after_send = [enabled]
+    assert truck.set_buzzer(True)["status"] == "firmware_confirmed"
+    bench.lines.append(enabled)
+    bench.after_send = [heartbeat(2, buzzer=2, frame="1ABCDE04#00", buzzer_enabled=True, buzzer_active=True)]
+    mismatch = truck.set_buzzer(False)
+    assert mismatch["status"] == "confirmation_failed"
+    assert mismatch["firmware"] is None
+    assert mismatch["buzzer_enabled"] is True and truck.status()["buzzer_active"] is True
+    assert truck.set_buzzer(False)["transmit_attempted"] is False
+    assert len(bench.frames) == 2
+
+
+def test_hardware_buzzer_requires_new_heartbeat_when_verifying(bench):
+    truck = Truck(Path("fake.dll"), "fake-port")
+    bench.lines.append(heartbeat(0))
+    result = truck.set_buzzer(True)
+    assert not result["ok"] and not result["transmit_attempted"]
+    assert "更新固件" in result["error"]
+    assert truck.status()["buzzer_active"] is None
+    assert bench.frames == []
+    bench.lines.append(heartbeat(0))
+    bench.after_send = [heartbeat(1, ambient=1, frame="1ABCDE01#00")]
+    assert truck.set_ambient("off")["status"] == "firmware_confirmed"
 
 
 def test_extended_serial_exposes_the_execution_snapshot(bench):

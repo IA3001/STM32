@@ -139,7 +139,7 @@ TEST(rule_1_the_top_level_has_exactly_three_fields)
     CHECK_INVALID("{}");
 }
 
-TEST(rule_2_the_service_must_be_smartcockpit_and_the_command_one_of_the_five)
+TEST(rule_2_the_service_must_be_smartcockpit_and_the_command_supported)
 {
     CHECK_INVALID(R"({"service_id":"Other","command_name":"CarEnable","paras":{"armed":true}})");
     CHECK_INVALID(R"({"service_id":"smartcockpit","command_name":"CarEnable","paras":{"armed":true}})");
@@ -243,4 +243,44 @@ TEST(the_receipt_is_published_under_the_same_request_id_as_the_request)
     CHECK_EQ(port.receipts().size(), 2u);
     CHECK_EQ(port.receipts()[0].first, "A09-_z");
     CHECK_EQ(port.receipts()[1].first, "second-id");
+}
+
+TEST(buzzer_mqtt_requires_one_boolean_parameter)
+{
+    CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":1}})");
+    CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":"false"}})");
+    CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":true,"enabled":false}})");
+    CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":true,"mode":"IDLE"}})");
+    CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{}})");
+}
+
+TEST(buzzer_mqtt_returns_the_request_and_shares_the_manual_state_with_can)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+
+    constexpr auto enable = R"({"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":true}})";
+    constexpr auto disable = R"({"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":false}})";
+    CHECK_EQ(core.onCommand("buzzer-on", enable, 1).code, ResultCode::Executed);
+    CHECK_EQ(port.receipts().back().first, "buzzer-on");
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"enabled":true}})");
+    CHECK(port.outputs().beeperOn);
+
+    core.reportProperties(201);
+    CHECK(!port.outputs().beeperOn);
+    CHECK(port.lastReport().find(R"("BuzzerEnabled":true,"BuzzerActive":true,"BuzzerAlarmActive":false)") != std::string::npos);
+    CHECK_EQ(core.onCommand("duplicate", enable, 202).code, ResultCode::Executed);
+    CHECK(!port.outputs().beeperOn);
+    core.tick(501);
+    CHECK(port.outputs().beeperOn);
+    CHECK(core.onCanFrame(test::canFrame(kBuzzerCanId, "00"), 502));
+    CHECK(!port.outputs().beeperOn);
+
+    CHECK(core.onCanFrame(test::canFrame(kBuzzerCanId, "01"), 503));
+    CHECK(port.outputs().beeperOn);
+    CHECK_EQ(core.onCommand("buzzer-off", disable, 504).code, ResultCode::Executed);
+    CHECK_EQ(port.receipts().back().first, "buzzer-off");
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"enabled":false}})");
+    CHECK(!port.outputs().beeperOn);
 }

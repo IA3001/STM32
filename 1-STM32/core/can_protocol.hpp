@@ -18,6 +18,7 @@ struct CanFrame {
 constexpr uint32_t kAmbientCanId = 0x1ABCDE01;
 constexpr uint32_t kMotorCanId = 0x1ABCDE02;
 constexpr uint32_t kActuatorCanId = 0x1ABCDE03;
+constexpr uint32_t kBuzzerCanId = 0x1ABCDE04;
 
 struct AmbientCan {
     bool on;
@@ -50,5 +51,11 @@ struct ActuatorCan {
 
 std::optional<CanFrame> encodeCan(ActuatorCan command);
 std::optional<ActuatorCan> decodeActuatorCan(const CanFrame &frame);
+
+struct BuzzerCan {
+    bool enabled;
+};
+
+std::optional<BuzzerCan> decodeBuzzerCan(const CanFrame &frame);
 
 }  // namespace smartmine
