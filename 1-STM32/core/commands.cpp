@@ -35,6 +35,11 @@ bool parseAmbientStrip(std::string_view paras, Command &command)
     return parseBoolParas(paras, "on", command.on);
 }
 
+bool parseBuzzerControl(std::string_view paras, Command &command)
+{
+    return parseBoolParas(paras, "enabled", command.buzzerEnabled);
+}
+
 struct IntParam {
     std::string_view key;
     int min;
@@ -173,6 +178,7 @@ constexpr CommandSpec kCommands[] = {
     {"VehicleMotion", CommandKind::VehicleMotion, parseVehicleMotion},
     {"ActuatorAction", CommandKind::ActuatorAction, parseActuatorAction},
     {"EdgePolicy", CommandKind::EdgePolicy, parseEdgePolicy},
+    {"BuzzerControl", CommandKind::BuzzerControl, parseBuzzerControl},
 };
 
 const CommandSpec *findCommand(std::string_view name)
@@ -243,7 +249,7 @@ bool parseCommand(std::string_view jsonText, Command &command)
         }
         *slot = member.raw;
     }
-    // 规则 2：service_id 等于 SmartCockpit，command_name 是五条命令之一。
+    // 规则 2：service_id 等于 SmartCockpit，command_name 是支持的命令。
     // 原始文本带引号，所以数字、布尔或转义过的字符串都不会匹配。
     if (service != "\"SmartCockpit\"") {
         return false;
@@ -284,6 +290,10 @@ size_t formatReceipt(const Command &command, ResultCode code, char *out, size_t 
             length = std::snprintf(out, capacity,
                                    "{\"result_code\":0,\"paras\":{\"throttle\":%d,\"steer\":%d,\"duration_ms\":%d}}",
                                    command.throttle, command.steer, command.durationMs);
+            break;
+        case CommandKind::BuzzerControl:
+            length = std::snprintf(out, capacity, "{\"result_code\":0,\"paras\":{\"enabled\":%s}}",
+                                   command.buzzerEnabled ? "true" : "false");
             break;
         case CommandKind::EdgePolicy:
             length = std::snprintf(out, capacity,

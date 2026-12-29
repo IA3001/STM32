@@ -2,7 +2,7 @@
 
 车机用 Kotlin 和 Jetpack Compose 提供「驾驶视觉、车况总览、车辆控制、设置与连接」四个 Tab。宽屏左侧显示菜单，窄屏在底部显示菜单。实验 APK 使用独立包名 `com.miningtruck.experiment.hmi`，可以和 `course-archive` 标签中的课程版车机同时安装。
 
-上手顺序是先运行本地样例，再导入本组配置，最后与板子验收氛围灯和五条 `SmartCockpit` 命令、以及孪生服务心跳。相机和车内直连的分工见 [2-HMI 开发入口](../README.md)。
+上手顺序是先运行本地样例，再导入本组配置，最后和板子联调 `SmartCockpit` 命令及孪生服务心跳。相机和车内直连的分工见 [2-HMI 开发入口](../README.md)。
 
 ## 模块与通信
 
@@ -10,12 +10,12 @@
 车机设置 → 导入 deployment.local.properties → VehicleConfigStore（SharedPreferences）
 四页面 ↔ VehicleCloudViewModel ↔ VehicleGateway ↔ IotdaVehicleGateway ↔ 华为云 Java SDK
    │                            └─────────────↔ TwinClient ↔ 孪生服务 HTTP（心跳 / 事件 / health）
-   └─ 离线样例模式：SampleVehicle 按契约本地模拟五条命令
+   └─ 离线样例模式：SampleVehicle 按契约本地模拟车辆命令
 Java SDK ↔ HTTPS ↔ IoTDA（设备影子、设备命令、回执）
 IoTDA ↔ MQTT ↔ ESP8266 ↔ USART3 ↔ STM32 ↔ GPIO 灯效与车端状态
 ```
 
-Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入地址，两端以本组的完整设备 ID 对齐。车机通过应用侧 Java SDK `3.1.228` 的 `ShowDeviceShadow` 读取 `SmartCockpit` 影子的 10 个属性，通过 `CreateCommand` 下发五条命令（`AmbientStrip`、`CarEnable`、`VehicleMotion`、`ActuatorAction`、`EdgePolicy`），并按[契约 2.10](../../docs/smartmine-contract.md#210-应用侧调用与-iotda-错误)映射错误。升级 IoTDA SDK 时，重新验证平板上的鉴权、查询、命令和回执。 [华为云控制台取值指南](../../docs/iotda-console-guide.md#配置速查)
+Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入地址，两端以本组的完整设备 ID 对齐。车机通过应用侧 Java SDK `3.1.228` 的 `ShowDeviceShadow` 读取 `SmartCockpit` 影子的基础车况及可选蜂鸣器状态，通过 `CreateCommand` 下发命令，并按[契约 2.10](../../docs/smartmine-contract.md#210-应用侧调用与-iotda-错误)映射错误。升级 IoTDA SDK 时，重新验证平板上的鉴权、查询、命令和回执。 [华为云控制台取值指南](../../docs/iotda-console-guide.md#配置速查)
 
 ## 构建与运行
 
@@ -77,9 +77,9 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 | 测试类 | 验什么 |
 | --- | --- |
 | `VehicleConfigStoreTest`、`VehicleConfigImportTest` | `SharedPreferences` 键值存取、导入属性文件校验、清空后回到样例 |
-| `ShadowParserTest` | `SmartCockpit` 影子 10 个属性、首个采样前缺温湿度、字符串数值、越界与类型异常 |
-| `VehicleCommandTest` | 五条命令的契约报文与范围校验、`result_code` 与 `paras` 回显判定、超时、离线、拒绝与未确认 |
-| `SampleVehicleGatewayTest` | 离线样例对五条命令的状态模拟 |
+| `ShadowParserTest` | `SmartCockpit` 基础车况与可选蜂鸣器状态、首个采样前缺温湿度、字符串数值、越界与类型异常 |
+| `VehicleCommandTest` | 车辆命令的契约报文与范围校验、`result_code` 与 `paras` 回显判定、超时、离线、拒绝与未确认 |
+| `SampleVehicleGatewayTest` | 离线车辆控制与蜂鸣器告警优先的状态模拟 |
 | `TwinClientTest` | 本地 HTTP 测试服务上的 `health`、心跳（路径、请求体、任务解析、`scene_mode`/`camera_facing`）与 `DetectionEvent` 上报、非 2xx 错误包络与不可达 |
 | `YoloOnnxEngineTest` | 320×320 letterbox 几何与 RGB(114) 填充、`/255`、RGB→CHW 预处理；`[4+C,N]` 解码到原图坐标；逐类 NMS 与置信度排序 |
 | `VisionScenarioTest` | `HELMET` 头盔/裸头 IoU 去重与固定 `CRITICAL`；`ADAS` 框高法单目测距与 5/10/20 m 分级、近处加权；`DMS` 闭眼/手机/抽烟/缺安全带判定 |
@@ -92,7 +92,7 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 
 ## 连接本组的华为云 IoTDA
 
-同一个 APK 可供各组使用，各组分别导入自己的配置。请先在本组实例中创建产品、注册板子并记录完整设备 ID。 `SmartCockpit` 的 10 个属性与五条命令见[契约第 2 节](../../docs/smartmine-contract.md#2-iotda-物模型smartcockpit)。 [从零开通实例和创建产品](../../docs/iotda-console-guide.md#从零开通实例和创建产品)
+同一个 APK 可供各组使用，各组分别导入自己的配置。请先在本组实例中创建产品、注册板子并记录完整设备 ID。 `SmartCockpit` 属性与命令见[契约第 2 节](../../docs/smartmine-contract.md#2-iotda-物模型smartcockpit)。 [从零开通实例和创建产品](../../docs/iotda-console-guide.md#从零开通实例和创建产品)
 
 ### 平板导入什么，为什么有时限
 
@@ -173,7 +173,7 @@ IAM 用户管理页用于确认 IAM 用户名、密码和 IoTDA 权限；API 凭
 
 ## 车辆控制与回执
 
-导入本组配置后进入「车辆控制」，可下发五条 `SmartCockpit` 命令，本组 IAM 联调用户需要命令下发权限：
+导入本组配置后进入「车辆控制」。本组 IAM 联调用户需要 `SmartCockpit` 命令下发权限。
 
 | 分组 | 按钮与命令 | 契约 |
 | --- | --- | --- |
@@ -181,11 +181,14 @@ IAM 用户管理页用于确认 IAM 用户名、密码和 IoTDA 权限；API 凭
 | 动力 | 解锁动力 / 急停锁死 → `CarEnable` | [2.5](../../docs/smartmine-contract.md#25-carenable) |
 | 点动 | 前进 / 倒车 / 左转 / 右转 / 停车 → `VehicleMotion` | [2.6](../../docs/smartmine-contract.md#26-vehiclemotion) |
 | 装卸与告警 | 装料 / 卸料 / 声光告警 / 解除告警 → `ActuatorAction` | [2.7](../../docs/smartmine-contract.md#27-actuatoraction) |
+| 蜂鸣器 | 开启蜂鸣器 / 关闭蜂鸣器 → `BuzzerControl` | [物模型](../../docs/smartmine-contract.md#2-iotda-物模型smartcockpit) |
 | 边缘策略 | 默认策略 / 坡道限速 40% → `EdgePolicy` | [2.8](../../docs/smartmine-contract.md#28-edgepolicy) |
 
 车机只有在回执 `result_code` 为 JSON 整数 0 且 `paras` 与下发参数的键、值和类型完全相等时才显示「车辆已确认」。格式错误或回显不一致时显示未确认，不代表车辆未执行。`result_code` 为 1 或 2 显示「车辆拒绝执行（result_code=…）」；`IOTDA.014016` / `IOTDA.014112` 显示设备离线；`IOTDA.014111` 显示 20 秒无回执；HTTP 401/403/404 显示对应鉴权与设备错误。离线样例模式不连云端，由 `SampleVehicle` 按[契约 4.1](../../docs/smartmine-contract.md#41-安全锁运动看门狗与-safetyhold) 的车端语义在本地响应命令并回显，便于在没有板子时验证交互。
 
 动力命令收到 STM32 回执后，车机在后台查询新的属性采样，期间可以继续发送停车命令。短时前进后采到零速时显示「车况未采到短时运动」。验收时用同一设备 ID 核对平板提示、USART1 日志、IoTDA 属性和轮子的实物动作。
+
+实机蜂鸣器要求板子运行支持 `BuzzerControl` 的固件，IoTDA 产品模型包含该命令与 `BuzzerEnabled`、`BuzzerActive`、`BuzzerAlarmActive`。点按一次后，车辆控制页分别显示命令回执和新采样结果。手动关闭只清除手动鸣响，正式告警仍显示「告警鸣响中」。验收时在板子旁确认点开后循环发声、点关后停止。
 
 ## 驾驶视觉与视觉模型
 
@@ -225,12 +228,12 @@ IAM 用户管理页用于确认 IAM 用户名、密码和 IoTDA 权限；API 凭
 - [VehicleDashboard.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleDashboard.kt) 定义四个 Tab 和面板，用 `rememberSaveable` 保存当前页面；「驾驶视觉」包含 2×2 画面源控件、场景/模型配置、检测框叠加、告警横幅与相机权限流程。
 - [VisionController.kt](app/src/main/java/com/miningtruck/experiment/hmi/VisionController.kt) 编排视觉页：管理 2×2 画面源、样本/孪生帧与预览、加载 ONNX 会话、后台推理循环、告警横幅、本地声光提示与事件上报。
 - `vision/` 包：[YoloOnnxEngine.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/YoloOnnxEngine.kt)（预处理/解码/NMS）、[VisionScenario.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/VisionScenario.kt)（三场景规则与测距）、[VisionDebouncer.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/VisionDebouncer.kt)（防抖冷却）、[FrameSource.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/FrameSource.kt)（样本/相机/孪生双路帧）、[SourceSelection.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/SourceSelection.kt)（2×2 选择与识别配置状态）、[VisionPipeline.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/VisionPipeline.kt)（本地推理结果与事件构造）、[OnnxYoloSession.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/OnnxYoloSession.kt)（ONNX Runtime 适配）、[CameraXSupport.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/CameraXSupport.kt)（CameraX 绑定与旋转）、[AndroidVisionSupport.kt](app/src/main/java/com/miningtruck/experiment/hmi/vision/AndroidVisionSupport.kt)（资产加载、RGBA 解析、声光提示）。
-- [VehicleCloudViewModel.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleCloudViewModel.kt) 处理配置导入与持久化、影子读取、五条命令回执、样例模拟、心跳与事件上报。
+- [VehicleCloudViewModel.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleCloudViewModel.kt) 处理配置导入与持久化、影子读取、车辆命令回执、样例模拟、心跳与事件上报。
 - [VehicleConfig.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleConfig.kt) 定义 `VehicleConfig`、`KeyValueStore`、`VehicleConfigStore` 和属性文件校验。
 - [PrefsKeyValueStore.kt](app/src/main/java/com/miningtruck/experiment/hmi/PrefsKeyValueStore.kt) 用 `SharedPreferences` 实现 `KeyValueStore`。
 - [VehicleGateway.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleGateway.kt) 定义 `VehicleGateway` 抽象与结果类型；[IotdaVehicleGateway.kt](app/src/main/java/com/miningtruck/experiment/hmi/IotdaVehicleGateway.kt) 通过官方 SDK 查询影子和下发命令。
-- [ShadowParser.kt](app/src/main/java/com/miningtruck/experiment/hmi/ShadowParser.kt) 解析 `SmartCockpit` 影子的全部 10 个属性。
-- [VehicleCommand.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleCommand.kt) 定义五条命令的参数校验、契约报文与回执判定。
+- [ShadowParser.kt](app/src/main/java/com/miningtruck/experiment/hmi/ShadowParser.kt) 解析 `SmartCockpit` 基础车况和可选蜂鸣器状态。
+- [VehicleCommand.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleCommand.kt) 定义车辆命令的参数校验、契约报文与回执判定。
 - [TwinClient.kt](app/src/main/java/com/miningtruck/experiment/hmi/TwinClient.kt) 调用孪生服务的 `health`、心跳和 `DetectionEvent` 接口。
 - [SampleVehicle.kt](app/src/main/java/com/miningtruck/experiment/hmi/SampleVehicle.kt) 是离线样例模式下实现 `VehicleGateway` 的本地模拟；[VehicleSamples.kt](app/src/main/java/com/miningtruck/experiment/hmi/VehicleSamples.kt) 定义两条样例读数。
 - [strings.xml](app/src/main/res/values/strings.xml) 保存 UTF-8 界面文字和单位格式。

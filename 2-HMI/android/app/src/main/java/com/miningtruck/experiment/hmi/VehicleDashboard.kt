@@ -1076,6 +1076,30 @@ private fun ControlsPanel(cloud: VehicleCloudViewModel) {
         }
     }
     Panel {
+        Text(stringResource(R.string.command_section_buzzer), style = MaterialTheme.typography.titleMedium)
+        val reading = cloud.telemetry
+        val buzzerStatus = when {
+            reading?.buzzerAlarmActive == true -> R.string.buzzer_alarm_active
+            reading?.buzzerActive == true -> R.string.buzzer_active
+            reading?.buzzerActive == false -> R.string.buzzer_inactive
+            else -> R.string.buzzer_unknown
+        }
+        InfoLine(
+            stringResource(if (cloud.cloudMode) R.string.buzzer_readback else R.string.buzzer_simulated),
+            stringResource(buzzerStatus),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { cloud.sendCommand(VehicleCommand.BuzzerControl(true), R.string.buzzer_on) },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.buzzer_on)) }
+            OutlinedButton(
+                onClick = { cloud.sendCommand(VehicleCommand.BuzzerControl(false), R.string.buzzer_off) },
+                enabled = enabled,
+            ) { Text(stringResource(R.string.buzzer_off)) }
+        }
+    }
+    Panel {
         Text(stringResource(R.string.command_section_policy), style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(

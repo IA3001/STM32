@@ -12,6 +12,8 @@ import pytest
     (("motion", "armed", "-60", "-50", "3"), "1ABCDE02", "01C4CE03"),
     (("motion", "locked", "0", "0", "1"), "1ABCDE02", "00000001"),
     (("actuator", "ALARM", "on", "40"), "1ABCDE03", "030128"),
+    (("buzzer", "on"), "1ABCDE04", "01"),
+    (("buzzer", "off"), "1ABCDE04", "00"),
 ])
 def test_cli_encodes_same_frames_as_http(args, can_id, data):
     completed = run_cli(*args)

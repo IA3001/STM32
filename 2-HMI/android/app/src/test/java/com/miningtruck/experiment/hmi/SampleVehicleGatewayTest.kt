@@ -81,4 +81,29 @@ class SampleVehicleGatewayTest {
         )
         assertEquals(before, currentTelemetry())
     }
+
+    @Test
+    fun `手动蜂鸣器只改蜂鸣器状态并与告警请求独立`() {
+        gateway.telemetry = sampleTelemetry.last()
+        val initial = currentTelemetry()
+        val on = VehicleCommand.BuzzerControl(true)
+        val off = VehicleCommand.BuzzerControl(false)
+        assertEquals(CommandReceipt.Confirmed, send(on))
+        assertEquals(initial.copy(buzzerEnabled = true, buzzerActive = true), currentTelemetry())
+        assertEquals(CommandReceipt.Confirmed, send(on))
+        assertEquals(initial.copy(buzzerEnabled = true, buzzerActive = true), currentTelemetry())
+        assertEquals(CommandReceipt.Confirmed, send(off))
+        assertEquals(initial, currentTelemetry())
+
+        assertEquals(CommandReceipt.Confirmed, send(VehicleCommand.ActuatorAction(ActuatorMode.ALARM, true)))
+        val alarm = currentTelemetry()
+        assertEquals(true, alarm.buzzerAlarmActive)
+        assertEquals(true, alarm.buzzerActive)
+        assertEquals(CommandReceipt.Confirmed, send(on))
+        assertEquals(alarm.copy(buzzerEnabled = true), currentTelemetry())
+        assertEquals(CommandReceipt.Confirmed, send(off))
+        assertEquals(alarm, currentTelemetry())
+        assertEquals(CommandReceipt.Confirmed, send(VehicleCommand.ActuatorAction(ActuatorMode.IDLE, false)))
+        assertEquals(false, currentTelemetry().buzzerActive)
+    }
 }

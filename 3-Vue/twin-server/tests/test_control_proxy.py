@@ -39,6 +39,31 @@ def test_control_proxy_mock_applies_motion_and_echoes_paras(twin):
     assert demo["telemetry"]["MotorArmed"] is True
 
 
+def test_buzzer_control_is_idempotent_and_preserves_actuator_and_alarm_state(twin):
+    def telemetry():
+        return twin.get("/api/v1/fleet").json()["trucks"][0]["telemetry"]
+
+    assert _proxy(twin, command_name="ActuatorAction", paras={"mode": "LOAD", "alarm": False}).status_code == 200
+    before = telemetry()
+    for enabled in (True, True, False):
+        result = _proxy(twin, command_name="BuzzerControl", paras={"enabled": enabled})
+        assert result.status_code == 200
+        response = result.json()
+        assert response["response_paras"] == {"enabled": enabled}
+        assert response["execution"]["readback_status"] == "simulated"
+        assert response["execution"]["telemetry"] == telemetry()
+        assert telemetry() == {**before, "BuzzerEnabled": enabled, "BuzzerActive": enabled}
+
+    assert _proxy(twin, command_name="ActuatorAction", paras={"mode": "ALARM", "alarm": True}).status_code == 200
+    assert _proxy(twin, command_name="BuzzerControl", paras={"enabled": True}).status_code == 200
+    alarm = telemetry()
+    assert alarm["SafetyHold"] and alarm["BuzzerAlarmActive"]
+    assert _proxy(twin, command_name="BuzzerControl", paras={"enabled": False}).status_code == 200
+    assert telemetry() == {**alarm, "BuzzerEnabled": False}
+    assert _proxy(twin, command_name="ActuatorAction", paras={"mode": "IDLE", "alarm": False}).status_code == 200
+    assert not telemetry()["BuzzerActive"]
+
+
 @pytest.mark.parametrize(
     ("command_name", "paras", "values", "source", "delay_ms", "expected"),
     [
@@ -78,9 +103,13 @@ def test_control_proxy_mock_applies_motion_and_echoes_paras(twin):
             "CarEnable", {"armed": True},
             {"SpeedPct": 0, "MotorArmed": True, "SafetyHold": False}, "sim", 100, "simulated",
         ),
+        ("BuzzerControl", {"enabled": False},
+         {"BuzzerEnabled": False, "BuzzerActive": True, "BuzzerAlarmActive": True}, "iotda_shadow", 100, "confirmed"),
+        ("BuzzerControl", {"enabled": False}, {"BuzzerEnabled": True}, "iotda_shadow", 100, "mismatch"),
+        ("BuzzerControl", {"enabled": False}, {"BuzzerActive": False}, "iotda_shadow", 100, "pending"),
     ],
 )
-def test_power_readback_checks_freshness_source_and_values(
+def test_readback_checks_freshness_source_and_values(
     twin, monkeypatch, command_name, paras, values, source, delay_ms, expected
 ):
     service = twin.app.state.service
@@ -119,6 +148,9 @@ def test_invalid_command_parameters_return_validation_error(twin):
         {"command_name": "EdgePolicy", "paras": {"auto_headlight": True, "auto_fan": True, "speed_limit_pct": 10}},
         {"command_name": "CarEnable", "paras": {"armed": 1}},
         {"command_name": "CarEnable", "paras": {"armed": True, "extra": 1}},
+        {"command_name": "BuzzerControl", "paras": {"enabled": 1}},
+        {"command_name": "BuzzerControl", "paras": {"enabled": True, "alarm": False}},
+        {"command_name": "BuzzerControl", "paras": {}},
         {"service_id": "Other", "command_name": "CarEnable", "paras": {"armed": True}},
     ]
     for override in cases:

@@ -62,6 +62,8 @@ void handshake(TruckCore &core, uint32_t at)
     Iotda::poll(core, now);
     finishTx(core);
     CHECK(wire.size() >= 11);
+    CHECK(!wire.empty() &&
+          wire.back().find(R"("BuzzerEnabled":false,"BuzzerActive":false,"BuzzerAlarmActive":false)") != std::string::npos);
     CHECK(!wire.empty() && wire.back().find("/sys/properties/report") != std::string::npos);
 }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import type { CommandName, TimelineEntry, TruckId } from '../contracts'
+import { computed, reactive, ref, watch } from 'vue'
+import type { CommandName, TimelineEntry, Truck, TruckId } from '../contracts'
 import { TRUCK_IDS } from '../contracts'
 import { zoneById } from '../world/geofence'
 import { TwinApiError, type TwinApi } from './api'
@@ -27,6 +27,9 @@ const busy = ref(false)
 const confirmingRelease = ref(false)
 const feedback = ref('')
 const failure = ref(false)
+const buzzerFeedbackTruck = ref<TruckId | null>(null)
+const pendingBuzzerReadback = ref<{ completedAt: string; enabled: boolean } | null>(null)
+const previousBuzzerReadbacks = reactive(new Map<TruckId, Truck>())
 const online = computed(() => props.state.connection === 'online')
 const demo = computed(() => props.state.trucks.find((truck) => truck.truck_id === 'DEMO-01'))
 const current = computed(() => props.state.trucks.find((truck) => truck.truck_id === selected.value))
@@ -39,20 +42,58 @@ const canSend = computed(() => online.value && !busy.value)
 const fleetAvailable = computed(() => canSend.value && !!current.value)
 const demoOnline = computed(() => canSend.value && demo.value?.online === true)
 const selectedOnline = computed(() => canSend.value && current.value?.online === true)
+watch(() => props.state, ({ connection, trucks }) => {
+  if (connection !== 'online') return
+  for (const truck of trucks) {
+    if (truck.telemetry.BuzzerActive != null) previousBuzzerReadbacks.set(truck.truck_id, truck)
+  }
+}, { immediate: true })
+
+const buzzerState = computed(() => {
+  const live = online.value && current.value?.online && current.value.telemetry.BuzzerActive != null
+  const truck = live ? current.value : previousBuzzerReadbacks.get(selected.value)
+  if (!truck || truck.telemetry.BuzzerActive == null) return '等待蜂鸣器回读'
+  const telemetry = truck.telemetry
+  const source = truck.telemetry_source.kind === 'sim' ? '模拟' : 'STM32 回读'
+  const freshness = live ? '' : '上次'
+  const sounding = telemetry.BuzzerAlarmActive ? '告警鸣响中' : telemetry.BuzzerActive ? '鸣响中' : '已静音'
+  const manual = telemetry.BuzzerEnabled == null ? '' : telemetry.BuzzerEnabled ? ' · 手动已开启' : ' · 手动已关闭'
+  return `${freshness}${source} · ${sounding}${manual}`
+})
+const buzzerFeedback = computed(() => {
+  const pending = pendingBuzzerReadback.value
+  if (!pending) return feedback.value
+  const truck = current.value
+  const reportedAt = truck?.telemetry_source.reported_at
+  if (!online.value || !truck?.online) return `${feedback.value} · 离线，属性回读待确认`
+  if (!reportedAt || !(Date.parse(reportedAt) > Date.parse(pending.completedAt)) || truck.telemetry.BuzzerEnabled == null) {
+    return `${feedback.value} · 等待属性更新`
+  }
+  const status = truck.telemetry.BuzzerEnabled === pending.enabled ? '车端属性已回读' : '车端当前读数与指令不一致'
+  return `${feedback.value} · ${status}`
+})
 const canRelease = computed(() => fleetAvailable.value && selectedHeld.value &&
   (task.value?.status === 'SAFETY_HOLD' || selected.value === 'DEMO-01'))
 watch([selected, canRelease], () => { confirmingRelease.value = false })
 
-async function run(action: () => Promise<string>) {
+async function run(action: () => Promise<string>, buzzerAction?: { truckId: TruckId; label: string }) {
   if (!canSend.value) return
   busy.value = true
   failure.value = false
-  feedback.value = ''
+  buzzerFeedbackTruck.value = buzzerAction?.truckId ?? null
+  pendingBuzzerReadback.value = null
+  feedback.value = buzzerAction ? `${buzzerAction.label} · 正在确认` : ''
   try {
     feedback.value = await action()
   } catch (error) {
     failure.value = true
-    feedback.value = error instanceof TwinApiError ? `${error.code} · ${error.message}` : '请求失败，请检查网络连接'
+    if (error instanceof TwinApiError) {
+      const uncertain = ['IOTDA_TIMEOUT', 'NETWORK_ERROR', 'INVALID_RESPONSE'].includes(error.code)
+      const reason = buzzerAction && uncertain ? '执行待确认' : error.code
+      feedback.value = `${reason} · ${error.message}`
+    } else {
+      feedback.value = buzzerAction ? '执行待确认，请检查网络连接' : '请求失败，请检查网络连接'
+    }
   } finally {
     busy.value = false
   }
@@ -87,8 +128,11 @@ function release() {
 }
 
 function control(name: CommandName, parameters: Record<string, unknown>, label?: string) {
+  const truckId = selected.value
+  const buzzerAction = name === 'BuzzerControl' && label && typeof parameters.enabled === 'boolean'
+    ? { truckId, label, enabled: parameters.enabled } : undefined
   void run(async () => {
-    const response = await props.api.controlProxy(selected.value, name, parameters)
+    const response = await props.api.controlProxy(truckId, name, parameters)
     const description = label ?? response.command_name
     const execution = response.execution
     if (!execution) return `${description} · 回执 ${response.result_code} · ${response.completed_at}`
@@ -102,8 +146,12 @@ function control(name: CommandName, parameters: Record<string, unknown>, label?:
     }[execution.readback_status]
     const physical = execution.physical_status === 'simulated' ? '实物动作=模拟' : '实物动作待现场确认'
     const receipt = execution.physical_status === 'simulated' ? '模拟回执' : 'STM32 回执'
+    if (buzzerAction && execution.readback_status === 'pending') {
+      pendingBuzzerReadback.value = { completedAt: response.completed_at, enabled: buzzerAction.enabled }
+      return `${description} · ${receipt} ${response.result_code} · ${physical}`
+    }
     return `${description} · ${receipt} ${response.result_code} · ${readback} · ${physical}`
-  })
+  }, buzzerAction)
 }
 
 function simulateHelmetAlert() {
@@ -139,7 +187,7 @@ function simulateHelmetAlert() {
       </div>
       <p v-if="mappedHere && selected === 'DEMO-01'" class="keyboard">驶离装料位后可派发运石。</p>
       <p v-if="!online" class="keyboard">离线仿真可用。派车和车端控制需要孪生服务连接。</p>
-      <p v-if="feedback" class="operation-feedback" :class="{ danger: failure }" role="status">{{ feedback }}</p>
+      <p v-if="feedback && !buzzerFeedbackTruck" class="operation-feedback" :class="{ danger: failure }" role="status">{{ feedback }}</p>
     </section>
 
     <section aria-labelledby="fleet-heading">
@@ -172,6 +220,13 @@ function simulateHelmetAlert() {
         <button type="button" class="danger" :disabled="!selectedOnline" @click="control('CarEnable', { armed: false }, lockLabel)">{{ lockLabel }}</button>
         <button v-for="[mode, label] in [['LOAD', '装料灯'], ['DUMP', '卸料灯'], ['IDLE', '结束装卸']]" :key="mode" type="button" :disabled="!selectedOnline || selectedHeld" @click="control('ActuatorAction', { mode, alarm: false })">{{ label }}</button>
       </div>
+      <h3>蜂鸣器</h3>
+      <p class="keyboard">{{ buzzerState }}</p>
+      <div class="dispatch-actions">
+        <button type="button" :disabled="!selectedOnline" @click="control('BuzzerControl', { enabled: true }, '开启蜂鸣器')">开启蜂鸣器</button>
+        <button type="button" :disabled="!selectedOnline" @click="control('BuzzerControl', { enabled: false }, '关闭蜂鸣器')">关闭蜂鸣器</button>
+      </div>
+      <p v-if="buzzerFeedback && buzzerFeedbackTruck === selected" class="operation-feedback" :class="{ danger: failure }" role="status">{{ buzzerFeedback }}</p>
     </section>
 
     <section aria-labelledby="tasks-heading">

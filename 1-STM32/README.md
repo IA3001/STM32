@@ -186,7 +186,9 @@ v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-c
 
 每个外设的非阻塞驱动在主循环内推进：DHT11 2000 ms 周期、光敏每约 100 ms 取一次原始样本并聚合 10 次、蜂鸣器按核心 200/300 ms 脉冲、语音串口发送队列逐字节送出。主循环不使用 `HAL_Delay()`。
 
-每秒同时输出两行：旧版工具使用原格式 `heartbeat can_rx=… ambient_cmds=… last_ambient=…`；契约行另含 `motor_cmds`、`actuator_cmds` 和 `last_frame`，供 v0.2 工具比对执行计数和最近执行帧。`ambient_cmds` 统计被执行的氛围灯命令。`last_ambient` 记录最近一次有效命令的 ID 和数据，例如 `1ABCDE01#00`。如果 `can_rx` 有变化而 `ambient_cmds` 没变化，核对帧格式、ID、DLC 和数据。适配器受理和总线 ACK 各自只能证明该层接收，业务成功看串口回执和实物。
+每秒输出当前心跳和两种兼容格式。新心跳包含 `buzzer_cmds`、`buzzer_enabled`、`buzzer_active` 和 `buzzer_alarm_active`。早期工具可继续读取只有 `last_ambient` 的短行或带 `motor_cmds`、`actuator_cmds`、`last_frame` 的 v0.2 行。如果 `can_rx` 有变化而对应命令计数没变化，核对帧格式、ID、DLC 和数据。执行确认以串口回读和现场观察为准。
+
+蜂鸣器单独启停使用 `1ABCDE04#01` 和 `1ABCDE04#00`，与 MQTT `BuzzerControl` 共用手动请求。告警请求优先。云端联调前，更新 IoTDA 产品模型中的[蜂鸣器命令和三个状态属性](../docs/smartmine-contract.md#211-buzzercontrol)。
 
 ## 实板验证
 

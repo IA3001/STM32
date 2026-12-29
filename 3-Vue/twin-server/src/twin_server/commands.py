@@ -45,7 +45,7 @@ def _require_exact_keys(paras: dict[str, Any], keys: set[str], field: str) -> No
 def validate_command(
     service_id: object, command_name: object, paras: object, *, field: str = "paras"
 ) -> dict[str, Any]:
-    """按契约 2.3–2.8 校验一条 SmartCockpit 命令，返回规范化后的请求。"""
+    """校验一条 SmartCockpit 命令，返回规范化后的请求。"""
     if not isinstance(service_id, str) or service_id != SERVICE_ID:
         raise validation_error("service_id", "必须是 SmartCockpit")
     if not isinstance(command_name, str):
@@ -58,6 +58,9 @@ def validate_command(
     elif command_name == "CarEnable":
         _require_exact_keys(paras, {"armed"}, field)
         normalized = {"armed": _require_bool(paras, "armed", field + ".armed")}
+    elif command_name == "BuzzerControl":
+        _require_exact_keys(paras, {"enabled"}, field)
+        normalized = {"enabled": _require_bool(paras, "enabled", field + ".enabled")}
     elif command_name == "VehicleMotion":
         _require_exact_keys(paras, {"throttle", "steer", "duration_ms"}, field)
         normalized = {
@@ -86,7 +89,13 @@ def validate_command(
 def control_readback_status(
     command_name: str, paras: dict[str, Any], values: dict[str, Any]
 ) -> str:
-    """Match a fresh report against the observable effects of a power command."""
+    """Match a fresh device report against the expected command state."""
+    if command_name == "BuzzerControl":
+        enabled = values.get("BuzzerEnabled")
+        if not _is_bool(enabled):
+            return "pending"
+        return "confirmed" if enabled == paras["enabled"] else "mismatch"
+
     if command_name not in ("CarEnable", "VehicleMotion"):
         return "confirmed"
 

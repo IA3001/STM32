@@ -14,6 +14,9 @@ internal val sampleTelemetry = listOf(
         actuatorMode = ActuatorMode.IDLE,
         safetyHold = false,
         lampMask = 2,
+        buzzerEnabled = false,
+        buzzerActive = false,
+        buzzerAlarmActive = false,
     ),
     VehicleTelemetry(
         deviceId = "demo-truck-01",
@@ -28,5 +31,8 @@ internal val sampleTelemetry = listOf(
         actuatorMode = ActuatorMode.LOAD,
         safetyHold = false,
         lampMask = 21,
+        buzzerEnabled = false,
+        buzzerActive = false,
+        buzzerAlarmActive = false,
     ),
 )

@@ -22,6 +22,9 @@ internal data class VehicleTelemetry(
     val actuatorMode: ActuatorMode,
     val safetyHold: Boolean,
     val lampMask: Int,
+    val buzzerEnabled: Boolean? = null,
+    val buzzerActive: Boolean? = null,
+    val buzzerAlarmActive: Boolean? = null,
 )
 
 internal object ShadowParser {
@@ -66,6 +69,9 @@ internal object ShadowParser {
             actuatorMode = actuatorMode,
             safetyHold = safetyHold,
             lampMask = lampMask,
+            buzzerEnabled = properties["BuzzerEnabled"].booleanOrNull(),
+            buzzerActive = properties["BuzzerActive"].booleanOrNull(),
+            buzzerAlarmActive = properties["BuzzerAlarmActive"].booleanOrNull(),
         )
     }
 

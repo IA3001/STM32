@@ -3,7 +3,13 @@ export type AmbientState = 'on' | 'off'
 export type ActuatorMode = 'IDLE' | 'LOAD' | 'DUMP' | 'ALARM'
 export type CommandStatus = 'simulated' | 'adapter_accepted' | 'firmware_confirmed' | 'confirmation_failed' | 'error'
 
-export interface BenchStatus {
+interface BuzzerSnapshot {
+  buzzer_enabled?: boolean | null
+  buzzer_active?: boolean | null
+  buzzer_alarm_active?: boolean | null
+}
+
+export interface BenchStatus extends BuzzerSnapshot {
   mode: Mode
   hold_available?: boolean
   ambient_light: AmbientState | null
@@ -18,6 +24,7 @@ export interface BenchStatus {
 type CanCommand = { kind: 'ambient'; state: AmbientState }
   | { kind: 'motion'; armed: boolean; throttle: number; steer: number; ttl_100ms: number }
   | { kind: 'actuator'; actuator_mode: ActuatorMode; alarm: boolean; speed_limit_pct: number }
+  | { kind: 'buzzer'; enabled: boolean }
 
 type FirmwareReceipt = { can_rx: number; ambient_cmds: number; alarm?: boolean } & (
   { last_ambient: string } | {
@@ -29,11 +36,15 @@ type FirmwareReceipt = { can_rx: number; ambient_cmds: number; alarm?: boolean }
     left?: number
     right?: number
     beeper?: boolean
+    buzzer_cmds?: number
+    buzzer_enabled?: boolean
+    buzzer_active?: boolean
+    buzzer_alarm_active?: boolean
     mode?: ActuatorMode
   }
 )
 
-export interface CommandResult {
+export interface CommandResult extends BuzzerSnapshot {
   ok: boolean
   mode: Mode
   status: CommandStatus
@@ -93,6 +104,12 @@ export function formatTransmission(result: Pick<CommandResult, 'mode' | 'transmi
   return '发送状态未知'
 }
 
+export function formatBuzzerState(state: BuzzerSnapshot | null): string {
+  if (state?.buzzer_alarm_active) return '告警鸣响中'
+  if (state?.buzzer_active) return '鸣响中'
+  return state?.buzzer_active === false ? '已静音' : '状态未确认'
+}
+
 export function formatFirmwareReceipt(receipt: FirmwareReceipt | null): string {
   if (!receipt) return ''
   const counters = `RX ${receipt.can_rx} · 氛围灯 ${receipt.ambient_cmds}`
@@ -100,7 +117,9 @@ export function formatFirmwareReceipt(receipt: FirmwareReceipt | null): string {
   const state = receipt.motor_armed === undefined
     ? ''
     : ` · 动力${receipt.motor_armed ? '已解锁' : '已锁定'} · 左轮 ${receipt.left ?? '—'}% · 右轮 ${receipt.right ?? '—'}%`
-  const alarm = receipt.alarm === undefined ? '' : ` · 蜂鸣器请求${receipt.alarm ? '开' : '关'}`
+  const alarm = receipt.buzzer_cmds !== undefined
+    ? ` · 蜂鸣器 ${receipt.buzzer_cmds} · 手动${receipt.buzzer_enabled ? '开启' : '关闭'} · ${formatBuzzerState(receipt)}`
+    : receipt.alarm === undefined ? '' : ` · 蜂鸣器请求${receipt.alarm ? '开' : '关'}`
   const beeper = receipt.beeper === undefined ? '' : ` · PB8${receipt.beeper ? '高' : '低'}`
   const hold = receipt.safety_hold === undefined ? '' : ` · 安全联锁${receipt.safety_hold ? '开' : '关'}`
   const mode = receipt.mode ? ` · 模式 ${receipt.mode}` : ''

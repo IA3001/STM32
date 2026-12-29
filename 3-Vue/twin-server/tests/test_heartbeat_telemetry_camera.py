@@ -109,6 +109,7 @@ def test_telemetry_history_accumulates_samples_at_one_hz(twin):
     assert set(samples[0]["values"]) == {
         "Temp", "Humi", "LightPct", "AmbientOn", "MotorArmed",
         "SpeedPct", "FanPct", "ActuatorMode", "SafetyHold", "LampMask",
+        "BuzzerEnabled", "BuzzerActive", "BuzzerAlarmActive",
     }
     assert samples[-1]["source"] == "sim"
     assert samples[-1]["reported_at"] is None

@@ -95,6 +95,7 @@ class SimVehicle:
         self.actuator_mode = "IDLE"
         self.safety_hold = False
         self.alarm = False
+        self.buzzer_enabled = False
         self.refresh(None)
 
     def refresh(self, now: datetime | None) -> None:
@@ -146,6 +147,9 @@ class SimVehicle:
             "ActuatorMode": self.actuator_mode,
             "SafetyHold": self.safety_hold,
             "LampMask": self.lamp_mask(),
+            "BuzzerEnabled": self.buzzer_enabled,
+            "BuzzerActive": self.buzzer_enabled or self.alarm,
+            "BuzzerAlarmActive": self.alarm,
         }
 
     def apply_command(self, command_name: str, paras: dict[str, Any], now: datetime) -> int:
@@ -153,6 +157,9 @@ class SimVehicle:
         self.refresh(now)
         if command_name == "AmbientStrip":
             self.ambient_on = bool(paras["on"])
+            return 0
+        if command_name == "BuzzerControl":
+            self.buzzer_enabled = paras["enabled"]
             return 0
         if command_name == "CarEnable":
             armed = bool(paras["armed"])

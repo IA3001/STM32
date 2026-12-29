@@ -23,8 +23,8 @@ struct ClimateSample {
 
 // 运动看门狗（契约 4.2）：自最近一条被接受的运动指令起算，到期归零。
 constexpr uint32_t kMotionWatchdogMs = 500;
-// Space for both heartbeat lines with full-width CAN counters.
-constexpr std::size_t kCanHeartbeatCapacity = 320;
+// Space for the current heartbeat and both compatibility lines at full counter width.
+constexpr std::size_t kCanHeartbeatCapacity = 608;
 // 蜂鸣器脉冲（契约 4.1）：响 200 ms、停 300 ms，循环。
 constexpr uint32_t kBeeperPeriodMs = 500;
 constexpr uint32_t kBeeperOnMs = 200;
@@ -82,6 +82,8 @@ private:
     ActuatorMode actuatorMode_ = ActuatorMode::Idle;
     bool alarm_ = false;
     uint32_t alarmStartedAt_ = 0;
+    bool buzzerEnabled_ = false;
+    uint32_t buzzerStartedAt_ = 0;
     int throttle_ = 0;
     int steer_ = 0;
     bool motionActive_ = false;
@@ -97,6 +99,7 @@ private:
     uint32_t ambientCommands_ = 0;
     uint32_t motorCommands_ = 0;
     uint32_t actuatorCommands_ = 0;
+    uint32_t buzzerCommands_ = 0;
     CanFrame lastAmbient_;
     CanFrame lastFrame_;
     char receipt_[160];

@@ -16,6 +16,8 @@ from motion_hold import (
 AMBIENT_FRAME_ID = 0x1ABCDE01
 MOTOR_FRAME_ID = 0x1ABCDE02
 ACTUATOR_FRAME_ID = 0x1ABCDE03
+BUZZER_FRAME_ID = 0x1ABCDE04
+BUZZER_FIELDS = ("buzzer_enabled", "buzzer_active", "buzzer_alarm_active")
 ACTUATOR_MODES = ("IDLE", "LOAD", "DUMP", "ALARM")
 BITRATE = 500_000
 HARDWARE_STATE_DIR = Path(__file__).resolve().parents[1] / ".runtime"
@@ -46,7 +48,8 @@ class Truck:
         self.verify_port = verify_port
         self.mode = "hardware" if dll_path else "virtual"
         self.state = dict(ambient_light="on", armed=False, throttle=0, steer=0,
-                          actuator_mode="IDLE", alarm=False, speed_limit_pct=100)
+                          actuator_mode="IDLE", alarm=False, speed_limit_pct=100,
+                          buzzer_enabled=False, buzzer_active=False, buzzer_alarm_active=False)
         self.requested_throttle = 0
         if dll_path is not None:
             self.state = dict.fromkeys(self.state)
@@ -86,6 +89,13 @@ class Truck:
         return self.run(command, ACTUATOR_FRAME_ID, payload,
                         dict(actuator_mode=actuator_mode, alarm=alarm, speed_limit_pct=speed_limit_pct),
                         "actuator_cmds")
+
+    def set_buzzer(self, enabled):
+        if type(enabled) is not bool:
+            raise ValueError("enabled must be a boolean.")
+        command = f"buzzer {'on' if enabled else 'off'}"
+        return self.run(command, BUZZER_FRAME_ID, bytes([enabled]),
+                        {"buzzer_enabled": enabled}, "buzzer_cmds")
 
     def start_hold(self, throttle, steer):
         validate_int(throttle, "throttle", -100, 100)
@@ -247,6 +257,8 @@ class Truck:
         if frame_id == MOTOR_FRAME_ID and self.state["actuator_mode"] == "ALARM":
             return False
         self.state.update(changes)
+        self.state["buzzer_alarm_active"] = self.state["alarm"]
+        self.state["buzzer_active"] = self.state["buzzer_enabled"] or self.state["buzzer_alarm_active"]
         if frame_id == MOTOR_FRAME_ID:
             self.requested_throttle = changes["throttle"]
         elif frame_id == ACTUATOR_FRAME_ID and changes["actuator_mode"] == "ALARM":
@@ -274,7 +286,10 @@ class Truck:
 
         with self.lock:
             if self.hold_active():
-                return dict(result, ok=False, status="error", error="长按操作正在进行，请先停车。")
+                result.update(ok=False, status="error", error="长按操作正在进行，请先停车。")
+                if frame_id == BUZZER_FRAME_ID:
+                    result.update({field: self.state[field] for field in BUZZER_FIELDS})
+                return result
             if self.dll_path is None:
                 if self.apply_virtual(frame_id, changes):
                     result["status"] = "simulated"
@@ -287,14 +302,26 @@ class Truck:
                     self.state.update(armed=None, throttle=None, steer=None)
                 if result["status"] == "firmware_confirmed":
                     self.state.update(changes)
-                else:
+                    report = result["firmware"]
+                    if "buzzer_cmds" in report:
+                        self.state.update({field: report[field] for field in BUZZER_FIELDS})
+                elif frame_id != BUZZER_FRAME_ID:
                     self.state.update(dict.fromkeys(changes))
-            result.update({field: self.state[field] for field in changes})
+            fields = BUZZER_FIELDS if frame_id == BUZZER_FRAME_ID else changes
+            result.update({field: self.state[field] for field in fields})
         return result
 
     @staticmethod
     def _validate_firmware_state(frame_id, payload, report):
-        """Validate stable state fields when the firmware exposes the v0.2 heartbeat."""
+        """Validate the requested state from a matching firmware receipt."""
+        if frame_id == BUZZER_FRAME_ID:
+            enabled = payload[0] == 1
+            alarm_active = report.get("buzzer_alarm_active")
+            if (report.get("buzzer_enabled") is not enabled or alarm_active is None
+                    or report.get("buzzer_active") is not (enabled or alarm_active)):
+                raise RuntimeError("STM32 蜂鸣器状态回读与命令不一致，执行结果待确认。")
+            return
+
         if "motor_armed" not in report and "mode" not in report:
             return
 
@@ -346,8 +373,18 @@ class Truck:
                     driver = devices.enter_context(control_can(self.dll_path))
                     port = devices.enter_context(stm32_console(self.verify_port)) if self.verify_port else None
                     if port is not None:
-                        before = read_heartbeat(port, lambda _: True, extended=extended, detect_version=not extended)
+                        firmware_detected = False
+
+                        def has_required_counter(report):
+                            nonlocal firmware_detected
+                            firmware_detected = True
+                            return counter in report
+
+                        before = read_heartbeat(port, has_required_counter,
+                                                extended=extended, detect_version=not extended)
                         if before is None:
+                            if firmware_detected and frame_id == BUZZER_FRAME_ID:
+                                raise RuntimeError("当前 STM32 固件不支持独立蜂鸣器控制，请更新固件。")
                             raise TimeoutError("No STM32 heartbeat before sending. Check the verification port and firmware version.")
                         extended = "last_frame" in before
                         frame_field = "last_frame" if extended else "last_ambient"
@@ -368,8 +405,10 @@ class Truck:
                         }
 
                         def matches(received):
-                            if received == before:
-                                return False  # 同一基线的周期心跳，不是执行回执。
+                            if counter not in received:
+                                return False  # 兼容心跳不含新命令的计数。
+                            if all(received.get(field) == before[field] for field in expected):
+                                return False  # PB8 等状态可能变化。CAN 证据未更新时继续等待回执。
                             if any(received.get(field) != value for field, value in expected.items()):
                                 raise RuntimeError("STM32 receipt counters or frame diverged; execution is unknown.")
                             Truck._validate_firmware_state(frame_id, payload, received)

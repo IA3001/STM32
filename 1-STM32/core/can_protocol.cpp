@@ -81,4 +81,12 @@ std::optional<ActuatorCan> decodeActuatorCan(const CanFrame &frame)
     return validActuator(command) ? std::optional<ActuatorCan>{command} : std::nullopt;
 }
 
+std::optional<BuzzerCan> decodeBuzzerCan(const CanFrame &frame)
+{
+    if (!matches(frame, kBuzzerCanId, 1) || frame.data[0] > 1) {
+        return std::nullopt;
+    }
+    return BuzzerCan{frame.data[0] == 1};
+}
+
 }  // namespace smartmine

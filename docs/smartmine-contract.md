@@ -19,11 +19,11 @@ CAN 台架(Python) ──USB-CAN──▶ STM32；STM32 ──USART1 心跳─�
 
 | 编号 | 消息 | 发送方 → 接收方 | 载体 | 章节 |
 | --- | --- | --- | --- | --- |
-| M1 | 属性上报（10 个属性） | STM32 → IoTDA | MQTT `properties/report` | [2.2](#22-上报属性) |
+| M1 | 属性上报 | STM32 → IoTDA | MQTT `properties/report` | [2.2](#22-上报属性) |
 | M2 | 设备影子查询 | 孪生服务、Android → IoTDA | HTTPS `ShowDeviceShadow` | [2.2](#22-上报属性) |
 | M3 | 命令下发（5 条） | Android、孪生服务 → IoTDA → STM32 | HTTPS `CreateCommand` + MQTT | [2.3](#23-命令公共规则) |
 | M4 | 命令回执 | STM32 → IoTDA → 调用方 | MQTT | [2.3](#23-命令公共规则) |
-| M5 | CAN 三帧 | CAN 台架 → STM32 | 扩展帧 500 kbit/s | [3](#3-can-扩展帧协议) |
+| M5 | CAN 控制帧 | CAN 台架 → STM32 | 扩展帧 500 kbit/s | [3](#3-can-扩展帧协议) |
 | M6 | 串口心跳回执 | STM32 → CAN 台架 | USART1 115200 | [3.6](#36-串口心跳回执) |
 | M7 | CAN 工具本地 HTTP | CAN 测试网页 ↔ Python 工具 | HTTP/JSON | [3.7](#37-can-测试工具本地-http-api) |
 | M8 | 服务健康、车机心跳 | Android → 孪生服务 | HTTP | [6.3](#63-健康检查-get-apiv1health)、[6.4](#64-车机心跳-post-apiv1truckstruck_idheartbeat) |
@@ -60,23 +60,26 @@ CAN 台架(Python) ──USB-CAN──▶ STM32；STM32 ──USART1 心跳─�
 | `ActuatorMode` | enum | string | — | IDLE / LOAD / DUMP / ALARM | 装卸动作模式 |
 | `SafetyHold` | boolean | bool | — | true / false | 安全联锁锁存，为 true 时强制停车并拒绝运动指令，见 [4.1](#41-安全锁运动看门狗与-safetyhold) |
 | `LampMask` | int | number | — | 0..31 | 5 路功能灯位掩码，位定义见 [4.3](#43-功能灯位掩码-lampmask) |
+| `BuzzerEnabled` | boolean | bool | — | true / false | 手动蜂鸣器请求，上电为 false |
+| `BuzzerActive` | boolean | bool | — | true / false | 手动请求或告警请求已启用，整个鸣响周期内为 true |
+| `BuzzerAlarmActive` | boolean | bool | — | true / false | `ActuatorAction.alarm` 或 CAN 执行器帧的鸣响请求 |
 
 上报载荷：
 
 ```json
-{"services":[{"service_id":"SmartCockpit","properties":{"Temp":23.4,"Humi":56,"LightPct":62,"AmbientOn":true,"MotorArmed":false,"SpeedPct":0,"FanPct":0,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":2}}]}
+{"services":[{"service_id":"SmartCockpit","properties":{"Temp":23.4,"Humi":56,"LightPct":62,"AmbientOn":true,"MotorArmed":false,"SpeedPct":0,"FanPct":0,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":2,"BuzzerEnabled":false,"BuzzerActive":false,"BuzzerAlarmActive":false}}]}
 ```
 
 固件有 RTC 时在服务对象里带上 `event_time`（`yyyyMMddTHHmmssZ`，UTC），格式错误时平台改用自己的时间：
 
 ```json
-{"services":[{"service_id":"SmartCockpit","event_time":"20261226T120000Z","properties":{"Temp":23.4,"Humi":56,"LightPct":62,"AmbientOn":true,"MotorArmed":false,"SpeedPct":0,"FanPct":0,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":2}}]}
+{"services":[{"service_id":"SmartCockpit","event_time":"20261226T120000Z","properties":{"Temp":23.4,"Humi":56,"LightPct":62,"AmbientOn":true,"MotorArmed":false,"SpeedPct":0,"FanPct":0,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":2,"BuzzerEnabled":false,"BuzzerActive":false,"BuzzerAlarmActive":false}}]}
 ```
 
 应用侧用 `GET /v5/iot/{project_id}/devices/{device_id}/shadow` 读取（SDK 操作名 `ShowDeviceShadow`）。取 `shadow[]` 里 `service_id` 为 `SmartCockpit` 的那一项，读 `reported.properties` 和 `reported.event_time`。数值按 JSON 数字解析；官方样例的属性值是字符串，解析端要能容忍字符串形式的数值，现有车机就是这样做的。
 
 ```json
-{"device_id":"1a2b3c4d5e_truck-02-board-01","shadow":[{"service_id":"SmartCockpit","reported":{"properties":{"Temp":23.4,"Humi":56,"LightPct":62,"AmbientOn":true,"MotorArmed":false,"SpeedPct":0,"FanPct":0,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":2},"event_time":"20261226T120000Z"},"version":18}]}
+{"device_id":"1a2b3c4d5e_truck-02-board-01","shadow":[{"service_id":"SmartCockpit","reported":{"properties":{"Temp":23.4,"Humi":56,"LightPct":62,"AmbientOn":true,"MotorArmed":false,"SpeedPct":0,"FanPct":0,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":2,"BuzzerEnabled":false,"BuzzerActive":false,"BuzzerAlarmActive":false},"event_time":"20261226T120000Z"},"version":18}]}
 ```
 
 ### 2.3 命令公共规则
@@ -104,7 +107,7 @@ CAN 台架(Python) ──USB-CAN──▶ STM32；STM32 ──USART1 心跳─�
 设备侧校验按顺序执行，任何一条不满足就整条拒绝，不执行一部分：
 
 1. JSON 可解析，顶层恰好只有 `service_id`、`command_name`、`paras` 三个字段，多出字段也拒绝。
-2. `service_id` 等于 `SmartCockpit`，`command_name` 是 2.4–2.8 的五条命令之一。
+2. `service_id` 等于 `SmartCockpit`，`command_name` 在服务物模型的命令表中。
 3. `paras` 是对象，恰好包含该命令定义的全部参数，不缺也不多。
 4. 每个参数的 JSON 类型符合 [2.1](#21-服务与类型约定)，且在取值范围内。
 
@@ -227,7 +230,7 @@ v0.1 固件的失败回执，新的四条命令沿用同样的报文：
 {
   "service_id": "SmartCockpit",
   "service_type": "SmartCockpit",
-  "description": "智慧矿卡车端服务：10 个上报属性与 5 条下行命令",
+  "description": "智慧矿卡车端服务",
   "option": "Mandatory",
   "properties": [
     {"property_name": "Temp", "data_type": "decimal", "required": false, "min": "-20", "max": "80", "step": 0.1, "unit": "°C", "method": "R", "description": "DHT11 温度"},
@@ -239,7 +242,10 @@ v0.1 固件的失败回执，新的四条命令沿用同样的报文：
     {"property_name": "FanPct", "data_type": "int", "required": false, "min": "0", "max": "100", "step": 1, "unit": "%", "method": "R", "description": "风扇 PWM 占空比"},
     {"property_name": "ActuatorMode", "data_type": "enum", "required": false, "enum_list": ["IDLE", "LOAD", "DUMP", "ALARM"], "method": "R", "description": "装卸动作模式"},
     {"property_name": "SafetyHold", "data_type": "boolean", "required": false, "method": "R", "description": "安全联锁锁存"},
-    {"property_name": "LampMask", "data_type": "int", "required": false, "min": "0", "max": "31", "step": 1, "method": "R", "description": "5 路功能灯位掩码"}
+    {"property_name": "LampMask", "data_type": "int", "required": false, "min": "0", "max": "31", "step": 1, "method": "R", "description": "5 路功能灯位掩码"},
+    {"property_name": "BuzzerEnabled", "data_type": "boolean", "required": false, "method": "R", "description": "手动蜂鸣器请求"},
+    {"property_name": "BuzzerActive", "data_type": "boolean", "required": false, "method": "R", "description": "蜂鸣器周期鸣响已启用"},
+    {"property_name": "BuzzerAlarmActive", "data_type": "boolean", "required": false, "method": "R", "description": "执行器的蜂鸣器告警请求"}
   ],
   "commands": [
     {
@@ -288,12 +294,17 @@ v0.1 固件的失败回执，新的四条命令沿用同样的报文：
         {"para_name": "auto_fan", "data_type": "boolean", "required": true},
         {"para_name": "speed_limit_pct", "data_type": "int", "required": true}
       ]}]
+    },
+    {
+      "command_name": "BuzzerControl",
+      "paras": [{"para_name": "enabled", "data_type": "boolean", "required": true, "description": "手动开启或关闭蜂鸣器"}],
+      "responses": [{"response_name": "cmdResponses", "paras": [{"para_name": "enabled", "data_type": "boolean", "required": true}]}]
     }
   ]
 }
 ```
 
-响应名 `cmdResponses` 是控制台为 `AmbientStrip` 生成的名字，其余四条沿用。设备回执里不用带 `response_name`。
+各条命令沿用响应名 `cmdResponses`。设备回执省略 `response_name`。
 
 ### 2.10 应用侧调用与 IoTDA 错误
 
@@ -327,6 +338,20 @@ Content-Type: application/json
 
 后三种是华为云 API 网关直接返回的错误体，不是设备回执。孪生服务的错误码见 [11](#11-错误码表)。
 
+### 2.11 BuzzerControl
+
+安卓「车辆控制」和 Vue「车端控制」的「开启蜂鸣器」「关闭蜂鸣器」分别下发 `enabled:true` 和 `enabled:false`。`enabled` 为必填布尔值，无单位。命令只设置手动鸣响请求，同一值重复下发保留当前脉冲相位。
+
+```json
+{"send":{"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":true}},"receipt":{"result_code":0,"paras":{"enabled":true}}}
+```
+
+```json
+{"send":{"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":"on"}},"receipt":{"result_code":1}}
+```
+
+开关回执按原 `request_id` 和 `enabled` 校验。新影子里的 `BuzzerEnabled` 用来核对手动命令，`BuzzerActive` 用来显示鸣响，`BuzzerAlarmActive` 为 true 时优先显示「告警鸣响中」。这三个属性是可选扩展，旧影子缺字段时显示等待回读。真实模式部署前，在对应的 IoTDA 产品里增加本节命令和三个属性。
+
 ## 3. CAN 扩展帧协议
 
 ### 3.1 总线参数与帧格式
@@ -347,6 +372,7 @@ Content-Type: application/json
 | `0x1ABCDE01` | 1 | `[on]` | `AmbientStrip` | 氛围灯开关，v0.1 已实现 |
 | `0x1ABCDE02` | 4 | `[motor_action, throttle_int8, steer_int8, ttl_100ms]` | `CarEnable` / `VehicleMotion` | 动力解锁、锁定与运动 |
 | `0x1ABCDE03` | 3 | `[actuator_mode_enum, alarm_flag, speed_limit_pct]` | `ActuatorAction` + `EdgePolicy` 的 `speed_limit_pct` | 装卸与告警动作、限速 |
+| `0x1ABCDE04` | 1 | `[enabled]` | `BuzzerControl` | 手动蜂鸣器启停 |
 
 | 帧 | 字节 | 字段 | 取值 | 含义 |
 | --- | --- | --- | --- | --- |
@@ -358,6 +384,7 @@ Content-Type: application/json
 | `0x1ABCDE03` | 0 | `actuator_mode_enum` | 0x00 / 0x01 / 0x02 / 0x03 | IDLE / LOAD / DUMP / ALARM。其他值非法 |
 | `0x1ABCDE03` | 1 | `alarm_flag` | 0x00 / 0x01 | 是否鸣响。其他值非法 |
 | `0x1ABCDE03` | 2 | `speed_limit_pct` | 20..100 | 油门绝对值上限百分比，即 0x14..0x64。其他值非法 |
+| `0x1ABCDE04` | 0 | `enabled` | 0x00 / 0x01 | 关闭 / 开启手动鸣响。其他值非法 |
 
 ### 3.2 0x1ABCDE01 氛围灯
 
@@ -431,7 +458,7 @@ MQTT 命令和 CAN 帧进入同一个核心状态机，后到者覆盖先到者�
 
 | 情况 | 处理 |
 | --- | --- |
-| 标准帧、远程帧、ID 不是三条契约帧 | 丢弃，只计入 `can_rx` |
+| 标准帧、远程帧、未定义的帧 ID | 丢弃，只计入 `can_rx` |
 | DLC 与上表不符 | 丢弃，只计入 `can_rx` |
 | 任一字节超出取值 | 整帧丢弃，不改变任何状态，只计入 `can_rx` |
 | `SafetyHold=true` 时收到 0x1ABCDE02 | 整帧丢弃，只计入 `can_rx` |
@@ -440,10 +467,10 @@ MQTT 命令和 CAN 帧进入同一个核心状态机，后到者覆盖先到者�
 
 ### 3.6 串口心跳回执
 
-台架在实板模式下靠 USART1（115200 8N1）的心跳行确认固件是否执行。v0.1 的行尾字段是 `last_ambient`，v0.2 扩展为下面的格式，每 1000 ms 输出一次。扩展心跳末尾可带 `motion_only=1`，供 CAN 工具判断能否长按。
+台架在实板模式下靠 USART1（115200 8N1）的心跳行确认固件是否执行。v0.1 的行尾字段是 `last_ambient`，v0.2 扩展为下面的格式，每 1000 ms 输出一次。扩展心跳带 `motion_only=1` 供工具判断动力长按能力。支持蜂鸣器的固件先输出带蜂鸣器字段的扩展心跳，随后输出旧工具可读的原 v0.2 扩展行。
 
 ```text
-heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 alarm=0 last_frame=1ABCDE02#013C0005 motor_armed=1 safety_hold=0 left=60 right=60 beeper=0 mode=IDLE motion_only=1
+heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 alarm=0 last_frame=1ABCDE02#013C0005 motor_armed=1 safety_hold=0 left=60 right=60 beeper=0 mode=IDLE motion_only=1 buzzer_cmds=0 buzzer_enabled=0 buzzer_active=0 buzzer_alarm_active=0
 ```
 
 | 字段 | 含义 |
@@ -460,12 +487,16 @@ heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 alarm=0 last_fra
 | `beeper` | 当前这一心跳时刻 PB8 逻辑输出，`1` 表示高电平 |
 | `mode` | 当前执行器模式：`IDLE`、`LOAD`、`DUMP` 或 `ALARM` |
 | `motion_only` | 可选能力标记，`1` 表示支持 `motor_action=0x02`。旧固件缺省，CAN 工具拒绝长按 |
+| `buzzer_cmds` | 被接受的 0x1ABCDE04 帧数。该字段及下面三项是蜂鸣器支持的标记 |
+| `buzzer_enabled` | 手动鸣响请求，等同 `BuzzerEnabled` |
+| `buzzer_active` | 整个脉冲周期的鸣响状态，等同 `BuzzerActive` |
+| `buzzer_alarm_active` | 告警鸣响请求，等同 `BuzzerAlarmActive` |
 
 台架在独占的隔离总线上比对发送前后的心跳：`can_rx` 和对应命令计数各加 1（32 位回绕），其他可见命令计数不变，且 `last_frame` 等于所发帧（旧版氛围灯用 `last_ambient`）。任一条件不能归属到本次发送时，不确认；例如 `can_rx` 增加而对应计数不变，不能证明本次执行。超时、复位或计数断点后的迟到心跳不得用于确认重试，恢复边界见 [CAN 台架说明](../1-STM32/can-simulator/README.md#回读暂停与恢复由现场人员操作)。
 
 ### 3.7 CAN 测试工具本地 HTTP API
 
-`python can_tool.py serve` 在 `http://127.0.0.1:8765/` 提供服务，只接受同源请求（校验 `Host` 与 `Origin`），请求体是不超过 256 字节的 JSON。v0.1 的结果字段全部保留，`status` 仍是 `simulated`、`adapter_accepted`、`firmware_confirmed`、`confirmation_failed`、`error` 之一。请求体里的 `mode` 是设备模式（`virtual` 或 `hardware`），所以 0x1ABCDE03 的模式参数改名为 `actuator_mode`。虚拟模式只更新软件里的状态，不模拟看门狗。台架网页的表单和 CLI 子命令（新增动力、执行器两条，参数名由 #9 自定）都发同样的请求体，CLI 打印的结果 JSON 与下面的响应同形，方便脚本核对。
+`python can_tool.py serve` 在 `http://127.0.0.1:8765/` 提供服务，只接受同源请求（校验 `Host` 与 `Origin`），请求体是不超过 256 字节的 JSON。v0.1 的结果字段全部保留，`status` 仍是 `simulated`、`adapter_accepted`、`firmware_confirmed`、`confirmation_failed`、`error` 之一。请求体里的 `mode` 是设备模式（`virtual` 或 `hardware`），所以 0x1ABCDE03 的模式参数改名为 `actuator_mode`。虚拟模式只更新软件里的状态，不模拟看门狗。台架网页和 CLI 使用相同的命令参数，CLI 打印的结果 JSON 与下面的响应同形，方便脚本核对。
 
 #### `GET /api/can/status`
 
@@ -507,10 +538,38 @@ v0.1 接口，保持不变。
 
 对含 `frame` 的结果，`transmit_attempted` 为 `false` 表示未调用硬件发送，`true` 仅表示已尝试；`adapter_accepted` 表示适配器明确受理，不代表总线送达或固件执行。回读暂停时的硬件请求返回 503、`status:"error"`、`transmit_attempted:false`；此前未确认的命令仍是执行未知。
 
-三条 POST 的成功响应都是 HTTP 200；适配器受理后等不到固件确认是 503 且 `status` 为 `confirmation_failed`；请求 `mode:"hardware"` 而本机没有配置硬件时也是 503，响应体是 `{"error":"The local service has no hardware configuration."}`。请求不合法（不是 `application/json`、超过 256 字节、字段非法）是 400，跨源是 403，未知路径是 404。实板模式下确认成功时 `firmware` 是解析后的心跳字段：
+POST 的成功响应是 HTTP 200。适配器受理后等不到固件确认是 503，`status` 为 `confirmation_failed`。`mode:"hardware"` 缺少硬件配置时也是 503，响应体是 `{"error":"The local service has no hardware configuration."}`。非法请求是 400，跨源是 403，未知路径是 404。实板模式下确认成功时 `firmware` 为解析后的心跳字段。
 
 ```json
 {"can_rx":12,"ambient_cmds":2,"motor_cmds":5,"actuator_cmds":1,"last_frame":"1ABCDE02#013C0005"}
+```
+
+#### `POST /api/can/buzzer`
+
+```json
+{"mode":"virtual","enabled":true}
+```
+
+```json
+{"ok":true,"mode":"virtual","command":"buzzer on","frame":{"id":"1ABCDE04","extended":true,"bitrate":500000,"dlc":1,"data":"01"},"adapter_accepted":false,"firmware":null,"status":"simulated","error":null,"buzzer_enabled":true,"buzzer_active":true,"buzzer_alarm_active":false}
+```
+
+真实设备模式在启用串口验证时先检查固件支持，再比对收到的帧、计数和手动鸣响请求。返回的 `buzzer_enabled`、`buzzer_active`、`buzzer_alarm_active` 也是 `GET /api/can/status` 的可选字段，未知时用 `null`。
+
+### 3.8 0x1ABCDE04 手动蜂鸣器
+
+扩展数据帧，DLC 为 1。`1ABCDE04#01` 开启、`1ABCDE04#00` 关闭，进入与 `BuzzerControl` 相同的固件逻辑。
+
+```json
+{"enabled":true,"valid":true,"frame":{"id":"1ABCDE04","extended":true,"bitrate":500000,"dlc":1,"data":"01"}}
+```
+
+```json
+{"enabled":false,"valid":true,"frame":{"id":"1ABCDE04","extended":true,"bitrate":500000,"dlc":1,"data":"00"}}
+```
+
+```json
+{"valid":false,"reason":"enabled 只接受 00 或 01","frame":{"id":"1ABCDE04","extended":true,"bitrate":500000,"dlc":1,"data":"02"}}
 ```
 
 ## 4. 车端语义
@@ -543,7 +602,7 @@ MQTT 命令和 CAN 帧最终落到同一组车端状态。Android 和大屏显�
 | `DUMP` | 亮 | 清除 | 不变 |
 | `ALARM` | 灭 | 置位 | `alarm=true` 时五对灯全亮常亮并暂停流水，`alarm=false` 或退出 `ALARM` 时恢复之前的开关和进度 |
 
-`alarm` 只决定蜂鸣器：`true` 时脉冲鸣响（响 200 ms、停 300 ms，循环），`false` 时静音。
+`alarm` 设置执行器的蜂鸣器鸣响请求。手动请求和告警请求各自决定是否启用鸣响，节奏为响 200 ms、停 300 ms，循环。告警请求优先，手动关闭后告警可继续鸣响，直到通过现有流程解除告警。
 
 ### 4.2 边缘自治默认参数
 
@@ -886,10 +945,10 @@ v0.2 只在 Vue 与 Android 之间关联"同一辆车的驾驶舱与前方道路
 
 ### 6.8 遥测历史 `GET /api/v1/trucks/{truck_id}/telemetry`
 
-每辆车保留最近 600 个采样（1 Hz 下约 10 分钟）。`limit` 默认 60、最大 600，`before` 取早于该时间的记录。`samples` 按时间升序，最新的在最后。`values` 的键就是 [2.2](#22-上报属性) 的 10 个属性名，原样透传。`source` 取 `iotda_shadow` 或 `sim`。被采纳的 live 影子以服务端观测时间记录 `ts`；无设备时间时 `reported_at` 为 `null`。相同或回拨的设备时间、查询失败、以及无法判定为新观测的影子均不追加历史。无设备时间时可记录首个可信观测；之后须有更高的影子版本及不同的上报属性（版本变化本身也可能是期望值更新）。版本回退或缺失不能证明新观测；待设备时间再次严格前进才重建基线。
+每辆车保留最近 600 个采样（1 Hz 下约 10 分钟）。`limit` 默认 60、最大 600，`before` 取早于该时间的记录。`samples` 按时间升序，最新的在最后。`values` 的键就是 [2.2](#22-上报属性) 的属性名，原样透传。`source` 取 `iotda_shadow` 或 `sim`。被采纳的 live 影子以服务端观测时间记录 `ts`；无设备时间时 `reported_at` 为 `null`。相同或回拨的设备时间、查询失败、以及无法判定为新观测的影子均不追加历史。无设备时间时可记录首个可信观测；之后须有更高的影子版本及不同的上报属性（版本变化本身也可能是期望值更新）。版本回退或缺失不能证明新观测；待设备时间再次严格前进才重建基线。
 
 ```json
-{"truck_id":"DEMO-01","interval_ms":1000,"samples":[{"ts":"2026-12-26T11:59:59.000Z","reported_at":"2026-12-26T11:59:58.000Z","source":"iotda_shadow","values":{"Temp":23.4,"Humi":56,"LightPct":62,"AmbientOn":true,"MotorArmed":false,"SpeedPct":0,"FanPct":0,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":2}},{"ts":"2026-12-26T12:00:00.000Z","reported_at":"2026-12-26T11:59:59.000Z","source":"iotda_shadow","values":{"Temp":23.4,"Humi":56,"LightPct":18,"AmbientOn":true,"MotorArmed":true,"SpeedPct":40,"FanPct":0,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":21}}]}
+{"truck_id":"DEMO-01","interval_ms":1000,"samples":[{"ts":"2026-12-26T11:59:59.000Z","reported_at":"2026-12-26T11:59:58.000Z","source":"iotda_shadow","values":{"Temp":23.4,"Humi":56,"LightPct":62,"AmbientOn":true,"MotorArmed":false,"SpeedPct":0,"FanPct":0,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":2,"BuzzerEnabled":false,"BuzzerActive":false,"BuzzerAlarmActive":false}},{"ts":"2026-12-26T12:00:00.000Z","reported_at":"2026-12-26T11:59:59.000Z","source":"iotda_shadow","values":{"Temp":23.4,"Humi":56,"LightPct":18,"AmbientOn":true,"MotorArmed":true,"SpeedPct":40,"FanPct":0,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":21,"BuzzerEnabled":false,"BuzzerActive":false,"BuzzerAlarmActive":false}}]}
 ```
 
 ### 6.9 车队快照 `GET /api/v1/fleet`
@@ -897,7 +956,7 @@ v0.2 只在 Vue 与 Android 之间关联"同一辆车的驾驶舱与前方道路
 `telemetry` 是属性名的原样透传。`telemetry_source` 说明数据来源和时间：`observed_at` 是服务端最近一次采纳观测的时间，`reported_at` 是设备上报时间（live 模式来自影子的 `event_time`，没有时为 `null`），`age_ms` 是两者之差。命令确认可更新相应展示值，但不更新这两个时间，也不追加历史。已确认的状态只有设备时间晚于最近已采纳的设备时间和确认时刻时才让位；无设备时间的上报即使满足历史采样条件，也不能推翻已确认的联锁或动力许可。重新确认使能后，生效油门仍使用新影子里的 `SpeedPct`，不采用运动命令的回显油门。`kind` 为 `real` 表示实车映射，`sim` 表示仿真车辆。
 
 ```json
-{"server_time":"2026-12-26T12:00:01.000Z","mode":"mock","trucks":[{"truck_id":"DEMO-01","kind":"real","device_id":"1a2b3c4d5e_truck-02-board-01","online":true,"telemetry":{"Temp":23.4,"Humi":56,"LightPct":18,"AmbientOn":true,"MotorArmed":true,"SpeedPct":40,"FanPct":0,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":21},"telemetry_source":{"kind":"sim","observed_at":"2026-12-26T12:00:01.000Z","reported_at":null,"age_ms":0},"policy":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":100},"zones":["DARK_ZONE","LOAD_ZONE"],"tablet":{"online":true,"last_heartbeat_at":"2026-12-26T12:00:00.500Z","scenario":"HELMET","frame_source":"camera"},"task":{"task_id":"t-20261226-0007","truck_id":"DEMO-01","task_type":"HAUL","status":"LOADING","created_at":"2026-12-26T11:58:00.000Z","updated_at":"2026-12-26T12:00:00.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T11:58:00.000Z","event":"dispatch"},{"status":"LOADING","at":"2026-12-26T12:00:00.000Z","event":"enter LOAD_ZONE"}]},"last_alert":null},{"truck_id":"SIM-02","kind":"sim","device_id":null,"online":true,"telemetry":{"Temp":32.0,"Humi":49,"LightPct":88,"AmbientOn":false,"MotorArmed":true,"SpeedPct":-40,"FanPct":13,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":8},"telemetry_source":{"kind":"sim","observed_at":"2026-12-26T12:00:01.000Z","reported_at":"2026-12-26T12:00:01.000Z","age_ms":0},"policy":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":100},"zones":[],"tablet":{"online":false,"last_heartbeat_at":null,"scenario":null,"frame_source":null},"task":{"task_id":"t-20261226-0006","truck_id":"SIM-02","task_type":"HAUL","status":"HAULING","created_at":"2026-12-26T11:57:00.000Z","updated_at":"2026-12-26T11:57:05.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T11:57:00.000Z","event":"auto dispatch"},{"status":"LOADING","at":"2026-12-26T11:57:02.000Z","event":"sim enter LOAD_ZONE"},{"status":"HAULING","at":"2026-12-26T11:57:05.000Z","event":"sim loading done"}]},"last_alert":null}]}
+{"server_time":"2026-12-26T12:00:01.000Z","mode":"mock","trucks":[{"truck_id":"DEMO-01","kind":"real","device_id":"1a2b3c4d5e_truck-02-board-01","online":true,"telemetry":{"Temp":23.4,"Humi":56,"LightPct":18,"AmbientOn":true,"MotorArmed":true,"SpeedPct":40,"FanPct":0,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":21,"BuzzerEnabled":false,"BuzzerActive":false,"BuzzerAlarmActive":false},"telemetry_source":{"kind":"sim","observed_at":"2026-12-26T12:00:01.000Z","reported_at":null,"age_ms":0},"policy":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":100},"zones":["DARK_ZONE","LOAD_ZONE"],"tablet":{"online":true,"last_heartbeat_at":"2026-12-26T12:00:00.500Z","scenario":"HELMET","frame_source":"camera"},"task":{"task_id":"t-20261226-0007","truck_id":"DEMO-01","task_type":"HAUL","status":"LOADING","created_at":"2026-12-26T11:58:00.000Z","updated_at":"2026-12-26T12:00:00.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T11:58:00.000Z","event":"dispatch"},{"status":"LOADING","at":"2026-12-26T12:00:00.000Z","event":"enter LOAD_ZONE"}]},"last_alert":null},{"truck_id":"SIM-02","kind":"sim","device_id":null,"online":true,"telemetry":{"Temp":32.0,"Humi":49,"LightPct":88,"AmbientOn":false,"MotorArmed":true,"SpeedPct":-40,"FanPct":13,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":8,"BuzzerEnabled":false,"BuzzerActive":false,"BuzzerAlarmActive":false},"telemetry_source":{"kind":"sim","observed_at":"2026-12-26T12:00:01.000Z","reported_at":"2026-12-26T12:00:01.000Z","age_ms":0},"policy":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":100},"zones":[],"tablet":{"online":false,"last_heartbeat_at":null,"scenario":null,"frame_source":null},"task":{"task_id":"t-20261226-0006","truck_id":"SIM-02","task_type":"HAUL","status":"HAULING","created_at":"2026-12-26T11:57:00.000Z","updated_at":"2026-12-26T11:57:05.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T11:57:00.000Z","event":"auto dispatch"},{"status":"LOADING","at":"2026-12-26T11:57:02.000Z","event":"sim enter LOAD_ZONE"},{"status":"HAULING","at":"2026-12-26T11:57:05.000Z","event":"sim loading done"}]},"last_alert":null}]}
 ```
 
 live 模式下 DEMO-01 的 `telemetry_source` 是：
@@ -1188,11 +1247,11 @@ Android 的风险判定器满足防抖条件后上报，一条事件对应一次
 | `camera.link` | 收到镜头关联时 | 与 [6.7](#67-双路虚拟镜头关联占位-post-apiv1truckstruck_idcamera-links) 响应相同的字段 |
 
 ```json
-{"type":"hello","seq":1,"server_time":"2026-12-26T12:00:01.000Z","data":{"mode":"mock","trucks":[{"truck_id":"DEMO-01","kind":"real","device_id":"1a2b3c4d5e_truck-02-board-01","online":true,"telemetry":{"Temp":23.4,"Humi":56,"LightPct":18,"AmbientOn":true,"MotorArmed":true,"SpeedPct":40,"FanPct":0,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":21},"telemetry_source":{"kind":"sim","observed_at":"2026-12-26T12:00:01.000Z","reported_at":null,"age_ms":0},"policy":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":100},"zones":["DARK_ZONE","LOAD_ZONE"],"tablet":{"online":true,"last_heartbeat_at":"2026-12-26T12:00:00.500Z","scenario":"HELMET","frame_source":"camera"},"task":{"task_id":"t-20261226-0007","truck_id":"DEMO-01","task_type":"HAUL","status":"LOADING","created_at":"2026-12-26T11:58:00.000Z","updated_at":"2026-12-26T12:00:00.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T11:58:00.000Z","event":"dispatch"},{"status":"LOADING","at":"2026-12-26T12:00:00.000Z","event":"enter LOAD_ZONE"}]},"last_alert":null}]}}
+{"type":"hello","seq":1,"server_time":"2026-12-26T12:00:01.000Z","data":{"mode":"mock","trucks":[{"truck_id":"DEMO-01","kind":"real","device_id":"1a2b3c4d5e_truck-02-board-01","online":true,"telemetry":{"Temp":23.4,"Humi":56,"LightPct":18,"AmbientOn":true,"MotorArmed":true,"SpeedPct":40,"FanPct":0,"ActuatorMode":"LOAD","SafetyHold":false,"LampMask":21,"BuzzerEnabled":false,"BuzzerActive":false,"BuzzerAlarmActive":false},"telemetry_source":{"kind":"sim","observed_at":"2026-12-26T12:00:01.000Z","reported_at":null,"age_ms":0},"policy":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":100},"zones":["DARK_ZONE","LOAD_ZONE"],"tablet":{"online":true,"last_heartbeat_at":"2026-12-26T12:00:00.500Z","scenario":"HELMET","frame_source":"camera"},"task":{"task_id":"t-20261226-0007","truck_id":"DEMO-01","task_type":"HAUL","status":"LOADING","created_at":"2026-12-26T11:58:00.000Z","updated_at":"2026-12-26T12:00:00.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T11:58:00.000Z","event":"dispatch"},{"status":"LOADING","at":"2026-12-26T12:00:00.000Z","event":"enter LOAD_ZONE"}]},"last_alert":null}]}}
 ```
 
 ```json
-{"type":"fleet.update","seq":42,"server_time":"2026-12-26T12:00:01.000Z","data":{"trucks":[{"truck_id":"SIM-02","kind":"sim","device_id":null,"online":true,"telemetry":{"Temp":32.0,"Humi":49,"LightPct":88,"AmbientOn":false,"MotorArmed":true,"SpeedPct":-40,"FanPct":13,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":8},"telemetry_source":{"kind":"sim","observed_at":"2026-12-26T12:00:01.000Z","reported_at":"2026-12-26T12:00:01.000Z","age_ms":0},"policy":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":100},"zones":[],"tablet":{"online":false,"last_heartbeat_at":null,"scenario":null,"frame_source":null},"task":null,"last_alert":null}]}}
+{"type":"fleet.update","seq":42,"server_time":"2026-12-26T12:00:01.000Z","data":{"trucks":[{"truck_id":"SIM-02","kind":"sim","device_id":null,"online":true,"telemetry":{"Temp":32.0,"Humi":49,"LightPct":88,"AmbientOn":false,"MotorArmed":true,"SpeedPct":-40,"FanPct":13,"ActuatorMode":"IDLE","SafetyHold":false,"LampMask":8,"BuzzerEnabled":false,"BuzzerActive":false,"BuzzerAlarmActive":false},"telemetry_source":{"kind":"sim","observed_at":"2026-12-26T12:00:01.000Z","reported_at":"2026-12-26T12:00:01.000Z","age_ms":0},"policy":{"auto_headlight":true,"auto_fan":true,"speed_limit_pct":100},"zones":[],"tablet":{"online":false,"last_heartbeat_at":null,"scenario":null,"frame_source":null},"task":null,"last_alert":null}]}}
 ```
 
 ```json

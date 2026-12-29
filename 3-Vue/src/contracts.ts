@@ -30,6 +30,7 @@ export type CommandName =
   | 'VehicleMotion'
   | 'ActuatorAction'
   | 'EdgePolicy'
+  | 'BuzzerControl'
 export type CommandStatus = 'applied' | 'confirmed' | 'rejected' | 'failed'
 
 export interface TelemetryValues {
@@ -43,6 +44,9 @@ export interface TelemetryValues {
   ActuatorMode: ActuatorMode
   SafetyHold: boolean
   LampMask: number
+  BuzzerEnabled?: boolean
+  BuzzerActive?: boolean
+  BuzzerAlarmActive?: boolean
 }
 
 export interface TelemetrySource {

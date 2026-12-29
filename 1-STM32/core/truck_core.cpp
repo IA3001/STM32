@@ -188,6 +188,11 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
         command.alarm = actuator->alarm;
         applyCommand(command, nowMs);
         policy_.speedLimitPct = static_cast<uint8_t>(actuator->speedLimitPct);
+    } else if (const auto buzzer = decodeBuzzerCan(frame)) {
+        command.kind = CommandKind::BuzzerControl;
+        command.buzzerEnabled = buzzer->enabled;
+        applyCommand(command, nowMs);
+        ++buzzerCommands_;
     } else {
         return false;
     }
@@ -202,18 +207,30 @@ void TruckCore::reportCanHeartbeat() const
     char last[26];
     frameText(lastAmbient_, ambient);
     frameText(lastFrame_, last);
-    char heartbeat[kCanHeartbeatCapacity];
-    const int length = std::snprintf(heartbeat, sizeof(heartbeat),
-        "heartbeat can_rx=%lu ambient_cmds=%lu last_ambient=%s\r\n"
+    char detailed[224];
+    const int detailLength = std::snprintf(detailed, sizeof(detailed),
         "heartbeat can_rx=%lu ambient_cmds=%lu motor_cmds=%lu actuator_cmds=%lu alarm=%u last_frame=%s "
-        "motor_armed=%u safety_hold=%u left=%d right=%d beeper=%u mode=%.*s motion_only=1\r\n",
-        static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_), ambient,
+        "motor_armed=%u safety_hold=%u left=%d right=%d beeper=%u mode=%.*s motion_only=1",
         static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_),
         static_cast<unsigned long>(motorCommands_), static_cast<unsigned long>(actuatorCommands_),
         alarm_ ? 1u : 0u, last, motorArmed_ ? 1u : 0u, safetyHold_ ? 1u : 0u,
         signedWheelPower(published_.leftWheel), signedWheelPower(published_.rightWheel),
         published_.beeperOn ? 1u : 0u,
         static_cast<int>(modeName(actuatorMode_).size()), modeName(actuatorMode_).data());
+    if (detailLength <= 0 || static_cast<size_t>(detailLength) >= sizeof(detailed)) {
+        return;
+    }
+
+    // Keep the earlier full-line parsers working. Emit the newest format before the
+    // v0.2 compatibility line so current tools normally receive all fields immediately.
+    char heartbeat[kCanHeartbeatCapacity];
+    const int length = std::snprintf(heartbeat, sizeof(heartbeat),
+        "heartbeat can_rx=%lu ambient_cmds=%lu last_ambient=%s\r\n"
+        "%s buzzer_cmds=%lu buzzer_enabled=%u buzzer_active=%u buzzer_alarm_active=%u\r\n"
+        "%s\r\n",
+        static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_), ambient, detailed,
+        static_cast<unsigned long>(buzzerCommands_), buzzerEnabled_ ? 1u : 0u,
+        buzzerEnabled_ || alarm_ ? 1u : 0u, alarm_ ? 1u : 0u, detailed);
     if (length > 0 && static_cast<size_t>(length) < sizeof(heartbeat)) {
         port_.log(std::string_view(heartbeat, static_cast<size_t>(length)));
     }
@@ -237,14 +254,17 @@ void TruckCore::reportProperties(uint32_t nowMs)
     }
     const int speed = motorArmed_ && motionActive_ ? clamp(throttle_, -policy_.speedLimitPct, policy_.speedLimitPct) : 0;
     const std::string_view mode = modeName(actuatorMode_);
-    char report[256];
+    char report[320];
     const int length = std::snprintf(report, sizeof(report),
         "{\"services\":[{\"service_id\":\"SmartCockpit\",\"properties\":{%s"
         "\"LightPct\":%d,\"AmbientOn\":%s,\"MotorArmed\":%s,\"SpeedPct\":%d,\"FanPct\":%d,"
-        "\"ActuatorMode\":\"%.*s\",\"SafetyHold\":%s,\"LampMask\":%d}}]}",
+        "\"ActuatorMode\":\"%.*s\",\"SafetyHold\":%s,\"LampMask\":%d,"
+        "\"BuzzerEnabled\":%s,\"BuzzerActive\":%s,\"BuzzerAlarmActive\":%s}}]}",
         climate, lightPct_, ambientOn_ ? "true" : "false", motorArmed_ ? "true" : "false",
         speed, published_.fan.powerPct, static_cast<int>(mode.size()), mode.data(),
-        safetyHold_ ? "true" : "false", published_.lampMask);
+        safetyHold_ ? "true" : "false", published_.lampMask,
+        buzzerEnabled_ ? "true" : "false", buzzerEnabled_ || alarm_ ? "true" : "false",
+        alarm_ ? "true" : "false");
     if (length > 0 && static_cast<size_t>(length) < sizeof(report)) {
         port_.publishProperties(std::string_view(report, static_cast<size_t>(length)));
     }
@@ -288,6 +308,12 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs)
             safetyHold_ = false;
         }
         return ResultCode::Executed;
+    case CommandKind::BuzzerControl:
+        if (command.buzzerEnabled && !buzzerEnabled_) {
+            buzzerStartedAt_ = nowMs;
+        }
+        buzzerEnabled_ = command.buzzerEnabled;
+        return ResultCode::Executed;
     case CommandKind::AmbientStrip:
         ambientOn_ = command.on;
         return ResultCode::Executed;
@@ -317,7 +343,9 @@ void TruckCore::refreshOutputs()
     if (fanPct_ > 0) {
         outputs.lampMask |= static_cast<uint8_t>(Lamp::Fan);
     }
-    outputs.beeperOn = alarm_ && (now_ - alarmStartedAt_) % kBeeperPeriodMs < kBeeperOnMs;
+    // 执行器告警优先使用原有脉冲相位，手动开关只控制独立的响铃请求。
+    const uint32_t buzzerPhaseStart = alarm_ ? alarmStartedAt_ : buzzerStartedAt_;
+    outputs.beeperOn = (alarm_ || buzzerEnabled_) && (now_ - buzzerPhaseStart) % kBeeperPeriodMs < kBeeperOnMs;
     // 告警且鸣响时五对灯全亮并暂停流水，其余时候跟随 AmbientOn 开关。
     if (alarm_ && actuatorMode_ == ActuatorMode::Alarm) {
         outputs.ambient = AmbientMode::HoldAllOn;

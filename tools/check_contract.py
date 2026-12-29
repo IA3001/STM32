@@ -49,11 +49,15 @@ SPEC_PROPERTIES = {
     "ActuatorMode": ("enum", "str", None, None, ACTUATOR_MODES),
     "SafetyHold": ("boolean", "bool", None, None, None),
     "LampMask": ("int", "int", 0, 31, None),  # 5 路灯位掩码
+    "BuzzerEnabled": ("boolean", "bool", None, None, None),
+    "BuzzerActive": ("boolean", "bool", None, None, None),
+    "BuzzerAlarmActive": ("boolean", "bool", None, None, None),
 }
 # 命令: 名称 -> {参数: (JSON 类型, 最小值, 最大值, 枚举)}，全部必填
 SPEC_COMMANDS = {
     "AmbientStrip": {"on": ("bool", None, None, None)},
     "CarEnable": {"armed": ("bool", None, None, None)},
+    "BuzzerControl": {"enabled": ("bool", None, None, None)},
     "VehicleMotion": {
         "throttle": ("int", -100, 100, None),
         "steer": ("int", -100, 100, None),
@@ -78,6 +82,7 @@ CAN_FRAMES = {  # 帧 ID -> (DLC, Spec 规定的字节名)
     0x1ABCDE01: (1, ("on",)),
     0x1ABCDE02: (4, ("motor_action", "throttle_int8", "steer_int8", "ttl_100ms")),
     0x1ABCDE03: (3, ("actuator_mode_enum", "alarm_flag", "speed_limit_pct")),
+    0x1ABCDE04: (1, ("enabled",)),
 }
 FRAME_KEYS = {"id", "extended", "bitrate", "dlc", "data"}  # 与 can-simulator 的 frame 对象同形
 MODE_CODES = {"IDLE": 0, "LOAD": 1, "DUMP": 2, "ALARM": 3}
@@ -146,6 +151,7 @@ BENCH_ENDPOINTS = (  # CAN 台架本地 HTTP（#9 扩展）
     ("POST", "/api/can/ambient", 2),
     ("POST", "/api/can/motion", 2),
     ("POST", "/api/can/actuator", 2),
+    ("POST", "/api/can/buzzer", 2),
 )
 # 错误码 -> HTTP 状态
 ERROR_CODES = {
@@ -556,6 +562,8 @@ def decode_frame(frame_id, data):
     if (frame_id == 0x1ABCDE03 and len(data) == 3 and data[0] in CODE_MODES
             and data[1] in (0, 1) and 20 <= data[2] <= 100):
         return {"mode": CODE_MODES[data[0]], "alarm": bool(data[1]), "speed_limit_pct": data[2]}
+    if frame_id == 0x1ABCDE04 and len(data) == 1 and data[0] in (0, 1):
+        return {"enabled": bool(data[0])}
     return None
 
 
@@ -668,7 +676,7 @@ def ac1_can(env: Env, md: str, blocks):
         raw = str(frame.get("id", "")).upper().removeprefix("0X")
         data = str(frame.get("data", ""))
         frame_id = int(raw, 16) if re.fullmatch(r"[0-9A-F]{8}", raw) else None
-        env.check("can.frame.id", frame_id in CAN_FRAMES, f"{label}的 ID 不是三条契约帧: {raw}")
+        env.check("can.frame.id", frame_id in CAN_FRAMES, f"{label}使用了未定义的 ID: {raw}")
         env.check("can.frame.extended", frame.get("extended") is True and frame.get("bitrate") == CAN_BITRATE,
                   f"{label}应为 500 kbit/s 扩展帧")
         if frame_id not in CAN_FRAMES:
@@ -708,7 +716,8 @@ def ac1_can(env: Env, md: str, blocks):
         r"heartbeat can_rx=\d+ ambient_cmds=\d+ motor_cmds=\d+ actuator_cmds=\d+"
         r"(?: alarm=[01])? last_frame=(none|[0-9A-F]{8}#[0-9A-F]+)"
         r"(?: motor_armed=[01] safety_hold=[01] left=-?\d+ right=-?\d+"
-        r" beeper=[01] mode=(?:IDLE|LOAD|DUMP|ALARM)(?: motion_only=[01])?)?",
+        r" beeper=[01] mode=(?:IDLE|LOAD|DUMP|ALARM)(?: motion_only=[01])?)?"
+        r" buzzer_cmds=\d+ buzzer_enabled=[01] buzzer_active=[01] buzzer_alarm_active=[01]",
         md,
     )
     env.check("can.heartbeat", heartbeat is not None, "缺少 v0.2 串口心跳行样例")

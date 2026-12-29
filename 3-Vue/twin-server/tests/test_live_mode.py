@@ -270,8 +270,12 @@ def test_release_requires_effective_ramp_policy_before_clearing_and_can_retry(li
         ]
 
 
-def test_live_control_proxy_sends_command_and_reports_confirmed(live_factory):
-    paras = {"throttle": 40, "steer": 0, "duration_ms": 300}
+@pytest.mark.parametrize(("command_name", "paras"), [
+    ("VehicleMotion", {"throttle": 40, "steer": 0, "duration_ms": 300}),
+    ("BuzzerControl", {"enabled": True}),
+    ("BuzzerControl", {"enabled": False}),
+])
+def test_live_control_proxy_sends_command_and_reports_confirmed(live_factory, command_name, paras):
 
     def handler(operation, request):
         if operation == "CreateCommand":
@@ -285,7 +289,7 @@ def test_live_control_proxy_sends_command_and_reports_confirmed(live_factory):
             json={
                 "truck_id": "DEMO-01",
                 "service_id": "SmartCockpit",
-                "command_name": "VehicleMotion",
+                "command_name": command_name,
                 "paras": paras,
             },
         )
@@ -293,18 +297,20 @@ def test_live_control_proxy_sends_command_and_reports_confirmed(live_factory):
     body = response.json()
     assert body["command_id"] == "cmd-1"
     assert body["service_id"] == "SmartCockpit"
-    assert body["command_name"] == "VehicleMotion"
+    assert body["command_name"] == command_name
     assert body["paras"] == paras
     assert body["result_code"] == 0
     assert body["response_paras"] == paras
     assert body["completed_at"].endswith("Z")
+    assert body["execution"]["readback_status"] == "pending"
+    assert "BuzzerEnabled" not in body["execution"]["telemetry"]
 
     op, command = fake.calls[-1]
     assert op == "CreateCommand"
     assert command.device_id == "1a2b3c4d5e_truck-02-board-01"
     assert command.instance_id == "inst-test"
     assert command.body.service_id == "SmartCockpit"
-    assert command.body.command_name == "VehicleMotion"
+    assert command.body.command_name == command_name
     assert command.body.paras == paras
 
 

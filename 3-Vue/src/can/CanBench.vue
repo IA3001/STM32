@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { formatFirmwareReceipt, formatTransmission, readBenchStatus, sendCanCommand, sendHoldRequest } from './benchApi'
+import { formatBuzzerState, formatFirmwareReceipt, formatTransmission, readBenchStatus, sendCanCommand, sendHoldRequest } from './benchApi'
 import type { ActuatorMode, AmbientState, BenchStatus, CanCommand, CommandResult, CommandStatus, HoldStatus, Mode } from './benchApi'
 
 type LogStatus = CommandStatus | 'cancelled'
@@ -58,6 +58,8 @@ let nextLogId = 0
 
 const selected = computed(() => benches.value[mode.value])
 const ambient = computed(() => selected.value?.ambient_light)
+const buzzerState = computed(() => formatBuzzerState(selected.value))
+const buzzerPending = ref(false)
 const throttle = ref<number | ''>(0)
 const steer = ref<number | ''>(0)
 const ttl = ref<number | ''>(5)
@@ -139,6 +141,15 @@ function selectMode(next: Mode) {
 
 function setAmbient(state: AmbientState) {
   void submit({ kind: 'ambient', state }, state === 'on' ? '开灯' : '关灯')
+}
+
+async function setBuzzer(enabled: boolean) {
+  buzzerPending.value = true
+  try {
+    await submit({ kind: 'buzzer', enabled }, enabled ? '开启蜂鸣器' : '关闭蜂鸣器')
+  } finally {
+    buzzerPending.value = false
+  }
 }
 
 function lockMotor() {
@@ -286,6 +297,14 @@ async function submit(request: CanCommand, command: string) {
     const result = await sendCanCommand(commandMode, request)
     addLog(commandMode, { command, frame: result.frame, status: result.status, error: result.error,
       receipt: formatFirmwareReceipt(result.firmware), transmission: formatTransmission(result) })
+    const commandBench = benches.value[commandMode]
+    if (request.kind === 'buzzer' && commandBench) {
+      Object.assign(commandBench, {
+        buzzer_enabled: result.buzzer_enabled,
+        buzzer_active: result.buzzer_active,
+        buzzer_alarm_active: result.buzzer_alarm_active,
+      })
+    }
     error.value = result.error ?? ''
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : '无法执行 CAN 命令。'
@@ -296,7 +315,7 @@ async function submit(request: CanCommand, command: string) {
     try {
       benches.value = await readBenchStatus()
     } catch {
-      benches.value[commandMode] = null
+      if (request.kind !== 'buzzer') benches.value[commandMode] = null
       error.value ||= '无法刷新 CAN 状态，请重新加载页面。'
     }
     busy.value = false
@@ -325,6 +344,16 @@ async function submit(request: CanCommand, command: string) {
           <div class="button-row" role="group" aria-labelledby="ambient-title">
             <button type="button" :disabled="blocked || !selected" @click="setAmbient('off')">关灯</button>
             <button type="button" class="primary" :disabled="blocked || !selected" @click="setAmbient('on')">开灯</button>
+          </div>
+        </section>
+        <section aria-labelledby="buzzer-title">
+          <h2 id="buzzer-title">蜂鸣器</h2>
+          <p class="state" aria-live="polite">
+            <template v-if="buzzerPending">正在确认… · </template>{{ mode === 'virtual' ? '模拟' : '上次回读' }} · {{ buzzerState }}
+          </p>
+          <div class="button-row" role="group" aria-labelledby="buzzer-title">
+            <button type="button" class="primary" :disabled="blocked || !selected" title="按固件节奏循环鸣响" @click="setBuzzer(true)">开启蜂鸣器</button>
+            <button type="button" :disabled="blocked || !selected" title="结束手动鸣响请求" @click="setBuzzer(false)">关闭蜂鸣器</button>
           </div>
         </section>
         <section aria-labelledby="motion-title">
@@ -363,7 +392,7 @@ async function submit(request: CanCommand, command: string) {
         <section aria-labelledby="actuator-title">
           <h2 id="actuator-title">执行器 · 1ABCDE03</h2>
           <p v-if="mode === 'virtual' && selected" class="state" aria-live="polite">
-            {{ selected.actuator_mode }} · 鸣响{{ selected.alarm ? '开启' : '关闭' }} · 限速 {{ selected.speed_limit_pct }}%
+            {{ selected.actuator_mode }} · 执行器鸣响请求{{ selected.alarm ? '开启' : '关闭' }} · 限速 {{ selected.speed_limit_pct }}%
           </p>
           <p class="state">ALARM 锁定动力；切出 ALARM 后须重新解锁。</p>
           <form @submit.prevent="setActuator">
@@ -375,7 +404,7 @@ async function submit(request: CanCommand, command: string) {
                 <option value="ALARM">ALARM 告警</option>
               </select></label>
               <label>限速 %<input v-model.number="speedLimit" type="number" min="20" max="100" step="1" required /></label>
-              <label class="alarm-toggle"><input v-model="alarm" type="checkbox" /> 蜂鸣器鸣响</label>
+              <label class="alarm-toggle"><input v-model="alarm" type="checkbox" /> 随执行器命令鸣响</label>
             </div>
             <button type="submit" class="primary actuator-submit" :disabled="blocked || !selected || !inRange(speedLimit, 20, 100)">下发动作与限速</button>
           </form>

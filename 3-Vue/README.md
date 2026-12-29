@@ -98,9 +98,11 @@ Vite 开发和预览服务器把 `/api/v1`（含 `/api/v1/ws`）代理到 `http:
 | --- | --- | --- |
 | `/` | [`src/world/`](src/world/) | `WorldPage.vue` 管界面，`viewport.ts` 管键盘、渲染和镜头，`simulation.ts` 管步行、驾驶、上下车和碰撞。场景、矿卡与作业员模型分别在 `mine.ts`、`truck.ts` 和 `worker.ts`。 |
 | `/telemetry.html` | [`src/telemetry/`](src/telemetry/) | 在线时每 1.5 秒轮询车队快照。断线时切回两条原有车况样例。 |
-| `/can.html` | [`src/can/`](src/can/) | 独立 CAN 测试页面，从 CAN 模拟器脚本输出的地址打开，通过同源 `/api/can/` 查询状态、单发氛围灯/动力/执行器三帧并查看回执。孪生服务的 `/api/v1` 同源代理保持独立。 [CAN 测试网页](../1-STM32/can-simulator/README.md#网页) |
+| `/can.html` | [`src/can/`](src/can/) | 独立 CAN 测试页面，从 CAN 模拟器脚本输出的地址打开，通过同源 `/api/can/` 查询状态、发送氛围灯、动力、执行器和蜂鸣器控制帧并查看回执。孪生服务的 `/api/v1` 同源代理保持独立。 [CAN 测试网页](../1-STM32/can-simulator/README.md#网页) |
 
 ## 电子围栏、双车和调度
+
+蜂鸣器在「车端控制」里点按「开启蜂鸣器」「关闭蜂鸣器」。`mock` 和 `SIM-02` 显示模拟状态，`live` 的 `DEMO-01` 经 IoTDA 请求 STM32。实板验收先部署[蜂鸣器物模型](../docs/smartmine-contract.md#211-buzzercontrol)和固件，再在板旁核对鸣响、静音及车端回读。
 
 - 矿洞暗区 `DARK_ZONE` 启用自动前照灯策略。真实前照灯以车端 `LampMask` 为准，仍取决于车端的光敏读数。Mock 和离线场景会绘制本地暗区光束。坡道 `RAMP_ZONE` 把限速降到不高于 40%，驶离后恢复。装卸平台分为 `LOAD_ZONE` 和 `DUMP_ZONE`，进入后由服务端处理任务和停留时间。
 - 给 `DEMO-01` 派发运石后，场景沿环路行经坡道与矿洞，再前往装卸位。巡检沿环路行驶。「接管作业员」会暂停自动巡航，退出接管前应停车下车。场景驾驶不会发送实车动力指令。连接时只为 `DEMO-01` 上报场景围栏进出，使用浏览器场景时间。请由单个大屏页面驱动同一辆车的围栏上报。

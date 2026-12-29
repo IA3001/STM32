@@ -29,7 +29,7 @@ class ShadowParserTest {
     }
 
     @Test
-    fun `解析 SmartCockpit 影子的全部 10 个属性`() {
+    fun `解析 SmartCockpit 影子的基础属性和蜂鸣器状态`() {
         val telemetry = parse(
             """
             {
@@ -40,7 +40,8 @@ class ShadowParserTest {
                   "properties": {
                     "Temp": 23.4, "Humi": 56, "LightPct": 62, "AmbientOn": true,
                     "MotorArmed": false, "SpeedPct": 0, "FanPct": 0,
-                    "ActuatorMode": "IDLE", "SafetyHold": false, "LampMask": 2
+                    "ActuatorMode": "IDLE", "SafetyHold": false, "LampMask": 2,
+                    "BuzzerEnabled": false, "BuzzerActive": true, "BuzzerAlarmActive": true
                   },
                   "event_time": "20261226T120000Z"
                 },
@@ -63,6 +64,9 @@ class ShadowParserTest {
                 actuatorMode = ActuatorMode.IDLE,
                 safetyHold = false,
                 lampMask = 2,
+                buzzerEnabled = false,
+                buzzerActive = true,
+                buzzerAlarmActive = true,
             ),
             telemetry,
         )
@@ -92,6 +96,9 @@ class ShadowParserTest {
         assertEquals(56, telemetry?.humiPct)
         assertEquals(62, telemetry?.lightPct)
         assertEquals(2, telemetry?.lampMask)
+        assertNull(telemetry?.buzzerEnabled)
+        assertNull(telemetry?.buzzerActive)
+        assertNull(telemetry?.buzzerAlarmActive)
     }
 
     @Test
@@ -144,6 +151,7 @@ class ShadowParserTest {
         assertNull(parse(json(valid + ("SpeedPct" to 150))))
         assertNull(parse(json(valid + ("LampMask" to 32))))
         assertNull(parse(json(valid + ("FanPct" to 12.5))))
+        assertEquals(parse(json(valid)), parse(json(valid + ("BuzzerEnabled" to 1) + ("BuzzerActive" to "false"))))
         assertNull(parse(json(valid), deviceId = "other-device"))
         assertNull(parse("""{"device_id":"1a2b3c4d5e_truck-02-board-01","shadow":[]}"""))
     }
