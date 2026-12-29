@@ -90,10 +90,14 @@ export function createMine() {
     })
   }
 
+  const obstacles: Mesh[] = []
   terrain.traverse(part => {
     if (part instanceof Mesh) {
       part.receiveShadow = true
-      part.castShadow = part.position.y > 0.1
+      if (part.position.y > 0.1) {
+        part.castShadow = true
+        obstacles.push(part)
+      }
     }
   })
 
@@ -121,5 +125,5 @@ export function createMine() {
   )
   doorMarker.rotation.x = -Math.PI / 2
   scene.add(terrain, truck, secondary.truck, worker, doorMarker)
-  return { scene, truck, driver, worker, doorMarker, barriers, cabin, road, terrain, tunnel, fences, demo, secondary }
+  return { scene, truck, driver, worker, doorMarker, barriers, obstacles, cabin, road, terrain, tunnel, fences, demo, secondary }
 }

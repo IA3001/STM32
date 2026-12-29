@@ -61,6 +61,8 @@ svg { flex: none; }
 .viewport { position: relative; isolation: isolate; overflow: hidden; background: #313b46; }
 .viewport-canvas, .map-labels { position: absolute; inset: 0; }
 .viewport-canvas canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+.viewport-canvas[data-view="follow"] canvas:active { cursor: grabbing; }
+.viewport-canvas:is([data-view="cabin"], [data-view="road"]) canvas { cursor: default; }
 .viewport::after {
   content: "";
   position: absolute;
@@ -129,6 +131,7 @@ svg { flex: none; }
 .object-list button { justify-content: start; }
 .zoom { right: 18px; bottom: 108px; display: grid; padding: 3px; }
 .zoom button { padding: 0 8px; }
+.magnification { min-width: 46px; text-align: center; color: var(--accent); font-variant-numeric: tabular-nums; }
 .zoom button:last-child { border-top: 1px solid #ffffff29; border-radius: 0 0 6px 6px; }
 .viewport-alert { bottom: 105px; left: 16px; z-index: 3; padding: 9px; background: #8c2c37; border-radius: 6px; }
 .view-dock { display: flex; gap: 4px; padding: 5px; bottom: 43px; left: 50%; transform: translateX(-50%); white-space: nowrap; }

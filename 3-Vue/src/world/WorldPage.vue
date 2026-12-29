@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import type { SimulationStatus } from './simulation'
+import { MAX_LENS_ZOOM } from './cameras'
 import { mountViewport, type WorldView } from './viewport'
 import { TRUCK_IDS, type GeofenceEventRequest, type TimelineEntry, type TruckId } from '../contracts'
 import DispatchPanel from '../dispatch/DispatchPanel.vue'
@@ -52,6 +53,13 @@ const canBenchUrl = configuredCanUrl && /^https?:\/\//i.test(configuredCanUrl) &
 const host = useTemplateRef('host')
 const controlButton = useTemplateRef('controlButton')
 const view = ref<WorldView>('overview')
+const lensZoom = ref<number | null>(null)
+const resetLabel = computed(() => ({
+  overview: '重置全局视角',
+  follow: '重置跟随视角',
+  cabin: '前摄恢复 1×',
+  road: '后摄恢复 1×',
+})[view.value])
 const error = ref('')
 const sceneStatus = ref<SceneStatus>({ zones: [], speedLimitPct: 100 })
 const selected = ref<TruckId>('DEMO-01')
@@ -234,7 +242,8 @@ onMounted(() => {
   try {
     if (!host.value) return
     viewport = mountViewport(host.value, (next) => { status.value = next }, releaseControl,
-      (next) => { sceneStatus.value = next }, (next) => { driving.value = next }, reportFence, labels, inspect)
+      (next) => { sceneStatus.value = next }, (next) => { driving.value = next }, reportFence, labels, inspect,
+      (zoom) => { lensZoom.value = zoom })
     viewport.setFleet(dispatch.value.trucks, connection(dispatch.value))
   } catch (cause) {
     console.error('启动矿区场景失败', cause)
@@ -255,6 +264,15 @@ function selectView(next: WorldView) {
   inspect(null)
   viewport?.setView(next)
   view.value = next
+  if (status.value.mode !== 'observe') viewport?.focus()
+}
+
+function adjustView(factor?: number) {
+  if (factor) viewport?.zoom(factor)
+  else {
+    if (view.value === 'overview') inspect(null)
+    viewport?.resetView()
+  }
   if (status.value.mode !== 'observe') viewport?.focus()
 }
 
@@ -288,7 +306,7 @@ function interact() {
 
   <main class="world">
     <section class="viewport" aria-label="场景视口" data-drive-ui @keydown.esc="inspect(null)">
-      <div ref="host" class="viewport-canvas"></div>
+      <div ref="host" class="viewport-canvas" :data-view="view"></div>
       <p v-if="error" class="viewport-error" role="alert">{{ error }}</p>
       <div v-show="view === 'overview' && !error" class="map-labels">
         <button v-for="item in items" :key="item.id"
@@ -307,10 +325,15 @@ function interact() {
             @click="selectFromList(item.id)"><MapIcon :name="item.icon" />{{ item.label }}</button>
         </div>
       </div>
-      <div v-if="!error && view === 'overview'" class="zoom overlay">
-        <button aria-label="放大" title="放大" @click="viewport?.zoom(0.8)"><MapIcon name="plus" /></button>
-        <button aria-label="缩小" title="缩小" @click="viewport?.zoom(1.25)"><MapIcon name="minus" /></button>
-        <button aria-label="重置全局视角" title="重置全局视角" @click="inspect(null); viewport?.resetOverview()"><MapIcon name="reset" /></button>
+      <div v-if="!error" class="zoom overlay">
+        <button aria-label="放大" title="放大" :disabled="lensZoom === MAX_LENS_ZOOM" @click="adjustView(1.25)">
+          <MapIcon name="plus" />
+        </button>
+        <span v-if="lensZoom !== null" class="magnification">{{ Number(lensZoom.toFixed(2)) }}×</span>
+        <button aria-label="缩小" title="缩小" :disabled="lensZoom === 1" @click="adjustView(0.8)">
+          <MapIcon name="minus" />
+        </button>
+        <button :aria-label="resetLabel" :title="resetLabel" @click="adjustView()"><MapIcon name="reset" /></button>
       </div>
       <article v-if="inspectedItem && !showItems" class="map-card overlay" role="status">
         <header>
@@ -344,7 +367,12 @@ function interact() {
       </div>
       <div v-if="!error" class="viewport-hint">
         <template v-if="view === 'overview'"><MapIcon name="mouse" />点选对象查看详情 · 拖动旋转 · 滚轮缩放 · 右键平移</template>
-        <template v-else>{{ status.mode === 'walk' && view === 'follow' ? '作业员' : selected }} · 场景镜头</template>
+        <template v-else-if="view === 'follow'">
+          <MapIcon name="follow" />跟随 {{ status.mode === 'walk' ? '作业员' : selected }} · 拖动环绕 · 滚轮或双指缩放
+        </template>
+        <template v-else>
+          {{ selected }} · 模拟平板{{ view === 'cabin' ? '前摄 · 驾驶舱' : '后摄 · 道路' }} · 滚轮或双指变焦
+        </template>
       </div>
     </section>
 
