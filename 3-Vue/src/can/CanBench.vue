@@ -53,6 +53,9 @@ const alarm = ref(false)
 const speedLimit = ref<number | ''>(100)
 const inRange = (value: number | '', min: number, max: number): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+const parkLabel = '停车并解锁'
+const lockLabel = '停车并锁定'
+const applyDriveLabel = '解锁并应用设置'
 const motionValid = computed(() => inRange(throttle.value, -100, 100)
   && inRange(steer.value, -100, 100) && inRange(ttl.value, 1, 20))
 const modeHistory = computed(() => history.value[mode.value])
@@ -109,16 +112,16 @@ function setAmbient(state: AmbientState) {
 }
 
 function lockMotor() {
-  void submit({ kind: 'motion', armed: false, throttle: 0, steer: 0, ttl_100ms: 1 }, '急停 / 锁定')
+  void submit({ kind: 'motion', armed: false, throttle: 0, steer: 0, ttl_100ms: 1 }, lockLabel)
 }
 
 function stopMotor() {
-  void submit({ kind: 'motion', armed: true, throttle: 0, steer: 0, ttl_100ms: 1 }, '停车')
+  void submit({ kind: 'motion', armed: true, throttle: 0, steer: 0, ttl_100ms: 1 }, parkLabel)
 }
 
 function testMotion() {
   if (!inRange(throttle.value, -100, 100) || !inRange(steer.value, -100, 100) || !inRange(ttl.value, 1, 20)) return
-  void submit({ kind: 'motion', armed: true, throttle: throttle.value, steer: steer.value, ttl_100ms: ttl.value }, '解锁 / 运动')
+  void submit({ kind: 'motion', armed: true, throttle: throttle.value, steer: steer.value, ttl_100ms: ttl.value }, applyDriveLabel)
 }
 
 function setActuator() {
@@ -179,19 +182,19 @@ async function submit(request: CanCommand, command: string) {
         <section aria-labelledby="motion-title">
           <h2 id="motion-title">动力 · 1ABCDE02</h2>
           <p v-if="mode === 'virtual' && selected" class="state" aria-live="polite">
-            {{ selected.armed ? '已解锁' : '已锁定' }} · 油门 {{ selected.throttle }}% · 转向 {{ selected.steer }}%
+            {{ selected.armed ? '动力已解锁' : '动力已锁定' }} · 速度设定 {{ selected.throttle }}% · 转向 {{ selected.steer }}%
           </p>
-          <p class="state">仅单发。实车最长 500 ms；虚拟状态不模拟看门狗。现场急停请使用物理断电。</p>
+          <p class="state">速度设定为正数时前进，为负数时后退。实车单次最长 500 毫秒，虚拟设备不模拟自动停车。现场急停请使用物理断电。</p>
           <form @submit.prevent="testMotion">
             <div class="control-fields">
-              <label>油门 %<input v-model.number="throttle" type="number" min="-100" max="100" step="1" required /></label>
-              <label>转向 %<input v-model.number="steer" type="number" min="-100" max="100" step="1" required /></label>
-              <label>TTL × 100 ms<input v-model.number="ttl" type="number" min="1" max="20" step="1" required /></label>
+              <label>速度设定（%）<input v-model.number="throttle" type="number" min="-100" max="100" step="1" required /></label>
+              <label>转向（%）<input v-model.number="steer" type="number" min="-100" max="100" step="1" required /></label>
+              <label>持续时间（× 100 毫秒）<input v-model.number="ttl" type="number" min="1" max="20" step="1" required /></label>
             </div>
             <div class="button-row">
-              <button type="button" :disabled="busy || !selected" @click="stopMotor">停车</button>
-              <button type="button" :disabled="busy || !selected" @click="lockMotor">急停 / 锁定</button>
-              <button type="submit" class="primary" :disabled="busy || !selected || !motionValid">解锁 / 运动</button>
+              <button type="button" :disabled="busy || !selected" @click="stopMotor">{{ parkLabel }}</button>
+              <button type="button" :disabled="busy || !selected" @click="lockMotor">{{ lockLabel }}</button>
+              <button type="submit" class="primary" :disabled="busy || !selected || !motionValid">{{ applyDriveLabel }}</button>
             </div>
           </form>
         </section>

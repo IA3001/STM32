@@ -91,7 +91,7 @@
     <string name="vision_overlay_hint">画面上叠加检测框与置信度；红色框为触发告警的目标</string>
     <string name="command_section_ambient">氛围灯</string>
     <string name="command_section_power">动力</string>
-    <string name="command_section_motion">点动</string>
+    <string name="command_section_motion">行驶</string>
     <string name="command_section_actuator">装卸与告警</string>
     <string name="command_section_policy">边缘策略</string>
     <string name="command_idle">暂无执行回执</string>
@@ -115,9 +115,9 @@
     <string name="light_on">开灯</string>
     <string name="light_off">关灯</string>
     <string name="power_arm">解锁动力</string>
-    <string name="power_estop">急停锁死</string>
+    <string name="power_estop">停车并锁定</string>
     <string name="motion_forward">前进</string>
-    <string name="motion_reverse">倒车</string>
+    <string name="motion_reverse">后退</string>
     <string name="motion_left">左转</string>
     <string name="motion_right">右转</string>
     <string name="motion_stop">停车</string>

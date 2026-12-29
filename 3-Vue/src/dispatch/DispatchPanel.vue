@@ -18,6 +18,10 @@ import {
 
 const props = defineProps<{ state: DispatchState; api: TwinApi; mappedHere: boolean }>()
 const emit = defineEmits<{ dispatched: []; locate: [event: TimelineEntry] }>()
+const unlockLabel = '解锁动力'
+const forwardLabel = '前进'
+const parkLabel = '停车'
+const lockLabel = '停车并锁定'
 const selected = ref<TruckId>('DEMO-01')
 const busy = ref(false)
 const confirmingRelease = ref(false)
@@ -82,11 +86,12 @@ function release() {
   }
 }
 
-function control(name: CommandName, parameters: Record<string, unknown>) {
+function control(name: CommandName, parameters: Record<string, unknown>, label?: string) {
   void run(async () => {
     const response = await props.api.controlProxy(selected.value, name, parameters)
+    const description = label ?? response.command_name
     const execution = response.execution
-    if (!execution) return `${response.command_name} · 回执 ${response.result_code} · ${response.completed_at}`
+    if (!execution) return `${description} · 回执 ${response.result_code} · ${response.completed_at}`
     const readback = {
       simulated: '本地模拟回读',
       confirmed: '车端属性已回读',
@@ -95,7 +100,7 @@ function control(name: CommandName, parameters: Record<string, unknown>) {
       not_applicable: '未产生回读',
     }[execution.readback_status]
     const physical = execution.physical_status === 'simulated' ? '实物动作=模拟' : '实物动作待现场确认'
-    return `${response.command_name} · 云端回执 ${response.result_code} · ${readback} · ${physical}`
+    return `${description} · 云端回执 ${response.result_code} · ${readback} · ${physical}`
   })
 }
 
@@ -159,10 +164,10 @@ function simulateHelmetAlert() {
       <h2 id="control-proxy-heading">{{ selected }} 车端控制</h2>
       <div class="dispatch-actions">
         <button type="button" :disabled="!selectedOnline || current?.telemetry.AmbientOn == null" @click="control('AmbientStrip', { on: !current?.telemetry.AmbientOn })">{{ current?.telemetry.AmbientOn ? '关闭氛围灯' : '开启氛围灯' }}</button>
-        <button type="button" :disabled="!selectedOnline || selectedHeld" @click="control('CarEnable', { armed: true })">解锁动力</button>
-        <button type="button" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 40, steer: 0, duration_ms: 300 })">前进点动</button>
-        <button type="button" class="danger" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 0, steer: 0, duration_ms: 100 })">停车</button>
-        <button type="button" class="danger" :disabled="!selectedOnline" @click="control('CarEnable', { armed: false })">急停 / 锁死</button>
+        <button type="button" :disabled="!selectedOnline || selectedHeld" @click="control('CarEnable', { armed: true }, unlockLabel)">{{ unlockLabel }}</button>
+        <button type="button" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 40, steer: 0, duration_ms: 300 }, forwardLabel)">{{ forwardLabel }}</button>
+        <button type="button" class="danger" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 0, steer: 0, duration_ms: 100 }, parkLabel)">{{ parkLabel }}</button>
+        <button type="button" class="danger" :disabled="!selectedOnline" @click="control('CarEnable', { armed: false }, lockLabel)">{{ lockLabel }}</button>
         <button v-for="[mode, label] in [['LOAD', '装料灯'], ['DUMP', '卸料灯'], ['IDLE', '结束装卸']]" :key="mode" type="button" :disabled="!selectedOnline || selectedHeld" @click="control('ActuatorAction', { mode, alarm: false })">{{ label }}</button>
         <button type="button" class="danger" :disabled="!selectedOnline" @click="control('ActuatorAction', { mode: 'ALARM', alarm: true })">蜂鸣器告警</button>
         <button type="button" :disabled="!selectedOnline" @click="control('ActuatorAction', { mode: 'IDLE', alarm: false })">关闭蜂鸣器</button>
