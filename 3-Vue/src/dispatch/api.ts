@@ -17,6 +17,7 @@ export interface HealthResponse {
   started_at: string
   server_time: string
   iotda_configured: boolean
+  drive_pairing_enabled?: boolean
 }
 
 export interface ControlProxyResponse {

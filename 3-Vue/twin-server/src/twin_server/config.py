@@ -74,10 +74,19 @@ class DriveOperator:
 
 
 @dataclass(frozen=True)
+class BenchLogin:
+    dispatcher: DriveOperator
+    driver: DriveOperator
+    password: str = field(repr=False)
+    pin: str = field(repr=False)
+
+
+@dataclass(frozen=True)
 class DriveConfig:
     enabled: bool = False
     audit_file: str = ""
     operators: tuple[DriveOperator, ...] = ()
+    bench: BenchLogin | None = None
 
 
 @dataclass(frozen=True)
@@ -188,7 +197,27 @@ def _parse_drive(raw: dict[str, Any]) -> DriveConfig:
             or len({operator.token for operator in operators}) != len(operators)
             or not {"local", "dispatcher", "safety"} <= {operator.role for operator in operators}):
         raise ConfigError("实车接管需要不重复的现场驾驶员、调度员和安全员")
-    return DriveConfig(True, audit_file, tuple(operators))
+    bench = _parse_bench(_section(raw, "bench"), operators)
+    return DriveConfig(True, audit_file, tuple(operators), bench)
+
+
+def _parse_bench(raw: dict[str, Any], operators: list[DriveOperator]) -> BenchLogin | None:
+    if not raw:
+        return None
+    password = _text(raw.get("password"), "drive.bench.password")
+    pin = _text(raw.get("pin"), "drive.bench.pin")
+    if not (4 <= len(password) < 32 and password.isascii() and password.isalnum() and password != pin):
+        raise ConfigError("台架密码须为 4–31 位字母数字，且与平板码不同")
+    if len(pin) != 4 or not pin.isascii() or not pin.isdigit():
+        raise ConfigError("平板码须为四位数字字符串")
+
+    def resolve(role: str) -> DriveOperator:
+        for operator in operators:
+            if operator.role == role and operator.name == raw.get(role):
+                return operator
+        raise ConfigError(f"drive.bench.{role} 必须对应已登记的同角色操作员")
+
+    return BenchLogin(resolve("dispatcher"), resolve("local"), password, pin)
 
 
 def load_config(path: str | Path | None = None) -> Config:

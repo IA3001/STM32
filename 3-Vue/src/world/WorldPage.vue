@@ -121,6 +121,16 @@ const inspectedZone = computed(() => GEOFENCE_ZONES.find(zone => zone.id === ins
 const live = computed(() => connection(dispatch.value) === 'live')
 const handoff = computed(() => live.value && fieldDriveEnabled && selected.value === 'DEMO-01')
 const fieldPinned = ref(false)
+const mapPin = useTemplateRef('mapPin')
+const pairing = ref(false)
+watch(handoff, async (enabled, _, onCleanup) => {
+  pairing.value = false
+  if (!enabled) return
+  let current = true
+  onCleanup(() => { current = false })
+  const health = await api.fetchHealth().catch(() => null)
+  if (current) pairing.value = health?.drive_pairing_enabled === true
+}, { immediate: true })
 const zoneVehicles = computed(() => {
   const zone = inspectedZone.value
   if (!zone || dispatch.value.connection !== 'online') return '待连接'
@@ -346,6 +356,7 @@ function interact() {
             · {{ taskStatusLabel(inspectedTruck.task?.status) }} · 输出 {{ inspectedTruck.telemetry.SpeedPct ?? '—' }}%
           </p>
           <p v-else>等待车辆数据</p>
+          <div v-if="pairing && inspected === selected" ref="mapPin"></div>
           <p v-if="inspected !== selected">当前目标 {{ selected }} · 仅查看车况</p>
           <button v-else-if="!error && status.mode !== 'walk'" class="inline-link" @click="selectView('follow')"><MapIcon name="follow" />跟随车辆</button>
         </template>
@@ -401,6 +412,10 @@ function interact() {
             <FieldDrivePanel
               v-if="handoff && target?.online"
               :truck-id="target.truck_id"
+              :pairing="pairing"
+              :map-pin="mapPin"
+              :visible="panel === 'drive'"
+              @login="panel = 'drive'"
               @pinned="fieldPinned = $event"
               data-drive-ui
             />

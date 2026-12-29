@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +45,8 @@ import kotlinx.coroutines.sync.withLock
 @Composable
 internal fun FieldDrivePanel(
     client: TwinClient,
-    stopOnExit: (TwinClient, String) -> Unit,
+    pairingEnabled: Boolean,
+    stopOnExit: (TwinClient, String, String) -> Unit,
     driveHeight: Dp,
     sideBySide: Boolean,
     spacing: Dp,
@@ -52,6 +54,8 @@ internal fun FieldDrivePanel(
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
+    var usePin by remember(client, pairingEnabled) { mutableStateOf(pairingEnabled) }
+    var input by remember(client, pairingEnabled) { mutableStateOf("") }
     var token by remember(client) { mutableStateOf(client.fieldLoginCode) }
     var panelId by remember(client) { mutableStateOf(UUID.randomUUID().toString()) }
     var state by remember(client) { mutableStateOf<DriveReadback?>(null) }
@@ -64,12 +68,14 @@ internal fun FieldDrivePanel(
     var epoch by remember(client) { mutableStateOf(0) }
 
     fun leave() {
+        input = ""
         epoch++
+        if (state?.leaseId != null || takingLease) stopOnExit(client, token, panelId)
         panelId = UUID.randomUUID().toString()
-        if (state?.leaseId != null || takingLease) stopOnExit(client, token)
         state = null
         takingLease = false
         connected = false
+        token = client.fieldLoginCode
     }
 
     suspend fun exchange(action: String?, fields: Map<String, Any>) {
@@ -98,14 +104,14 @@ internal fun FieldDrivePanel(
                     return
                 }
                 val needsStop = state?.leaseId != null || takingLease
-                if (needsStop) stopOnExit(client, token)
+                if (needsStop) stopOnExit(client, token, panelId)
                 panelId = UUID.randomUUID().toString()
                 state = null
                 connected = false
                 if (result.httpStatus == 401 && result.message == "缺少有效的驾控登录凭据") {
                     client.fieldLoginCode = ""
-                    token = ""
                 }
+                token = client.fieldLoginCode
                 message = if (needsStop || action == "stop" || action == "reclaim_local") "停车待确认 · ${result.message}" else result.message
             }
         }
@@ -169,6 +175,25 @@ internal fun FieldDrivePanel(
         }
     }
     LaunchedEffect(connected, active, client) {
+        if (connected && active && token.isEmpty()) {
+            val generation = epoch
+            val code = input
+            input = ""
+            if (usePin) {
+                val result = client.pairDrive(code)
+                if (generation != epoch) return@LaunchedEffect
+                when (result) {
+                    is TwinResult.Success -> token = result.value
+                    is TwinResult.Failure -> {
+                        message = result.message
+                        connected = false
+                        return@LaunchedEffect
+                    }
+                }
+            } else {
+                token = code
+            }
+        }
         while (connected && active) {
             val before = state
             val lease = before?.leaseId
@@ -203,7 +228,10 @@ internal fun FieldDrivePanel(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    if (parking) "等待车端确认" else message.ifBlank { driveHint(current, connected, signedIn) },
+                    if (parking) "等待车端确认" else message.ifBlank {
+                        if (!signedIn && !connected && usePin) "在大屏点选本车，点眼睛查看四位码"
+                        else driveHint(current, connected, signedIn)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (message.isNotBlank() || pendingStop) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -213,19 +241,34 @@ internal fun FieldDrivePanel(
             }
             if (!signedIn && current == null) {
                 OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it.trim() },
-                    label = { Text("台架访问码") },
+                    value = input,
+                    onValueChange = { value ->
+                        val trimmed = value.trim()
+                        if (!usePin || (trimmed.length <= 4 && trimmed.all { it in '0'..'9' })) {
+                            input = trimmed
+                            message = ""
+                        }
+                    },
+                    label = { Text(if (usePin) "4 位登录码" else "台架访问码") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (usePin) KeyboardType.NumberPassword else KeyboardType.Password,
+                    ),
                     visualTransformation = PasswordVisualTransformation(),
                     enabled = !connected,
-                    modifier = Modifier.widthIn(max = if (sideBySide) 300.dp else 184.dp),
+                    modifier = Modifier.widthIn(max = if (usePin) 136.dp else if (sideBySide) 240.dp else 156.dp),
                 )
                 Button(
                     onClick = { message = ""; connected = true },
-                    enabled = token.isNotBlank() && !connected && active,
-                ) { Text("登录实车台架") }
+                    enabled = active && !connected && (if (usePin) input.length == 4 else input.isNotBlank()),
+                ) { Text("登录") }
+                if (pairingEnabled) {
+                    TextButton(onClick = {
+                        usePin = !usePin
+                        input = ""
+                        message = ""
+                    }, enabled = !connected) { Text(if (usePin) "用长码" else "用四位码") }
+                }
             } else {
                 if (lease == null && request == null && !parking && (current != null || !connected)) {
                     OutlinedButton(onClick = {

@@ -147,7 +147,7 @@ def create_app(
         )
 
     @app.get("/api/v1/health")
-    def health():
+    def health(request: Request):
         return {
             "status": "ok",
             "mode": service.mode,
@@ -156,6 +156,7 @@ def create_app(
             "server_time": format_iso(clock.now()),
             "iotda_configured": bool(backend.iotda_configured),
             **({"drive_control_enabled": True} if drive is not None else {}),
+            **({"drive_pairing_enabled": True} if drive_sessions.bench(request) else {}),
         }
 
     drive_sessions = DriveSessions(drive)
@@ -163,6 +164,14 @@ def create_app(
     @app.post("/api/v1/trucks/{truck_id}/drive-session")
     async def login_drive(truck_id: str, request: Request):
         return drive_sessions.login(truck_id, request)
+
+    @app.get("/api/v1/trucks/{truck_id}/drive-pin")
+    async def read_drive_pin(truck_id: str, request: Request):
+        return drive_sessions.read_pin(truck_id, request)
+
+    @app.post("/api/v1/trucks/{truck_id}/drive-pair")
+    async def pair_drive(truck_id: str, request: Request):
+        return drive_sessions.pair(truck_id, request)
 
     @app.delete("/api/v1/trucks/{truck_id}/drive-session")
     async def logout_drive(truck_id: str, request: Request):

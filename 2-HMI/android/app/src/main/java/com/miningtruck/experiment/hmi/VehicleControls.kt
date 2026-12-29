@@ -105,7 +105,7 @@ internal fun ControlsPanel(cloud: VehicleCloudViewModel) {
                 ControlColumns(sideBySide, spacing, { DriveControls(cloud, driveHeight, it) }, secondary)
             } else {
                 key(managedDrive) {
-                    FieldDrivePanel(managedDrive, cloud::stopFieldDrive, driveHeight, sideBySide, spacing) {
+                    FieldDrivePanel(managedDrive, cloud.drivePairing, cloud::stopFieldDrive, driveHeight, sideBySide, spacing) {
                         Column(it, verticalArrangement = Arrangement.spacedBy(spacing)) {
                             CommandReadings(cloud, readback)
                             secondary(Modifier.fillMaxWidth().weight(1f, fill = false))
