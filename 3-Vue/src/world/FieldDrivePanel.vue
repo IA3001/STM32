@@ -19,6 +19,7 @@ const token = ref('')
 const state = ref<DriveState>()
 const message = ref('')
 const busy = ref(false)
+const loggedIn = ref(false)
 const ownerLabels = { none: '停车锁定', local: '现场驾驶员', dispatcher: '大屏调度员' }
 const canDrive = computed(() => state.value?.lease_id && state.value.role === 'dispatcher' && !state.value.SafetyHold)
 const directions = [
@@ -28,8 +29,8 @@ const directions = [
   { label: '右转', throttle: 0, steer: 30 },
 ]
 let timer: ReturnType<typeof setTimeout> | undefined
+let refreshInFlight: Promise<void> | undefined
 let generation = 0
-let loggedIn = false
 let visible = true
 let disposed = false
 
@@ -54,65 +55,85 @@ async function exchange(body?: Action, keepalive = false): Promise<DriveState> {
 
 function schedule() {
   clearTimeout(timer)
-  if (loggedIn && visible && !disposed) {
+  if (loggedIn.value && visible && !disposed && !busy.value && !refreshInFlight) {
     timer = setTimeout(() => void refresh(), state.value?.lease_id ? 250 : 650)
   }
 }
 
-async function refresh() {
-  if (!loggedIn || !visible || disposed) return
-  await update(state.value?.lease_id ? { action: 'renew', lease_id: state.value.lease_id } : undefined)
+function refresh() {
+  if (!loggedIn.value || !visible || disposed || busy.value || refreshInFlight) return
+  const lease = state.value?.lease_id
+  refreshInFlight = update(lease ? { action: 'renew', lease_id: lease } : undefined).finally(() => {
+    refreshInFlight = undefined
+    schedule()
+  })
 }
 
-async function update(body?: Action) {
-  if (busy.value || !visible || disposed) return
+async function submit(body: Action) {
+  if (busy.value || !loggedIn.value || !visible || disposed) return
+  if (body.action === 'motion' && refreshInFlight) {
+    // A movement click needs a fresh input after the current renewal.
+    message.value = '正在同步车端状态，请再点一次'
+    return
+  }
   const current = generation
   busy.value = true
   clearTimeout(timer)
   try {
-    const next = await exchange(body)
-    if (current !== generation) return
-    if (next.role === 'local') throw new Error('请在车机上使用现场驾驶员凭据')
-    state.value = next
-    if (next.status === 'parking_unconfirmed') message.value = '停车待确认'
-    else if (body || !message.value) message.value = ''
-  } catch (cause) {
-    if (current !== generation) return
-    const error = cause instanceof Error ? cause.message : '请求失败'
-    if (error === '该车的控制操作正在处理') {
-      if (body && body.action !== 'renew') message.value = error
-      schedule()
-      return
-    }
-    const hadLease = !!state.value?.lease_id
-    state.value = undefined
-    loggedIn = false
-    message.value = hadLease ? `${error} · 停车待确认` : error
-    if (hadLease) void stop()
+    if (refreshInFlight) await refreshInFlight
+    if (current !== generation || !loggedIn.value || !visible || disposed) return
+    if (body.action === 'request' && (state.value?.owner !== 'local' || state.value.request_id)) return
+    if (body.lease_id && body.lease_id !== state.value?.lease_id) return
+    await update(body)
   } finally {
     busy.value = false
     schedule()
   }
 }
 
+async function update(body?: Action) {
+  const current = generation
+  try {
+    const next = await exchange(body)
+    if (current !== generation) return
+    if (next.role === 'local') throw new Error('请在车机上使用现场驾驶员凭据')
+    state.value = next
+    if (next.status === 'parking_unconfirmed') message.value = '停车待确认'
+    else if (body && body.action !== 'renew') message.value = ''
+  } catch (cause) {
+    if (current !== generation) return
+    const error = cause instanceof Error ? cause.message : '请求失败'
+    if (error === '该车的控制操作正在处理') {
+      if (body && body.action !== 'renew') message.value = error
+      return
+    }
+    const hadLease = !!state.value?.lease_id
+    state.value = undefined
+    loggedIn.value = false
+    message.value = hadLease ? `${error} · 停车待确认` : error
+    if (hadLease) void stop()
+  }
+}
+
 function login() {
+  if (loggedIn.value) return
   if (!token.value.trim() || location.protocol !== 'https:') {
     message.value = '实车控制需要 HTTPS 和调度员凭据'
     return
   }
-  loggedIn = true
+  loggedIn.value = true
   visible = !document.hidden && document.hasFocus()
   void refresh()
 }
 
 function requestHandoff() {
-  void update({ action: 'request', request_id: crypto.randomUUID() })
+  void submit({ action: 'request', request_id: crypto.randomUUID() })
 }
 
 function driveAction(action: string, extra: Action = {}) {
   const lease = state.value?.lease_id
   if (!lease) return
-  void update({ action, lease_id: lease, ...extra })
+  void submit({ action, lease_id: lease, ...extra })
 }
 
 async function stop() {
@@ -133,6 +154,7 @@ function loseFocus() {
   visible = false
   clearTimeout(timer)
   if (state.value?.lease_id) void stop()
+  else generation += 1
 }
 
 function regainFocus() {
@@ -167,8 +189,8 @@ onUnmounted(() => {
     <h2 id="field-drive-heading">实车接管 · {{ truckId }}</h2>
     <form v-if="!state" class="driver-login" @submit.prevent="login">
       <label for="driver-token">操作员凭据</label>
-      <input id="driver-token" v-model="token" type="password" autocomplete="off" :disabled="busy" />
-      <button type="submit" :disabled="busy">连接驾控</button>
+      <input id="driver-token" v-model="token" type="password" autocomplete="off" :disabled="loggedIn" />
+      <button type="submit" :disabled="loggedIn">连接驾控</button>
     </form>
     <template v-else>
       <p role="status">
@@ -184,7 +206,7 @@ onUnmounted(() => {
           @click="driveAction('arm')">解锁动力</button>
         <button v-if="canDrive" type="button" :disabled="busy" @click="driveAction('release')">交还控制权</button>
         <button v-if="state.role === 'safety' && state.SafetyHold" type="button" :disabled="busy"
-          @click="update({ action: 'clear_hold' })">解除安全联锁</button>
+          @click="submit({ action: 'clear_hold' })">解除安全联锁</button>
         <button type="button" @click="stop">停车并锁定</button>
       </div>
       <div v-if="canDrive && state.MotorArmed" class="view-buttons">
