@@ -4,30 +4,38 @@ import { spawn, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
 import { constants, existsSync, readFileSync, createReadStream } from 'node:fs'
-import { access, mkdir, readFile, stat } from 'node:fs/promises'
-import { delimiter, extname, join, resolve, sep } from 'node:path'
+import { access, lstat, mkdir, readFile, stat } from 'node:fs/promises'
+import { delimiter, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const VUE_ROOT = join(ROOT, '3-Vue')
 const DIST_ROOT = join(VUE_ROOT, 'dist')
 const exec = promisify(execFile)
-const powershell = process.platform === 'win32' ? 'powershell.exe' : 'pwsh'
+const availabilityCache = new Map()
 
 function commandExists(command) {
   const cached = availabilityCache.get(command)
   if (cached && Date.now() < cached.expires) return cached.result
   const executable = process.platform === 'win32' && !extname(command) ? `${command}.exe` : command
-  const directories = (process.env.PATH ?? '').split(delimiter).filter(Boolean)
-  const result = Promise.any(directories.map(async directory => {
-    const path = join(directory.replace(/^"|"$/g, ''), executable)
+  const candidates = isAbsolute(executable) ? [executable] : (process.env.PATH ?? '')
+    .split(delimiter).filter(Boolean).map(directory => join(directory.replace(/^"|"$/g, ''), executable))
+  const result = Promise.any(candidates.map(async path => {
     await access(path, constants.X_OK)
-    if (!(await stat(path)).isFile()) throw new Error('Not an executable file')
+    const info = await stat(path).catch(async error => {
+      // Windows Store execution aliases can be launched even when stat cannot follow them.
+      if (process.platform === 'win32' && error.code === 'EACCES' && (await lstat(path)).isSymbolicLink()) return null
+      throw error
+    })
+    if (info && !info.isFile()) throw new Error('Not an executable file')
   })).then(() => true, () => false)
   availabilityCache.set(command, { result, expires: Date.now() + 2000 })
   return result
 }
 
+const powershell = process.env.SMARTMINE_DASHBOARD_POWERSHELL || (process.platform === 'win32'
+  ? ((await commandExists('pwsh.exe')) ? 'pwsh.exe' : 'powershell.exe')
+  : 'pwsh')
 const repoPath = (...parts) => join(ROOT, ...parts)
 const powershellScript = (script, ...args) => [powershell, '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, ...args]
 
@@ -113,11 +121,12 @@ function buildServices() {
       id: 'stm32', label: 'STM32 固件', category: 'embedded', port: null,
       requiredPaths: [join(stm32, 'test.ps1'), join(stm32, 'build.ps1'), join(stm32, 'flash.ps1')], requiredCommands: [powershell], capabilities: [],
       artifactPaths: ['elf', 'hex', 'map'].map(extension => artifact(join(stm32, 'build', `mining_truck.${extension}`))),
-      mode: 'local-build', modeLabel: '本地构建', sourceLabel: 'Windows 工具链和源码', verificationLabel: '只证明固件可测试/可构建，不证明已烧录',
+      mode: 'local-build', modeLabel: '本地构建与烧录', sourceLabel: 'Windows 工具链和源码', verificationLabel: '烧录结果以 OpenOCD 的写入、校验和复位日志为准',
       actions: [
         action('host-test', '宿主测试', powershellScript(join(stm32, 'test.ps1')), { timeoutMs: 300_000 }),
         action('build', '构建固件', powershellScript(join(stm32, 'build.ps1')), { timeoutMs: 600_000 }),
         action('flash-whatif', '烧录预检查', powershellScript(join(stm32, 'flash.ps1'), '-WhatIf'), { timeoutMs: 120_000 }),
+        action('flash', '烧录固件', powershellScript(join(stm32, 'flash.ps1')), { timeoutMs: 120_000 }),
       ],
     },
     {
@@ -178,7 +187,6 @@ const services = buildServices()
 const serviceMap = new Map(services.map(service => [service.id, service]))
 const states = new Map(services.map(service => [service.id, { child: null, worker: null, action: null, running: false, events: [], clients: new Set(), last: {} }]))
 const powershellWorkers = new Map()
-const availabilityCache = new Map()
 const artifactCache = new Map()
 
 async function availability(service) {
@@ -363,7 +371,7 @@ function runStopCommand(serviceId, service, spec) {
   return { service: serviceId, action: 'stop', pid: child.pid, stopping: true }
 }
 
-async function runAction(serviceId, actionId) {
+async function runAction(serviceId, actionId, firmwareSha256) {
   const service = serviceMap.get(serviceId)
   const state = states.get(serviceId)
   if (!service) throw new Error(`未知模块：${serviceId}`)
@@ -458,8 +466,12 @@ async function runAction(serviceId, actionId) {
     return { service: serviceId, action: actionId, stopping: true }
   }
   if (state.child) throw new Error(`${service.label} 正在执行“${state.action}”。`)
-  const command = commandFor(service, spec, actionId)
+  const command = [...commandFor(service, spec, actionId)]
   if (!command.length) throw new Error(`${service.label} 的动作命令为空。`)
+  if (serviceId === 'stm32' && actionId === 'flash') {
+    command.push('-ExpectedSha256', firmwareSha256)
+    if (process.env.STM32_PROBE_SERIAL) command.push('-ProbeSerial', process.env.STM32_PROBE_SERIAL)
+  }
   const persistentResult = await runPersistentPowerShellAction(serviceId, service, { ...spec, command }, actionId)
   if (persistentResult) return persistentResult
   const [executable, ...args] = command
@@ -498,8 +510,8 @@ async function runAction(serviceId, actionId) {
   return { service: serviceId, action: actionId, pid: child.pid }
 }
 
-function dispatchAction(serviceId, actionId) {
-  if (serviceId !== 'twin') return runAction(serviceId, actionId)
+function dispatchAction(serviceId, actionId, firmwareSha256) {
+  if (serviceId !== 'twin') return runAction(serviceId, actionId, firmwareSha256)
   const state = states.get(serviceId)
   if (actionId === 'start') {
     if (state.startSubmission || state.stopQueued) throw new Error('孪生服务正在处理启停。')
@@ -755,7 +767,21 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/api/dashboard/actions') {
       const requestBody = await body(req)
-      return json(res, 200, await dispatchAction(String(requestBody.service), String(requestBody.action)))
+      const serviceId = String(requestBody.service)
+      const actionId = String(requestBody.action)
+      const firmwareSha256 = requestBody.firmware_sha256
+      if (serviceId === 'stm32' && actionId === 'flash') {
+        const port = server.address().port
+        const host = req.headers.host
+        if ((host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
+            || req.headers.origin !== `http://${host}`) {
+          return json(res, 403, { error: '请在本地项目部署大屏上操作烧录。' })
+        }
+        if (typeof firmwareSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(firmwareSha256)) {
+          return json(res, 400, { error: '请先确认要烧录的固件。' })
+        }
+      }
+      return json(res, 200, await dispatchAction(serviceId, actionId, firmwareSha256))
     }
     if (req.method === 'POST' && url.pathname.startsWith('/api/dashboard/warmup/')) {
       const id = decodeURIComponent(url.pathname.split('/').pop())

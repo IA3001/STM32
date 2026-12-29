@@ -49,6 +49,9 @@ if ($needsBuild) {
 }
 $launcherArgs = @($launcher)
 if (!$NoBrowser) { $launcherArgs += '--open' }
+if ($PSVersionTable.PSVersion.Major -ge 7) {
+    $env:SMARTMINE_DASHBOARD_POWERSHELL = Join-Path $PSHOME 'pwsh.exe'
+}
 Write-Host '启动本地进程桥接器；管理页面端口由系统动态分配。'
 & $node @launcherArgs
 exit $LASTEXITCODE

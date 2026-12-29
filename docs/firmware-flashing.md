@@ -100,6 +100,8 @@ notepad .\include\deployment_config.local.h
 
 ## 6. 烧录前预检查
 
+本地项目部署大屏的「STM32」页提供「构建固件」「烧录预检查」「烧录固件」。烧录使用大屏所在工作树的 `1-STM32/build/mining_truck.hex`。点「烧录固件」后先核对确认框里的路径和 SHA-256，再确认写入。OpenOCD 的写入、校验及复位结果显示在 STM32 日志里。机器上挂有多个探针时，可在启动大屏前通过 `STM32_PROBE_SERIAL` 指定这一块板的 ST-Link 序列号。
+
 先执行无设备写入的预检查：
 
 ```powershell
