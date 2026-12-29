@@ -20,7 +20,6 @@ export default defineConfig(({ command, isPreview, mode }) => ({
   build: {
     rolldownOptions: {
       input: {
-        north: fileURLToPath(new URL('./north.html', import.meta.url)),
         world: fileURLToPath(new URL('./index.html', import.meta.url)),
         telemetry: fileURLToPath(new URL('./telemetry.html', import.meta.url)),
         can: fileURLToPath(new URL('./can.html', import.meta.url)),

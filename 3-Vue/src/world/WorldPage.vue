@@ -307,7 +307,6 @@ function interact() {
     <a class="brand" href="./" aria-label="智慧矿卡首页"><MapIcon name="mine" />智慧矿卡</a>
     <nav aria-label="项目模块">
       <a href="./" aria-current="page"><MapIcon name="map" />开放矿区</a>
-      <a href="./north.html"><MapIcon name="play" />北采区演练</a>
       <a href="./telemetry.html"><MapIcon name="pulse" />实时车况</a>
       <a v-if="canBenchUrl" :href="canBenchUrl">CAN 测试工具</a>
     </nav>
