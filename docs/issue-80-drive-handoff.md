@@ -83,4 +83,12 @@ Vue、Android 经受信任 HTTPS 接入孪生。使用 `GET /api/v1/trucks/{truc
 - 台架验收用已登记的车、平板和大屏。记录实际烧录的固件提交与 HEX、探针、串口、CAN、IoTDA 模式和两位操作者。架空两轮并由现场人员掌握物理断电。正向检查现场驾驶 → 同意 → 停车锁定 → 大屏接管 → 交还 → 现场明确恢复。反向检查未授权操作员、另一台大屏、旧版直发、失焦、断网、迟到报文、主动收回、联锁和重启。分别采集回执、固件状态、影子及两轮动作。
 - 复用 #72 实机验收的 `DEMO-01` 台架作为候选环境。该次已通过 CAN 动力和 IoTDA 联锁拒绝，现场接管仍需按本表重新验收。
 
-本轮软件验证使用宿主机和 fake IoTDA。带设备 CA 的 ESP-AT、专用物模型、实机安装与车轮动作需在指定台架联调后记录。
+提交前软件验证使用宿主机和 fake IoTDA。
+
+### 2026-12-29 台架记录
+
+- `DEMO-01` 使用 ST-Link V2 经 SWD 烧录验证受控镜像。COM7 以 115200 8N1 读到 `motor_armed=0`、`left=0 right=0`。COM9 为 CAN 适配器，本轮未发 CAN 帧。P25T 平板已连接，本轮未安装 APK。
+- 实测镜像基于 `8edf7c9`，加上 TLS 配置阶段诊断。配置指向 IoTDA live 的 MQTT TLS 端口 8883。镜像位于 `1-STM32/build-drive/mining_truck.hex`，SHA-256 为 `1C3D38760C5CBB8C99BB5320000FABDEE123E638EE4560A5C14A3171386F05D2`。镜像和现板备份含本机配置，留在工作树的忽略目录。
+- ESP8266 可连接 Wi‑Fi，但返回 `cloud: ESP-AT rejected CIPSSLCCONF`。临时版本探测镜像用 `AT+GMR` 回读 `AT version:1.7.0.0(Aug 16 2018 00:57:04)`。电脑已通过同一接入地址的 TLS 1.2 证书校验，车端 TLS 订阅未建立。
+- IoTDA 现有物模型缺少 `DriveControl` 及五项控制权属性。本轮未修改物模型或下发动力命令。完成诊断后已恢复并校验原 STM32 应用镜像，保留启动序号页。COM7 再次回读双轮输出为零，IoTDA 恢复 `ONLINE`，新鲜影子上报 `MotorArmed=false`、`SpeedPct=0`。
+- 后续先验证支持证书校验的 ESP-AT 与 CA 配置，再进行物模型、HTTPS 网关、平板和大屏的联调。授权交接、断网停车、联锁及轮动待验收。

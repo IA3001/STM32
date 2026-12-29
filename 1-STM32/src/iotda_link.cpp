@@ -321,6 +321,12 @@ void handleAtLine(std::string_view line, uint32_t now)
         const char *message = "cloud: ESP8266 command failed\r\n";
         if (stage == Stage::Join) {
             message = "cloud: Wi-Fi join failed\r\n";
+        } else if (stage == Stage::TlsAuth) {
+            message = "cloud: ESP-AT rejected CIPSSLCCONF\r\n";
+        } else if (stage == Stage::TlsIdentity) {
+            message = "cloud: ESP-AT rejected CIPSSLCCN\r\n";
+        } else if (stage == Stage::TlsSni) {
+            message = "cloud: ESP-AT rejected CIPSSLCSNI\r\n";
         } else if (stage == Stage::Socket) {
             message = "cloud: MQTT connection failed\r\n";
         }
