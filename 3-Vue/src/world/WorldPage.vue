@@ -253,11 +253,15 @@ function interact() {
             <strong>{{ status.speedKmh }}</strong> <span>km/h</span>
           </div>
         </div>
-        <FieldDrivePanel
-          v-if="fieldDriveEnabled && connection(dispatch) === 'live' && demo?.online"
-          :truck-id="demo.truck_id"
-        />
-        <section aria-labelledby="control-heading" data-drive-ui>
+        <template v-if="connection(dispatch) === 'live'">
+          <FieldDrivePanel
+            v-if="fieldDriveEnabled && target?.truck_id === 'DEMO-01' && target.online"
+            :truck-id="target.truck_id"
+            data-drive-ui
+          />
+          <p v-else class="keyboard" role="status">{{ selected }} · 实车接管不可用</p>
+        </template>
+        <section v-else aria-labelledby="control-heading" data-drive-ui>
           <div class="control-heading">
             <h2 id="control-heading">驾驶来源</h2>
             <span role="status">{{ driveLabels[selectedDriving.source] }}</span>

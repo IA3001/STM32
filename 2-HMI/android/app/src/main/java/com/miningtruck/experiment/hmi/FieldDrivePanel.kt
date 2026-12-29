@@ -25,6 +25,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Composable
 internal fun FieldDrivePanel(client: TwinClient, stopOnExit: (TwinClient, String) -> Unit) {
@@ -36,6 +38,7 @@ internal fun FieldDrivePanel(client: TwinClient, stopOnExit: (TwinClient, String
     var connected by remember(client) { mutableStateOf(token.isNotEmpty()) }
     var active by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     var busy by remember(client) { mutableStateOf(false) }
+    val sync = remember(client) { Mutex() }
     var takingLease by remember(client) { mutableStateOf(false) }
     var message by remember(client) { mutableStateOf("") }
     var epoch by remember(client) { mutableStateOf(0) }
@@ -49,48 +52,68 @@ internal fun FieldDrivePanel(client: TwinClient, stopOnExit: (TwinClient, String
         connected = false
     }
 
-    suspend fun send(action: String? = null, fields: Map<String, Any> = emptyMap()) {
-        if ((busy && action != "stop") || !active) return
-        val stopping = action == "stop"
-        if (stopping) {
+    suspend fun exchange(action: String?, fields: Map<String, Any>) {
+        val generation = epoch
+        when (val result = client.driveControl(token, action, fields, panelId)) {
+            is TwinResult.Success -> if (generation == epoch) {
+                state = result.value
+                if (result.value.role == "dispatcher") {
+                    client.fieldLoginCode = ""
+                    token = ""
+                    leave()
+                    busy = false
+                    message = "请使用现场驾驶员或安全员的台架访问码"
+                } else {
+                    client.fieldLoginCode = token
+                    connected = true
+                    if (action != null && action != "renew") message = ""
+                }
+            }
+            is TwinResult.Failure -> if (generation == epoch) {
+                if (result.httpStatus == 409 && result.message == "该车的控制操作正在处理") {
+                    if (action == "motion") message = "正在同步车端状态，请再点一次"
+                    else if (action != null && action != "renew") message = result.message
+                    return
+                }
+                val needsStop = state?.leaseId != null || takingLease
+                if (needsStop) stopOnExit(client, token)
+                panelId = UUID.randomUUID().toString()
+                state = null
+                connected = false
+                if (result.httpStatus == 401 && result.message == "缺少有效的驾控登录凭据") {
+                    client.fieldLoginCode = ""
+                    token = ""
+                }
+                message = if (needsStop || action == "stop") "停车待确认 · ${result.message}" else result.message
+            }
+        }
+    }
+
+    suspend fun send(action: String, fields: Map<String, Any> = emptyMap()) {
+        if (!active || (busy && action != "stop")) return
+        if (action == "motion" && sync.isLocked) {
+            message = "正在同步车端状态，请再点一次"
+            return
+        }
+        if (action == "stop") {
             epoch++
             state = null
         }
         val generation = epoch
         busy = true
-        if (action == "claim_local") takingLease = true
         try {
-            when (val result = client.driveControl(token, action, fields, panelId)) {
-                is TwinResult.Success -> if (generation == epoch) {
-                    state = result.value
-                    if (result.value.role == "dispatcher") {
-                        client.fieldLoginCode = ""
-                        token = ""
-                        leave()
-                        busy = false
-                        message = "请使用现场驾驶员或安全员的台架访问码"
-                    } else {
-                        client.fieldLoginCode = token
-                        connected = true
-                        message = ""
-                    }
-                }
-                is TwinResult.Failure -> if (generation == epoch) {
-                    if (result.httpStatus == 409 && result.message == "该车的控制操作正在处理") {
-                        if (action != null && action != "renew") message = result.message
-                        return
-                    }
-                    val needsStop = state?.leaseId != null || takingLease
-                    if (needsStop) stopOnExit(client, token)
-                    panelId = UUID.randomUUID().toString()
-                    state = null
-                    connected = false
-                    if (result.httpStatus == 401 && result.message == "缺少有效的驾控登录凭据") {
-                        client.fieldLoginCode = ""
-                        token = ""
-                    }
-                    message = if (needsStop || stopping) "停车待确认 · ${result.message}" else result.message
-                }
+            if (action == "stop") {
+                exchange(action, fields)
+                return
+            }
+            sync.withLock {
+                val latest = state ?: return
+                if (!active || generation != epoch || !connected) return
+                if ("lease_id" in fields && latest.leaseId != fields["lease_id"]) return
+                if ("request_id" in fields && latest.requestId != fields["request_id"]) return
+                if (action == "claim_local" && (latest.owner != "none" || latest.safetyHold)) return
+                takingLease = action == "claim_local"
+                exchange(action, fields)
             }
         } finally {
             if (generation == epoch) {
@@ -125,7 +148,11 @@ internal fun FieldDrivePanel(client: TwinClient, stopOnExit: (TwinClient, String
         while (connected && active) {
             val before = state
             val lease = before?.leaseId
-            if (lease == null) send() else send("renew", mapOf("lease_id" to lease))
+            if (!busy) {
+                sync.withLock {
+                    if (lease == null) exchange(null, emptyMap()) else exchange("renew", mapOf("lease_id" to lease))
+                }
+            }
             delay(if (lease == null) 650 else before.renewAfterMs)
         }
     }
@@ -137,7 +164,7 @@ internal fun FieldDrivePanel(client: TwinClient, stopOnExit: (TwinClient, String
             Text("正在同步车端状态…")
         } else if (current == null && client.fieldLoginCode.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { connected = true }, enabled = active && !busy) {
+                OutlinedButton(onClick = { message = ""; connected = true }, enabled = active && !busy) {
                     Text("重新读取车况")
                 }
                 OutlinedButton(onClick = { scope.launch { send("stop") } }, enabled = active && !busy) {
@@ -160,7 +187,7 @@ internal fun FieldDrivePanel(client: TwinClient, stopOnExit: (TwinClient, String
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedButton(
-                onClick = { connected = true },
+                onClick = { message = ""; connected = true },
                 enabled = token.isNotBlank() && !connected && active,
             ) { Text("登录实车台架") }
         } else {

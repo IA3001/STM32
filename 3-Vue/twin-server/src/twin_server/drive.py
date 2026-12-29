@@ -17,6 +17,7 @@ from .live import LiveBackend
 TRUCK_ID = "DEMO-01"
 COMMAND_WINDOW_MS = 1500
 RECENT_RECEIPT_SECONDS = 0.7
+OBSERVER_RECEIPT_SECONDS = 1.25
 UINT32 = (1 << 32) - 1
 
 
@@ -43,6 +44,7 @@ class DriveController:
         self.config = config
         self.backend = backend
         self.transition_lock = Lock()
+        self.poll_lock = Lock()
         self.state_lock = Lock()
         self.audit_lock = Lock()
         self.interruption = 0
@@ -107,11 +109,16 @@ class DriveController:
                 self.last_readback = (started, reply)
         return reply
 
-    def recent_readback(self) -> dict[str, Any] | None:
+    def recent_readback(self, *, observing: bool = False) -> dict[str, Any] | None:
         with self.state_lock:
-            if self.last_readback and monotonic() - self.last_readback[0] < RECENT_RECEIPT_SECONDS:
-                return self.last_readback[1]
-        return None
+            if self.last_readback is None:
+                return None
+            started, reply = self.last_readback
+            # A second panel can display the holder's latest stationary receipt.
+            # Commands always use the stricter age limit for the device deadline.
+            stationary = reply["left"] == reply["right"] == 0
+            age_limit = OBSERVER_RECEIPT_SECONDS if observing and self.lease and stationary else RECENT_RECEIPT_SECONDS
+            return reply if monotonic() - started < age_limit else None
 
     def send(self, reply: dict[str, Any], action: str, **fields: Any) -> dict[str, Any]:
         if reply["last_seq"] >= UINT32:
@@ -215,12 +222,14 @@ class DriveController:
             }
 
     def read(self, operator: DriveOperator) -> dict[str, Any]:
-        if not self.transition_lock.acquire(blocking=False):
+        if not self.poll_lock.acquire(blocking=False):
             raise ApiError("CONFLICT", "该车的控制操作正在处理")
         try:
-            return self.view(operator, self.recent_readback() or self.query())
+            if self.transition_lock.locked():
+                raise ApiError("CONFLICT", "该车的控制操作正在处理")
+            return self.view(operator, self.recent_readback(observing=True) or self.query())
         finally:
-            self.transition_lock.release()
+            self.poll_lock.release()
 
     def check_interruption(self, starting: int) -> None:
         if self.interruption != starting or self.stop_pending:
@@ -274,12 +283,25 @@ class DriveController:
             if operator.role != "local":
                 raise ApiError("FORBIDDEN", "只有现场驾驶员可以收回控制权")
             return self.interrupt(operator, action)
-        # A departing panel must be able to withdraw even while approval is in progress.
-        if not self.transition_lock.acquire(blocking=action == "cancel_request"):
+        # A request may wait for a renewal of the same lease. A departing panel
+        # must be able to withdraw even while approval is in progress.
+        with self.state_lock:
+            starting = self.interruption
+            original_lease = self.lease
+        wait_seconds = {"request": 1.25, "cancel_request": -1}.get(action, 0)
+        if not self.transition_lock.acquire(timeout=wait_seconds):
             raise ApiError("CONFLICT", "该车的控制操作正在处理")
         try:
+            # Let the current GET finish, but exclude new polls and never queue motion.
+            with self.state_lock:
+                self.check_interruption(starting)
+                if action == "request" and self.lease is not original_lease:
+                    raise ApiError("CONFLICT", "现场驾驶权已变化，请重新申请")
+            if not self.poll_lock.acquire(timeout=0 if action == "motion" else 0.8):
+                raise ApiError("CONFLICT", "该车的控制操作正在处理")
+            self.poll_lock.release()
             self.audit(operator, action, {"result": "requested", **{k: v for k, v in body.items() if k != "action"}})
-            reply = self.apply(operator, action, body)
+            reply = self.apply(operator, action, body, starting)
             self.audit(operator, action, {"result": "confirmed", "owner": reply["owner"],
                                           "boot_epoch": reply["boot_epoch"], "seq": reply["last_seq"],
                                           "generation": reply["generation"], "lease_id": reply["lease_id"],
@@ -298,9 +320,8 @@ class DriveController:
         finally:
             self.transition_lock.release()
 
-    def apply(self, operator: DriveOperator, action: str, body: dict[str, Any]) -> dict[str, Any]:
+    def apply(self, operator: DriveOperator, action: str, body: dict[str, Any], starting: int) -> dict[str, Any]:
         with self.state_lock:
-            starting = self.interruption
             self.check_interruption(starting)
             if action == "cancel_request":
                 if operator.role != "dispatcher":

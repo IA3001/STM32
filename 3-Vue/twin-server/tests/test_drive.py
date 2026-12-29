@@ -204,6 +204,9 @@ def test_renew_reuses_a_recent_vehicle_receipt_but_queries_after_it_ages(tmp_pat
 
     now += 0.8
     first = len(board.calls)
+    observer = client.get(PATH, headers={"Authorization": f"Bearer {TOKENS['dispatcher']}"})
+    assert observer.json()["owner"] == "local"
+    assert len(board.calls) == first
     assert send(client, "local", "renew", lease_id=lease).status_code == 200
     assert [fields["action"] for _, fields in board.calls[first:]] == ["status", "renew"]
 
@@ -285,6 +288,55 @@ def test_withdrawal_is_bound_to_the_request_and_does_not_stop_the_local_driver(t
     assert send(client, "dispatcher", "cancel_request", request_id=request).json()["request_id"] is None
     assert send(client, "local", "approve", request_id=request).status_code == 409
     assert board.armed and board.lease == local
+
+
+def test_poll_and_renewal_allow_handoff_but_never_queue_motion(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from twin_server import drive
+
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    lease = send(client, "local", "claim_local").json()["lease_id"]
+    assert send(client, "local", "arm", lease_id=lease).is_success
+    polling, resume = Event(), Event()
+    renewing, finish = Event(), Event()
+    create = board.create_command
+
+    def hold_status(command):
+        if command.body.paras.get("action") == "status":
+            polling.set()
+            assert resume.wait(5)
+        if command.body.paras.get("action") == "renew":
+            renewing.set()
+            assert finish.wait(5)
+        return create(command)
+
+    monkeypatch.setattr(drive, "RECENT_RECEIPT_SECONDS", 0)
+    monkeypatch.setattr(drive, "OBSERVER_RECEIPT_SECONDS", 0)
+    monkeypatch.setattr(board, "create_command", hold_status)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        poll = pool.submit(client.get, PATH, headers={"Authorization": f"Bearer {TOKENS['dispatcher']}"})
+        try:
+            assert polling.wait(5)
+            motion = send(client, "local", "motion", lease_id=lease, throttle=30, steer=0, duration_ms=300)
+            assert motion.status_code == 409
+            renewal = pool.submit(send, client, "local", "renew", lease_id=lease)
+            assert not renewing.wait(0.1)
+            assert not renewal.done()
+        finally:
+            resume.set()
+        assert poll.result().is_success
+        try:
+            assert renewing.wait(5)
+            request = pool.submit(send, client, "dispatcher", "request", request_id=str(uuid4()))
+            assert not request.done()
+            assert send(client, "local", "motion", lease_id=lease, throttle=30, steer=0, duration_ms=300).status_code == 409
+        finally:
+            finish.set()
+        assert renewal.result().is_success
+        assert request.result().json()["status"] == "requested"
+    assert board.wheels == 0
 
 
 def test_withdrawal_during_approval_releases_only_that_grant(tmp_path, monkeypatch):
