@@ -106,6 +106,26 @@ def live_factory():
     return build
 
 
+@pytest.mark.parametrize("route, payload", [
+    ("geofence-events", {"zone": "RAMP_ZONE", "event": "enter", "at": "2026-12-26T12:00:00Z"}),
+    ("events", {"event_type": "NO_HELMET", "severity": "CRITICAL"}),
+])
+def test_mock_events_are_rejected_by_live_before_processing(live_factory, route, payload):
+    client, _, iotda = live_factory(lambda op, req: _shadow_response())
+    response = client.post(
+        f"/api/v1/trucks/DEMO-01/{route}",
+        json=payload,
+        headers={"X-SmartMine-Expected-Mode": "mock"},
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "CONFLICT"
+    assert response.json()["error"]["details"] == {"expected_mode": "mock", "actual_mode": "live"}
+    assert iotda.calls == []
+    service = client.app.state.service
+    assert not service.trucks["DEMO-01"].zones
+    assert service.list_events("DEMO-01", 10)["events"] == []
+
+
 def test_live_health_reports_live_and_configured(live_factory):
     client, _, _ = live_factory(lambda op, req: _shadow_response())
     with client:

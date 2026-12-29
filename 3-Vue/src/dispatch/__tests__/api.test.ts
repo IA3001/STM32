@@ -73,11 +73,12 @@ describe('TwinApi 请求契约', () => {
       at: '2026-12-26T12:00:00.000Z',
       position: { x: 5, y: 0.07, z: 8.5 },
     }
-    const result = await api.reportGeofence('DEMO-01', event)
+    const result = await api.reportGeofence('DEMO-01', event, { expectedMode: 'mock' })
     expect(result.zones).toEqual(['RAMP_ZONE'])
     expect(calls[0]).toMatchObject({
       url: '/api/v1/trucks/DEMO-01/geofence-events',
       method: 'POST',
+      headers: { 'X-SmartMine-Expected-Mode': 'mock' },
       body: event,
     })
   })

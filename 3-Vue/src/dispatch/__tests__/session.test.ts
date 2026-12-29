@@ -176,6 +176,16 @@ describe('TwinSession 连接与数据流', () => {
     expect(context.api.fetchEvents).toHaveBeenCalledWith('SIM-02')
   })
 
+  it('页面返回后重新报告仍然离线的连接', () => {
+    const { session, sockets, states } = setup()
+    session.start()
+    sockets[0]?.emitClose()
+    session.stop()
+    session.start()
+    sockets[1]?.emitClose()
+    expect(states.map(state => state.connection)).toEqual(['offline', 'connecting', 'offline'])
+  })
+
   it('seq 跳号时重新拉取 /fleet 并合并快照', async () => {
     const fetchFleet = vi.fn(async () => ({
       server_time: NOW,

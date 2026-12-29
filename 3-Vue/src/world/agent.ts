@@ -1,5 +1,5 @@
 import type { GeofenceEventRequest, Task, TruckId, ZoneId } from '../contracts'
-import { CruiseController, instructionForTask, type CruisePose } from './cruise'
+import { approachPose, CRUISE_BASE_SPEED, CruiseController, instructionForTask, type CruisePose } from './cruise'
 import { GeofenceTracker, zoneSpeedLimitPct, type GeofenceChange } from './geofence'
 
 export interface TruckAgentOptions {
@@ -27,7 +27,7 @@ export function createTruckAgent(options: TruckAgentOptions) {
   const cruise = new CruiseController(options.initialPose)
   const tracker = new GeofenceTracker(truckId)
   let cruising = true
-  let manualPose: CruisePose = { ...options.initialPose }
+  let pose: CruisePose = cruise.position
   let task: Task | null = null
   let serverLimitPct = 100
 
@@ -53,13 +53,9 @@ export function createTruckAgent(options: TruckAgentOptions) {
     return changes
   }
 
-  function currentPose(): CruisePose {
-    return cruising ? cruise.position : manualPose
-  }
-
   return {
     get pose(): CruisePose {
-      return currentPose()
+      return pose
     },
     get cruising(): boolean {
       return cruising
@@ -79,20 +75,16 @@ export function createTruckAgent(options: TruckAgentOptions) {
     },
 
     /** 手动驾驶接管：后续 step 不再移动车辆，但仍跟踪围栏。 */
-    setManualPose(pose: CruisePose) {
+    setManualPose(next: CruisePose) {
       cruising = false
-      manualPose = { ...pose }
-      track(manualPose)
+      pose = { ...next }
+      track(pose)
     },
 
     /** 恢复自动巡航，从车辆当前位置继续沿环路前进。 */
     setCruising(next: boolean) {
       if (next === cruising) return
-      if (next) {
-        cruise.sync(manualPose)
-      } else {
-        manualPose = cruise.position
-      }
+      if (next) cruise.sync(pose)
       cruising = next
     },
 
@@ -102,11 +94,16 @@ export function createTruckAgent(options: TruckAgentOptions) {
       }
       if (cruising) {
         const instruction = instructionForTask(task)
-        const pose = cruise.step(dt, instruction, this.speedLimitPct)
-        manualPose = { ...pose }
+        if (instruction.kind !== 'hold' && dt > 0) {
+          const path = cruise.position
+          const speed = CRUISE_BASE_SPEED * this.speedLimitPct / 100
+          pose = Math.hypot(path.x - pose.x, path.z - pose.z) > 0.001
+            ? approachPose(pose, path, speed * dt)
+            : cruise.step(dt, instruction, this.speedLimitPct)
+        }
         track(pose)
       }
-      return currentPose()
+      return pose
     },
   }
 }

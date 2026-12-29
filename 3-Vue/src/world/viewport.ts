@@ -1,7 +1,8 @@
 import { LineSegments, PerspectiveCamera, Vector3, WebGLRenderer } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import type { GeofenceEventRequest } from '../contracts'
+import type { GeofenceEventRequest, Truck, TruckId } from '../contracts'
 import { disposeMeshes } from './assets'
+import { createMineDriving, type DrivingView, type MineConnection } from './driving'
 import { createFleetScene, type SceneStatus } from './fleetScene'
 import { createMine } from './mine'
 import { createSimulation, type MotionKey, type SimulationStatus } from './simulation'
@@ -21,6 +22,7 @@ export function mountViewport(
   onStatus: (status: SimulationStatus) => void,
   onRelease: () => void,
   onSceneStatus: (status: SceneStatus) => void,
+  onDriving: (view: DrivingView) => void,
   reportGeofence: (event: GeofenceEventRequest) => Promise<unknown>,
 ) {
   const renderer = new WebGLRenderer({ antialias: true })
@@ -32,8 +34,12 @@ export function mountViewport(
   host.append(canvas)
 
   const mine = createMine()
-  const { scene, truck, cabin, road } = mine
-  const simulation = createSimulation(mine)
+  const { scene } = mine
+  const driving = createMineDriving()
+  let selected: TruckId = 'DEMO-01'
+  let rig = mine.demo
+  let simulation = createSimulation(mine)
+  let lastDriving = ''
   const fleet = createFleetScene(mine, reportGeofence, onSceneStatus)
   let cruiseSpeed: number | null = null
   const overview = new PerspectiveCamera(46, 1, 0.1, 180)
@@ -48,7 +54,7 @@ export function mountViewport(
   controls.saveState()
 
   const follow = new PerspectiveCamera(54, 1, 0.1, 180)
-  const cameras = { overview, follow, cabin, road }
+  let currentView: WorldView = 'overview'
   let camera = overview
   let lastFrame = 0
   let previousStatus: SimulationStatus | undefined
@@ -71,7 +77,8 @@ export function mountViewport(
   }
 
   function updateFollow(blend: number) {
-    const subject = simulation.subject
+    const truck = rig.truck
+    const subject = simulation.status().mode === 'walk' ? simulation.subject : truck
     if (subject === truck) {
       followOffset.set(0, 4.8, 8.4).applyAxisAngle(up, truck.rotation.y)
       followTarget.set(0, 1.2, -2.2).applyAxisAngle(up, truck.rotation.y)
@@ -84,8 +91,11 @@ export function mountViewport(
   }
 
   function setView(view: WorldView) {
-    camera = cameras[view]
+    currentView = view
+    camera = view === 'overview' ? overview : view === 'follow' ? follow : rig[view]
     controls.enabled = view === 'overview'
+    fleet.focusTruck(view === 'overview' ? undefined : selected)
+    for (const label of mine.labels) label.sprite.visible = view === 'overview'
     if (view === 'follow') updateFollow(1)
   }
 
@@ -93,6 +103,38 @@ export function mountViewport(
     pressed.clear()
     simulation.stop()
     reportStatus()
+  }
+
+  function publishDriving(now = performance.now()) {
+    const next = driving.inspect(now)
+    if (next[selected].source !== 'manual' && simulation.status().mode !== 'observe') {
+      pressed.clear()
+      simulation.endDriving()
+      cruiseSpeed = null
+      reportStatus()
+    }
+    const key = JSON.stringify(next)
+    if (key === lastDriving) return
+    lastDriving = key
+    onDriving(next)
+  }
+
+  function releaseOnFocusLoss() {
+    clearInput()
+    driving.release(selected, 'focus')
+    publishDriving()
+  }
+
+  function onCanvasBlur(event: FocusEvent) {
+    if (event.relatedTarget instanceof HTMLElement && event.relatedTarget.closest('[data-drive-ui]')) {
+      clearInput()
+      return
+    }
+    releaseOnFocusLoss()
+  }
+
+  function onVisibility() {
+    if (document.hidden) releaseOnFocusLoss()
   }
 
   function interact() {
@@ -104,7 +146,8 @@ export function mountViewport(
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    if (previousStatus?.mode === 'observe' || event.altKey || event.ctrlKey || event.metaKey) return
+    publishDriving()
+    if (driving.source(selected) !== 'manual' || event.altKey || event.ctrlKey || event.metaKey) return
     if (event.code === 'Escape') {
       event.preventDefault()
       if (!event.repeat) onRelease()
@@ -127,15 +170,15 @@ export function mountViewport(
 
   canvas.addEventListener('keydown', onKeyDown)
   canvas.addEventListener('keyup', onKeyUp)
-  canvas.addEventListener('blur', clearInput)
-  window.addEventListener('blur', clearInput)
-  document.addEventListener('visibilitychange', clearInput)
+  canvas.addEventListener('blur', onCanvasBlur)
+  window.addEventListener('blur', releaseOnFocusLoss)
+  document.addEventListener('visibilitychange', onVisibility)
 
   const resize = new ResizeObserver(() => {
     const { clientWidth: width, clientHeight: height } = host
     if (!width || !height) return
     renderer.setSize(width, height, false)
-    for (const view of Object.values(cameras)) {
+    for (const view of [overview, follow, mine.demo.cabin, mine.demo.road, mine.secondary.cabin, mine.secondary.road]) {
       view.aspect = width / height
       view.updateProjectionMatrix()
     }
@@ -146,11 +189,15 @@ export function mountViewport(
   renderer.setAnimationLoop((now) => {
     const dt = lastFrame ? Math.min((now - lastFrame) / 1000, 0.05) : 0
     lastFrame = now
+    publishDriving(now)
     held.clear()
     for (const key of pressed.values()) held.add(key)
-    const status = simulation.status()
-    simulation.step(dt, held, { speedLimitPct: fleet.speedLimitPct, hold: fleet.held })
-    cruiseSpeed = fleet.step(dt, now, status.mode !== 'observe' || simulation.seated)
+    if (driving.source(selected) === 'manual') {
+      simulation.step(dt, held, { speedLimitPct: fleet.speedLimitPct(selected) })
+    }
+    cruiseSpeed = fleet.step(dt, now, driving.source, selected)
+    mine.demo.driver.visible = driving.source('DEMO-01') === 'automatic' || selected === 'DEMO-01' && simulation.seated
+    mine.secondary.driver.visible = driving.source('SIM-02') === 'automatic' || selected === 'SIM-02' && simulation.seated
     reportStatus()
     if (controls.enabled) controls.update()
     if (camera === follow) updateFollow(1 - Math.exp(-8 * dt))
@@ -159,8 +206,48 @@ export function mountViewport(
 
   return {
     setView,
-    setFleet: fleet.setFleet,
-    setCruise: fleet.setCruise,
+    setFleet(trucks: Truck[], connection: MineConnection) {
+      driving.setFleet(connection, trucks)
+      fleet.setFleet(trucks, connection === 'mock' || connection === 'live')
+      publishDriving()
+    },
+    selectTruck(id: TruckId) {
+      if (id === selected) return
+      driving.release(selected, 'released')
+      publishDriving()
+      selected = id
+      rig = id === 'DEMO-01' ? mine.demo : mine.secondary
+      simulation = createSimulation({ ...mine, truck: rig.truck, driver: rig.driver })
+      cruiseSpeed = null
+      setView(currentView)
+      reportStatus()
+    },
+    takeControl() {
+      if (!driving.take(selected, performance.now())) return false
+      pressed.clear()
+      cruiseSpeed = null
+      simulation.beginDriving()
+      publishDriving()
+      reportStatus()
+      return true
+    },
+    releaseControl() {
+      driving.release(selected, 'released')
+      publishDriving()
+    },
+    resumeAutomatic() {
+      driving.resume(selected)
+      publishDriving()
+    },
+    pauseAutomatic() {
+      driving.pause(selected, 'operator')
+      publishDriving()
+    },
+    leave() {
+      driving.leave()
+      clearInput()
+      publishDriving()
+    },
     position: fleet.position,
     markAlert: fleet.markAlert,
     focusAlert(eventId: string) {
@@ -170,11 +257,6 @@ export function mountViewport(
       controls.target.copy(target)
       setView('overview')
       return true
-    },
-    setActive(active: boolean) {
-      pressed.clear()
-      simulation.setActive(active)
-      reportStatus()
     },
     focus() {
       canvas.focus({ preventScroll: true })
@@ -188,9 +270,9 @@ export function mountViewport(
       renderer.setAnimationLoop(null)
       canvas.removeEventListener('keydown', onKeyDown)
       canvas.removeEventListener('keyup', onKeyUp)
-      canvas.removeEventListener('blur', clearInput)
-      window.removeEventListener('blur', clearInput)
-      document.removeEventListener('visibilitychange', clearInput)
+      canvas.removeEventListener('blur', onCanvasBlur)
+      window.removeEventListener('blur', releaseOnFocusLoss)
+      document.removeEventListener('visibilitychange', onVisibility)
       controls.dispose()
       fleet.dispose()
       for (const label of mine.labels) label.dispose()

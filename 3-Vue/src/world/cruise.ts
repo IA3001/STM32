@@ -69,6 +69,17 @@ function headingForDirection(dx: number, dz: number): number {
   return Math.atan2(0 - dx, 0 - dz)
 }
 
+export function approachPose(from: CruisePose, to: CruisePose, maxDistance: number): CruisePose {
+  const distance = Math.hypot(to.x - from.x, to.z - from.z)
+  if (distance <= maxDistance || distance < 0.001) return to
+  const fraction = maxDistance / distance
+  return {
+    x: from.x + (to.x - from.x) * fraction,
+    z: from.z + (to.z - from.z) * fraction,
+    heading: headingForDirection(to.x - from.x, to.z - from.z),
+  }
+}
+
 export function samplePathPose(distance: number): CruisePose {
   const wrapped = ((distance % LOOP_LENGTH) + LOOP_LENGTH) % LOOP_LENGTH
   for (const segment of segments) {

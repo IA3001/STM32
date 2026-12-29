@@ -140,6 +140,23 @@ export function createSimulation({ truck, driver, worker, doorMarker, barriers }
       if (!active) speed = 0
       updateInteraction()
     },
+    beginDriving() {
+      active = true
+      seated = true
+      speed = 0
+      updateInteraction()
+    },
+    endDriving() {
+      speed = 0
+      updateInteraction()
+      if (seated && interaction !== 'blocked') {
+        Object.assign(worker.position, door)
+        worker.rotation.y = truck.rotation.y
+      }
+      active = false
+      seated = false
+      updateInteraction()
+    },
     stop() {
       speed = 0
       updateInteraction()

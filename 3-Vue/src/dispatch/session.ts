@@ -158,7 +158,7 @@ export function createTwinSession(options: TwinSessionOptions): TwinSession {
     start() {
       if (socket !== null || reconnectHandle !== null) return
       stopped = false
-      if (state.lastSeq !== null) setState(initialDispatchState())
+      if (state.connection !== 'connecting' || state.lastSeq !== null) setState(initialDispatchState())
       connect()
     },
     stop() {
