@@ -27,7 +27,7 @@ IoTDA ↔ MQTT ↔ ESP8266 ↔ USART3 ─────┴→ TruckCore → Hardwa
 | [`function_lamps.cpp`](src/function_lamps.cpp) | 五路功能灯（PA5/PC5/PB1/PB2/PF11）低电平点亮，按 `LampMask` 位映射。 |
 | [`dht11_sensor.cpp`](src/dht11_sensor.cpp) | PG11 DHT11 非阻塞采样：EXTI 边沿中断捕捉脉宽、DWT 微秒计时，校验失败交 `valid=false`。 |
 | [`light_sensor.cpp`](src/light_sensor.cpp) | PF8（ADC3_IN6）非阻塞轮询，10 次采样取均值换算 `LightPct`。 |
-| [`beeper.cpp`](src/beeper.cpp) · [`voice_uart.cpp`](src/voice_uart.cpp) | PB8 蜂鸣器高电平输出；USART2（PA2/PA3）115200 语音串口非阻塞收发骨架。 |
+| [`beeper.cpp`](src/beeper.cpp) · [`voice_uart.cpp`](src/voice_uart.cpp) | PB8 蜂鸣器高电平输出；USART2（PA2/PA3）9600 8N1 SU-03T 命令结果反馈，非阻塞发送。 |
 | [`iotda_link.cpp`](src/iotda_link.cpp) | 通过 USART3 向 ESP8266 发 AT 指令并处理 MQTT 连接、订阅、属性上报和回执，复用 Paho MQTTPacket。 |
 | [`device_logic.cpp`](src/device_logic.cpp) | 外设同步纯逻辑（DHT11 位/校验解码、光敏换算、灯位与 TB6612 映射、PWM 时基、命令日志），宿主 CTest 直接编译。 |
 | [`commands.cpp`](core/commands.cpp) · [`can_protocol.cpp`](core/can_protocol.cpp) | 按[契约 2–3 节](../docs/smartmine-contract.md#2-iotda-物模型smartcockpit)校验五条 MQTT 命令、序列化回执、编解码三条扩展 CAN 业务帧。 |

@@ -87,6 +87,11 @@ public:
         reports_.emplace_back(reportJson);
     }
 
+    void publishVoiceFeedback(VoiceFeedbackMessage message) override
+    {
+        voiceMessages_.push_back(message);
+    }
+
     void log(std::string_view line) override
     {
         lines_.emplace_back(line);
@@ -96,6 +101,7 @@ public:
     int applyCount() const { return applyCount_; }
     const std::vector<std::pair<std::string, std::string>> &receipts() const { return receipts_; }
     const std::vector<std::string> &reports() const { return reports_; }
+    const std::vector<VoiceFeedbackMessage> &voiceMessages() const { return voiceMessages_; }
     const std::vector<std::string> &lines() const { return lines_; }
 
     // 最近一条命令回执的 JSON，没有回执时为空串。
@@ -109,6 +115,7 @@ private:
     int applyCount_ = 0;
     std::vector<std::pair<std::string, std::string>> receipts_;
     std::vector<std::string> reports_;
+    std::vector<VoiceFeedbackMessage> voiceMessages_;
     std::vector<std::string> lines_;
 };
 

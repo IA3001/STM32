@@ -46,6 +46,7 @@ add_executable(mining_truck
     core/drive_control.cpp
     core/json.cpp
     core/truck_core.cpp
+    core/voice_feedback.cpp
     src/ambient_light.cpp
     src/beeper.cpp
     src/can_bus.cpp
