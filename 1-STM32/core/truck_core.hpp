@@ -117,7 +117,7 @@ private:
     uint32_t driveDeadline_ = 0;
     DriveOwner driveOwner_ = DriveOwner::None;
     char driveLease_[36]{};
-    static constexpr size_t kVoiceRequestCacheSize = 8;
+    static constexpr size_t kVoiceRequestCacheSize = 16;
     static constexpr size_t kVoiceRequestIdCapacity = 64;
     char voiceRequestIds_[kVoiceRequestCacheSize][kVoiceRequestIdCapacity]{};
     uint8_t voiceRequestLengths_[kVoiceRequestCacheSize]{};
