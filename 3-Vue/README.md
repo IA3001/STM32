@@ -1,6 +1,6 @@
 # 3-Vue · 矿区仿真与数字孪生大屏
 
-虚拟模式、孪生 Mock、CAN 真机台架和实车验收的区别见[虚拟和现实链路说明](../docs/virtual-real-chain.md)。
+虚拟模式、孪生 Mock、CAN 真实设备模式和实车验收的区别见[虚拟和现实链路说明](../docs/virtual-real-chain.md)。
 
 大屏使用 Vue 3、TypeScript、Vite 和 Three.js，可在矿区场景中驾驶和巡航，连接孪生服务后可查看两车遥测、派车和处理 AI 告警。离线时保留场景操作和本地车况样例。 [总项目与三端通信](../README.md) · [跨端协议契约](../docs/smartmine-contract.md)
 
@@ -38,7 +38,7 @@ npm run dev
 
 页面继续调用 STM32、CAN、SU-03T、Android、Vue 和孪生模块的既有脚本。打开模块时预热 PowerShell，点击按钮立即显示受理进度。脚本的 stdout、stderr 和退出码通过持续的事件连接送到页面，连接断开后按日志序号补发。刷新会恢复上次选择的模块。日志窗口默认显示最新 500 行，搜索、复制和“更早日志”可访问本次启动器会话保留的完整输出。脚本失败时显示错误与退出码，按钮会恢复可用。模块自己的端口冲突只影响该脚本。
 
-离线仿真只需启动 Vite。在线演示先在 `3-Vue/twin-server/` 执行 `uv run --locked twin-server --mode mock`，再在 `3-Vue/` 执行 `npm ci` 和 `npm run dev`，打开 `http://127.0.0.1:5173/`。需要台架时，另行启动 [`1-STM32/can-simulator`](../1-STM32/can-simulator/README.md#网页) 的 Python 服务，再打开台架脚本给出的地址。
+离线仿真只需启动 Vite。在线演示先在 `3-Vue/twin-server/` 执行 `uv run --locked twin-server --mode mock`，再在 `3-Vue/` 执行 `npm ci` 和 `npm run dev`，打开 `http://127.0.0.1:5173/`。需要测试 CAN 时，运行 [`1-STM32/can-simulator` 的启动脚本](../1-STM32/can-simulator/README.md#网页)，再打开脚本给出的地址。
 
 ## 北采区演练
 
@@ -48,7 +48,7 @@ npm run dev
 
 ## 本机配置
 
-纯矿区仿真和车况样例开箱可用。需要改开发端口或显示 CAN 台架入口时，在 `3-Vue/` 复制模板。已有配置时直接编辑原文件。
+纯矿区仿真和车况样例开箱可用。需要改开发端口或显示 CAN 测试工具入口时，在 `3-Vue/` 复制模板。已有配置时直接编辑原文件。
 
 ```powershell
 Copy-Item .env.example .env.local
@@ -57,7 +57,7 @@ Copy-Item .env.example .env.local
 | 配置项 | 填写内容 |
 | --- | --- |
 | `VUE_DEV_PORT` | Vite 独立开发端口，默认 `5173`。仅影响独立 `start.ps1`/`npm run dev`；项目部署管理入口使用动态回环端口。 |
-| `VITE_CAN_BENCH_URL` | 首页导航的 CAN 台架地址，例如 `http://127.0.0.1:8765/can.html`。留空隐藏入口。台架使用自己的[启动脚本](../1-STM32/can-simulator/README.md#网页)。 |
+| `VITE_CAN_BENCH_URL` | 首页导航的 CAN 测试工具地址，例如 `http://127.0.0.1:8765/can.html`。留空隐藏入口。CAN 测试工具使用自己的[启动脚本](../1-STM32/can-simulator/README.md#网页)。 |
 
 Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `stop.ps1 -Port <旧端口>` 停止，再按新配置启动。静态部署需重新构建才能更新导航链接。`VITE_*` 是浏览器可见的配置，只填写可公开的信息。IoTDA 凭据仅在孪生服务的本机配置中填写。 [华为云控制台取值指南](../docs/iotda-console-guide.md) · [Vite 环境变量文档](https://vite.dev/guide/env-and-mode)
 
@@ -98,7 +98,7 @@ Vite 开发和预览服务器把 `/api/v1`（含 `/api/v1/ws`）代理到 `http:
 | --- | --- | --- |
 | `/` | [`src/world/`](src/world/) | `WorldPage.vue` 管界面，`viewport.ts` 管键盘、渲染和镜头，`simulation.ts` 管步行、驾驶、上下车和碰撞。场景、矿卡与作业员模型分别在 `mine.ts`、`truck.ts` 和 `worker.ts`。 |
 | `/telemetry.html` | [`src/telemetry/`](src/telemetry/) | 在线时每 1.5 秒轮询车队快照。断线时切回两条原有车况样例。 |
-| `/can.html` | [`src/can/`](src/can/) | 独立台架页面。从 Python 台架服务地址打开，通过同源 `/api/can/` 查询状态、单发氛围灯/动力/执行器三帧并查看回执。孪生服务的 `/api/v1` 同源代理保持独立。 [台架网页](../1-STM32/can-simulator/README.md#网页) |
+| `/can.html` | [`src/can/`](src/can/) | 独立 CAN 测试页面，从 CAN 模拟器脚本输出的地址打开，通过同源 `/api/can/` 查询状态、单发氛围灯/动力/执行器三帧并查看回执。孪生服务的 `/api/v1` 同源代理保持独立。 [CAN 测试网页](../1-STM32/can-simulator/README.md#网页) |
 
 ## 电子围栏、双车和调度
 
@@ -118,4 +118,4 @@ Vite 开发和预览服务器把 `/api/v1`（含 `/api/v1/ws`）代理到 `http:
 3. 在任务运行期间点击「模拟未戴安全帽（CRITICAL）」，核对告警时间轴、场景标点和 `SAFETY_HOLD` 停车。点击「安全解除」，确认现场风险解除后点击「确认解除联锁」。核对任务恢复到原阶段、`SafetyHold=false` 且动力仍锁定。模拟告警按钮仅在 Mock 中提供。Android 联调时由车机上报同一契约的事件。
 4. 打开「实时车况」，确认两车来源和时间更新。live 广播读取带时间的影子缓存，不等待轮询；失败不会把缓存计入新的遥测历史样本。关闭孪生服务，检查离线样例切换和场景巡航。接管作业员，走近车门、上车驾驶、刹车下车，并检查四视角、双镜头和失焦停车。
 
-- 台架有改动时从 Python 服务打开 `/can.html`，在虚拟设备依次验证氛围灯、解锁/运动、装卸/限速、ALARM 联锁及切出后重新解锁。核对日志的帧 ID、载荷和「虚拟执行」状态。实板验收需另核对串口及实物，不能把适配器受理当作执行。 [CAN 台架验收](../1-STM32/can-simulator/README.md#验收记录)
+- 修改 CAN 工具后，启动工具并打开 `/can.html`，在虚拟设备依次验证氛围灯、解锁/运动、装卸/限速、ALARM 联锁及切出后重新解锁。核对日志的帧 ID、载荷和「虚拟执行」状态。实板验收需另核对串口及实物，不能把适配器受理当作执行。 [CAN 验收](../1-STM32/can-simulator/README.md#验收记录)

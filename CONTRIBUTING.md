@@ -133,12 +133,6 @@ Set-Location 1-STM32
 .\build.ps1
 ```
 
-需要台架 ACK 固件时再运行：
-
-```powershell
-.\build.ps1 -BenchCanAck
-```
-
 真实烧录按[STM32 固件构建与烧录教程](docs/firmware-flashing.md)执行。`flash.ps1 -WhatIf` 用于无写入预检查，真实烧录结果需要单独记录。
 
 ### Android

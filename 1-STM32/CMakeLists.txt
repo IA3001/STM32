@@ -1,8 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(mining_truck_firmware LANGUAGES C CXX ASM)
 
-option(MINING_TRUCK_BENCH_CAN_ACK "Acknowledge CAN frames on the isolated bench" OFF)
-
 if(NOT CMAKE_C_COMPILER MATCHES "arm-none-eabi-gcc(\\.exe)?$")
     message(FATAL_ERROR "Select cmake/arm-none-eabi.cmake as the CMake toolchain file.")
 endif()
@@ -97,7 +95,6 @@ target_include_directories(mining_truck PRIVATE
     "${hal}/Inc"
 )
 target_compile_definitions(mining_truck PRIVATE STM32F103xE USE_HAL_DRIVER USER_VECT_TAB_ADDRESS)
-target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_BENCH_CAN_ACK=$<BOOL:${MINING_TRUCK_BENCH_CAN_ACK}>)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/deployment_config.local.h")
     target_compile_definitions(mining_truck PRIVATE MINING_TRUCK_DEPLOYMENT_CONFIG="deployment_config.local.h")
 endif()

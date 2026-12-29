@@ -112,19 +112,18 @@ function buildServices() {
     {
       id: 'stm32', label: 'STM32 固件', category: 'embedded', port: null,
       requiredPaths: [join(stm32, 'test.ps1'), join(stm32, 'build.ps1'), join(stm32, 'flash.ps1')], requiredCommands: [powershell], capabilities: [],
-      artifactPaths: ['build', 'build-bench'].flatMap(directory => ['elf', 'hex', 'map'].map(extension => artifact(join(stm32, directory, `mining_truck.${extension}`)))),
+      artifactPaths: ['elf', 'hex', 'map'].map(extension => artifact(join(stm32, 'build', `mining_truck.${extension}`))),
       mode: 'local-build', modeLabel: '本地构建', sourceLabel: 'Windows 工具链和源码', verificationLabel: '只证明固件可测试/可构建，不证明已烧录',
       actions: [
         action('host-test', '宿主测试', powershellScript(join(stm32, 'test.ps1')), { timeoutMs: 300_000 }),
-        action('build', '普通构建', powershellScript(join(stm32, 'build.ps1')), { timeoutMs: 600_000 }),
-        action('build-bench', '台架构建', powershellScript(join(stm32, 'build.ps1'), '-BenchCanAck'), { timeoutMs: 600_000 }),
+        action('build', '构建固件', powershellScript(join(stm32, 'build.ps1')), { timeoutMs: 600_000 }),
         action('flash-whatif', '烧录预检查', powershellScript(join(stm32, 'flash.ps1'), '-WhatIf'), { timeoutMs: 120_000 }),
       ],
     },
     {
       id: 'can', label: 'CAN 模拟器', category: 'embedded', port: 8765, workingDir: can, detachedStart: true,
       requiredPaths: [join(can, 'start.ps1'), join(can, 'stop.ps1')], requiredCommands: [powershell, 'uv'], capabilities: ['start', 'stop'],
-      mode: 'can-bench', modeLabel: 'CAN 台架', sourceLabel: '由 config.local.toml 决定虚拟或真机', verificationLabel: '以卡片中的模式和回读说明为准',
+      mode: 'can-bench', modeLabel: 'CAN 测试工具', sourceLabel: '由 config.local.toml 决定虚拟或真机', verificationLabel: '以卡片中的模式和回读说明为准',
       actions: [
         action('start', '启动', powershellScript(join(can, 'start.ps1'), '-Port', '8765'), { timeoutMs: 300_000 }),
         action('stop', '停止', powershellScript(join(can, 'stop.ps1'), '-Port', '8765'), { timeoutMs: 60_000 }),

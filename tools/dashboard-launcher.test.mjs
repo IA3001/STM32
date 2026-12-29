@@ -60,6 +60,8 @@ test('serves the deployment page on a dynamic port and preserves six modules', a
   assert.match(await (await fetch(page)).text(), /项目部署管理大屏|智慧矿卡 · 项目部署管理大屏/)
   const snapshot = await (await fetch(`${page.replace('/dashboard.html', '')}/api/dashboard/status`)).json()
   assert.deepEqual(snapshot.services.map(service => service.id), ['stm32', 'can', 'su03t', 'android', 'vue', 'twin'])
+  const stm32 = snapshot.services.find(service => service.id === 'stm32')
+  assert.deepEqual(stm32.actions.map(action => action.id), ['host-test', 'build', 'flash-whatif'])
   const android = snapshot.services.find(service => service.id === 'android')
   assert.ok(android.actions.some(action => action.id === 'start'))
   assert.ok(Array.isArray(android.artifacts))

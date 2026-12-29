@@ -95,7 +95,7 @@ onMounted(async () => {
   try {
     benches.value = await readBenchStatus()
   } catch {
-    error.value = '无法连接台架服务。请用 CLI 的 serve 命令启动本机页面。'
+    error.value = '无法连接 CAN 测试工具。请运行 CAN 模拟器的启动脚本。'
   }
 })
 
@@ -133,7 +133,7 @@ async function submit(request: CanCommand, command: string) {
       receipt: formatFirmwareReceipt(result.firmware), transmission: formatTransmission(result) })
     error.value = result.error ?? ''
   } catch (cause) {
-    const message = cause instanceof Error ? cause.message : '无法运行台架命令。'
+    const message = cause instanceof Error ? cause.message : '无法执行 CAN 命令。'
     error.value = message
     addLog(commandMode, { command, frame: null, status: 'error', error: message, receipt: '',
       transmission: commandMode === 'hardware' ? '发送状态未知' : '' })
@@ -142,7 +142,7 @@ async function submit(request: CanCommand, command: string) {
       benches.value = await readBenchStatus()
     } catch {
       benches.value[commandMode] = null
-      error.value ||= '无法刷新台架状态；请重新加载页面。'
+      error.value ||= '无法刷新 CAN 状态，请重新加载页面。'
     }
     busy.value = false
   }
@@ -152,10 +152,10 @@ async function submit(request: CanCommand, command: string) {
 <template>
   <main class="bench">
     <header class="heading">
-      <h1>矿卡 CAN 台架</h1>
+      <h1>矿卡 CAN 测试工具</h1>
     </header>
     <div class="workspace">
-      <aside class="panel control-panel" aria-label="台架操作">
+      <aside class="panel control-panel" aria-label="CAN 操作">
         <section aria-labelledby="mode-title">
           <h2 id="mode-title">设备模式</h2>
           <div class="button-row" role="group" aria-labelledby="mode-title">
@@ -177,7 +177,7 @@ async function submit(request: CanCommand, command: string) {
           <p v-if="mode === 'virtual' && selected" class="state" aria-live="polite">
             {{ selected.armed ? '已解锁' : '已锁定' }} · 油门 {{ selected.throttle }}% · 转向 {{ selected.steer }}%
           </p>
-          <p class="state">仅单发。实车最长 500 ms；虚拟状态不模拟看门狗。台架急停不替代物理断电。</p>
+          <p class="state">仅单发。实车最长 500 ms；虚拟状态不模拟看门狗。现场急停请使用物理断电。</p>
           <form @submit.prevent="testMotion">
             <div class="control-fields">
               <label>油门 %<input v-model.number="throttle" type="number" min="-100" max="100" step="1" required /></label>

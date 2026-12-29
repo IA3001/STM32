@@ -1,6 +1,7 @@
 # Copy to config.local.toml to configure CAN starts from the management dashboard.
 mode = "virtual"
-# In hardware mode, use the x64 DLL path or set CAN_CONTROL_DLL.
+# Hardware mode uses the standard STM32 firmware at 500 kbit/s.
+# Set the x64 DLL path here or use CAN_CONTROL_DLL.
 dll = ""
 # Use auto to scan for a port that emits an STM32 heartbeat.
 # Leave empty for adapter-only reporting without firmware confirmation.

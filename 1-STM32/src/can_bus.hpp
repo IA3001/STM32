@@ -11,7 +11,7 @@ struct StartupResult {
 
 using Frame = smartmine::CanFrame;
 
-StartupResult start(bool benchAck);
+StartupResult start();
 bool receive(Frame &frame);
 
 }  // CanBus 命名空间
