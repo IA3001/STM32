@@ -20,7 +20,6 @@ constexpr uint32_t kSerialBaud = 115200;
 constexpr uint32_t kSerialTimeoutMs = 100;
 constexpr uint32_t kHeartbeatIntervalMs = 1000;
 constexpr unsigned kFramesPerPoll = 4;
-constexpr bool kBenchCanAck = MINING_TRUCK_BENCH_CAN_ACK != 0;
 
 UART_HandleTypeDef console{};
 MotorDrive motor;
@@ -214,12 +213,12 @@ int main()
 
     bool canListening = false;
     if (externalClockReady) {
-        const auto can = CanBus::start(kBenchCanAck);
+        const auto can = CanBus::start();
         printStartupMessage(can.loopbackPassed ? "can loopback: ok\r\n" : "can loopback: failed\r\n");
         if (!can.listening) {
             printStartupMessage("can listen: failed\r\n");
         } else {
-            printStartupMessage(kBenchCanAck ? "can listen: 500 kbit/s bench ACK\r\n" : "can listen: 500 kbit/s silent\r\n");
+            printStartupMessage("can listen: 500 kbit/s normal\r\n");
         }
         canListening = can.listening;
     } else {

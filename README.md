@@ -12,10 +12,10 @@
 
 | 入口 | 负责什么 | 第一次运行 |
 | --- | --- | --- |
-| [1-STM32](1-STM32/README.md) | 战舰板固件、外设自治、CAN 三帧与设备侧 IoTDA | 先装工具链，跑宿主测试并构建默认及台架 ACK 固件；软件回归不烧录。需要写入实板时，按 [STM32 烧录教程](docs/firmware-flashing.md) 操作。 |
+| [1-STM32](1-STM32/README.md) | 战舰板固件、外设自治、CAN 三帧与设备侧 IoTDA | 先装工具链，跑宿主测试并构建固件；软件回归不烧录。需要写入实板时，按 [STM32 烧录教程](docs/firmware-flashing.md) 操作。 |
 | [2-HMI](2-HMI/README.md) | Android 车况、车辆控制、三场景 ONNX 和孪生上报 | 在 Android Studio 打开 `2-HMI/android/`，用 JDK 17 和 Android SDK 36 构建；先用离线样例。 |
 | [3-Vue](3-Vue/README.md) | 矿区仿真、两车遥测、电子围栏与调度 | 先在 `3-Vue/twin-server/` 运行 `uv run --locked twin-server --mode mock`，再从 `3-Vue/` 启动大屏；单独启动大屏可离线仿真。 |
-| [CAN 台架](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器发送氛围灯、动力、装卸/告警与限速帧并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |
+| [CAN 测试工具](1-STM32/can-simulator/README.md) | 从 CLI 或浏览器发送氛围灯、动力、装卸/告警与限速帧并查看回执 | 安装 `uv` 后，先运行[虚拟模式的 CLI 演示](1-STM32/can-simulator/README.md#虚拟模式)。 |
 | [跨端协议契约](docs/smartmine-contract.md) | IoTDA 物模型、CAN 三条扩展帧、孪生服务 REST 与 WebSocket、引脚分配和错误码的唯一事实来源 | 接 #3–#9 的任务前先读[按任务取用](docs/smartmine-contract.md#13-按任务取用)。改完契约运行 `python -I tools/check_contract.py`。 |
 
 ## 小组成果与演练
@@ -41,7 +41,7 @@ flowchart LR
     ESP <-->|"USART3 · AT 指令 / MQTT 字节"| STM["STM32"]
     STM -->|"GPIO"| LEDs["氛围灯"]
     STM -->|"USART1 · 调试日志"| Console["电脑串口终端"]
-    Bench["CAN 台架网页"] <-->|"本机 HTTP / JSON"| Python["Python 台架服务"]
+    Bench["CAN 测试网页"] <-->|"本机 HTTP / JSON"| Python["CAN 测试工具"]
     Python -->|"ControlCAN.dll / USB"| Adapter["USB-CAN 转接器"]
     Adapter -->|"CANH / CANL · CAN 帧"| STM
     World["Vue 调度大屏"] <-->|"同源 REST / WebSocket"| Twin["本机孪生服务"]
@@ -54,7 +54,7 @@ flowchart LR
 | --- | --- | --- |
 | Android → IoTDA → STM32 氛围灯 | 车机通过 SDK 下发 `SmartCockpit.AmbientStrip`，固件执行后按原请求编号回执。 | 平板的「车辆已确认」、串口处理日志和灯脚回读。[氛围灯接口与实板记录](docs/ambient-strip.md) |
 | Android → IoTDA 设备影子 | 读取 `SmartCockpit` 的 10 个车况属性及上报时间；v0.2 固件首次有效采样前省略温湿度。 | 现场以本组最新设备影子为准。车机和 Vue 的离线读数不是设备影子。 |
-| CAN 台架 → STM32 | CLI 和网页共用三条扩展帧；虚拟模式不向适配器发送，实板模式才接总线。 | `firmware_confirmed` 是匹配的串口执行回执；`adapter_accepted` 仅是适配器受理。[台架验收](1-STM32/can-simulator/README.md#验收记录) |
+| CAN 测试工具 → STM32 | CLI 和网页共用三条扩展帧；虚拟模式不向适配器发送，实板模式才接总线。 | `firmware_confirmed` 是匹配的串口执行回执；`adapter_accepted` 仅是适配器受理。[CAN 验收](1-STM32/can-simulator/README.md#验收记录) |
 | Vue → 孪生服务，Android → 孪生服务 | 大屏展示两车遥测、任务、围栏和告警；车机上报心跳及事件。默认 `mock` 不访问云端，`live` 由现场单独启用。 | [大屏启动与验收](3-Vue/README.md)；大屏内的驾驶和巡航不直接驱动实车。 |
 
 ### CAN 在哪一段
@@ -69,9 +69,9 @@ flowchart LR
 | --- | --- | --- |
 | STM32 | [`deployment_config.example.h`](1-STM32/include/deployment_config.example.h) | 同目录复制为 `deployment_config.local.h`，填写 Wi-Fi 及设备侧 MQTT 参数。重新编译、烧录。 |
 | Android | [`deployment.example.properties`](2-HMI/android/deployment.example.properties) | 同目录复制为 `deployment.local.properties`，填写应用侧地址、区域、项目、实例、设备 ID 和临时凭据。在平板设置导入。 |
-| Vue | [`.env.example`](3-Vue/.env.example) | 可复制为 `.env.local` 设置开发端口和 CAN 台架入口，纯仿真可不配置。 |
+| Vue | [`.env.example`](3-Vue/.env.example) | 可复制为 `.env.local` 设置开发端口和 CAN 测试工具入口，纯仿真可不配置。 |
 | 孪生服务 | [`config.example.toml`](3-Vue/twin-server/config.example.toml) | `mock` 不需要配置。现场 `live` 模式才复制为 `config.local.toml` 并填写本组 IoTDA 信息。 |
-| CAN 台架 | [台架运行说明](1-STM32/can-simulator/README.md) | 虚拟模式直接运行。实板模式提供本机 USB-CAN DLL 路径和可选的串口号。 |
+| CAN 测试工具 | [CAN 运行说明](1-STM32/can-simulator/README.md) | 虚拟模式直接运行。实板模式提供本机 USB-CAN DLL 路径和可选的串口号。 |
 
 仓库共享空模板，本机配置由 Git 忽略。固件二进制和 Flash 备份可能含设备凭据，留在本机。各组使用各自的云资源和硬件。**在同一组内，STM32、Android 和后续的大屏服务都用同一个完整设备 ID 关联这辆实车。**
 
@@ -88,7 +88,7 @@ flowchart LR
 
 查看[贡献与协作开发指南](CONTRIBUTING.md)、[开发协作约定](AGENTS.md)、[多小组并行增量开发规范](docs/development-workflow.md)和[实验版待办](TODO.md)。[早期三组对齐草图](mode.excalidraw)保留最初的设计讨论，当前实现以本页的[通信架构](#通信架构)为准。
 
-1. **固件组**负责从台架到板端的真实执行，以及传感器采样、单位、上报时间和设备回执。先交串口证据和对应的物模型示例，再接客户端。 [固件开发入口](1-STM32/README.md)
+1. **固件组**负责从 CAN 测试工具到板端的真实执行，以及传感器采样、单位、上报时间和设备回执。先交串口证据和对应的物模型示例，再接客户端。 [固件开发入口](1-STM32/README.md)
 2. **车机组**负责平板交互、车况、控制回读和相机识别。后续车内有线通信先验证平板 USB Host、适配器和同时供电，再约定板端标识与心跳。平板的 GPS 和检测事件可作为独立来源，后续上传到数字孪生服务。 [车机开发入口](2-HMI/README.md)
 3. **大屏组**负责开放矿区、运营界面与调度。仿真先验证交互和双路镜头。实车数字孪生用实际车况与任务数据更新车辆模型，保留来源和时间，供监测和调度。 [大屏开发入口](3-Vue/README.md)
 4. **跨组接口**在 Issue 写明发起端、接收端、字段名、类型、单位、样例、失败与回读规则。改动时一起核对固件、车机、大屏的受影响代码和验收步骤。先拿一个能跑的最小闭环验证约定，再增加功能。

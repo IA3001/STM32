@@ -1,4 +1,4 @@
-# 矿卡 CAN 台架工具
+# 矿卡 CAN 测试工具
 
 在 `1-STM32/can-simulator/` 运行。先安装 `uv` 并将它加入 `PATH`。首次启动时，`uv` 会选用 Python 3.11 或更新版本，在本目录创建 `.venv`，并按 `uv.lock` 安装 `pyserial`。CLI 和 Vue 页面共用[契约第 3 节的三条 500 kbit/s 扩展帧](../../docs/smartmine-contract.md#3-can-扩展帧协议)。
 
@@ -17,9 +17,9 @@ uv run --locked pytest
 
 单次 CLI 命令输出一行 JSON。每次运行创建一辆氛围灯开启、动力锁定、限速 100% 的虚拟矿卡；旧 `demo` 仍在同一辆车上依次关灯、开灯。网页服务在一个进程里保留虚拟状态：限速会限制生效油门，ALARM 会清零并锁定动力，切出 ALARM 后须重新解锁。虚拟模式不模拟看门狗；真实固件运动帧 TTL 单位为 100 ms，单次实际生效最多 500 ms。
 
-## 实物台架
+## 真实设备
 
-以下是供现场人员使用的接线和验收说明，不是 #9 的实板实测。按[固件验收步骤](../README.md#台架测试帧)连接隔离 CAN 总线。历史 v0.1 氛围灯固件不驱动车轮；v0.2 已支持动力帧（见[跨端协议契约](../../docs/smartmine-contract.md#3-can-扩展帧协议)）。仅查看串口日志时，无需发送 CAN 帧。不要把台架「急停 / 锁定」当作物理急停。使用课程 CAN 模拟器配套的 `driver/x64/ControlCAN.dll`，各组在本机通过 `CAN_CONTROL_DLL` 指定路径。台架参数为设备类型 `4`、通道 `0`、`500 kbit/s`。适配器和 STM32 是台架上的仅有两个节点时，使用 `-BenchCanAck` 构建并烧录固件。使用 `--verify-port` 前，先释放该串口。三条 CLI 都支持相同的实板选项。
+以下是供现场人员使用的接线和验收说明，不是 #9 的实板实测。按[固件验收步骤](../README.md#实物-can-测试)连接隔离 CAN 总线。历史 v0.1 氛围灯固件不驱动车轮；v0.2 已支持动力帧（见[跨端协议契约](../../docs/smartmine-contract.md#3-can-扩展帧协议)）。仅查看串口日志时，无需发送 CAN 帧。现场急停请使用物理断电。使用课程 CAN 模拟器配套的 `driver/x64/ControlCAN.dll`，各组在本机通过 `CAN_CONTROL_DLL` 指定路径。适配器参数为设备类型 `4`、通道 `0`、`500 kbit/s`。STM32 烧录普通固件后就能给 USB-CAN 应答，两节点直连也使用同一份固件。使用 `--verify-port` 前，先释放该串口。三条 CLI 都支持相同的实板选项。
 
 ```powershell
 $env:CAN_CONTROL_DLL = 'D:\path\to\ControlCAN.dll'
@@ -68,7 +68,7 @@ agent 可同时判断进程退出码和 JSON 的 `status`。本次执行成功�
 
 将同目录的 config.example.toml 复制为 config.local.toml。把 mode 改为 "hardware"，在 dll 填写 x64 ControlCAN.dll 的实际路径，例如 D:\drivers\x64\ControlCAN.dll。使用 TOML 单引号可直接填写 Windows 路径。也可留空使用启动管理大屏时的 CAN_CONTROL_DLL。verify_port = "auto" 会逐个扫描串口，只使用能输出合法 STM32 心跳的端口。留空时只报告适配器受理。
 
-回到管理大屏的「CAN 模拟器」卡片。服务已停止时点「启动」，服务正在运行时点「重启」。这两个操作都会重新读取配置。点「打开」进入台架网页，再选「真实设备」。设回 `mode = "virtual"` 并重启即可恢复纯虚拟模式。若启动失败，可查看大屏的 CAN 日志与本目录的 `.runtime/serve-8765.log`。回读暂停仍按[现场恢复步骤](#回读暂停与恢复由现场人员操作)处理。
+回到管理大屏的「CAN 模拟器」卡片。服务已停止时点「启动」，服务正在运行时点「重启」。这两个操作都会重新读取配置。点「打开」进入 CAN 测试工具，再选「真实设备」。设回 `mode = "virtual"` 并重启即可恢复纯虚拟模式。若启动失败，可查看大屏的 CAN 日志与本目录的 `.runtime/serve-8765.log`。回读暂停仍按[现场恢复步骤](#回读暂停与恢复由现场人员操作)处理。
 
 也可在本目录构建 Vue 页面后，用 CLI 启动服务。
 

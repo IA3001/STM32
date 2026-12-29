@@ -30,6 +30,7 @@ bool startInMode(uint32_t mode)
 
 bool checkLoopback()
 {
+    // 自检帧只在控制器内部回环，CAN TX 保持隐性电平。
     if (!startInMode(CAN_MODE_SILENT_LOOPBACK)) {
         return false;
     }
@@ -83,11 +84,11 @@ extern "C" void HAL_CAN_MspInit(CAN_HandleTypeDef *handle)
     HAL_GPIO_Init(GPIOA, &pin);
 }
 
-CanBus::StartupResult CanBus::start(bool benchAck)
+CanBus::StartupResult CanBus::start()
 {
     const bool loopbackPassed = checkLoopback();
     HAL_CAN_DeInit(&can);
-    return {loopbackPassed, startInMode(benchAck ? CAN_MODE_NORMAL : CAN_MODE_SILENT)};
+    return {loopbackPassed, startInMode(CAN_MODE_NORMAL)};
 }
 
 bool CanBus::receive(Frame &frame)

@@ -1,9 +1,9 @@
 function Get-Stm32Paths {
-    param([switch]$BenchCanAck, [string]$BuildDir)
+    param([string]$BuildDir)
 
     $source = $PSScriptRoot
     $toolchains = Join-Path $source 'toolchains'
-    $defaultBuild = Join-Path $source $(if ($BenchCanAck) { 'build-bench' } else { 'build' })
+    $defaultBuild = Join-Path $source 'build'
 
     <# 兼容已有的本机工具链安装位置。 #>
     if (!(Test-Path -LiteralPath $toolchains -PathType Container)) {

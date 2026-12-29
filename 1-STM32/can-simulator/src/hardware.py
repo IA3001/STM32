@@ -105,7 +105,7 @@ def stm32_console(port_name):
     try:
         from serial import Serial
     except ImportError as error:
-        raise RuntimeError("请通过 uv 启动 CAN 台架，以加载串口回读依赖 pyserial。") from error
+        raise RuntimeError("请通过 uv 启动 CAN 测试工具，以加载串口回读依赖 pyserial。") from error
 
     port = Serial(baudrate=115200, timeout=0.15)
     port.port = port_name
@@ -192,7 +192,7 @@ def find_stm32_port(timeout_seconds=1):
         from serial import Serial
         from serial.tools.list_ports import comports
     except ImportError as error:
-        raise RuntimeError("请通过 uv 启动 CAN 台架，以加载串口回读依赖 pyserial。") from error
+        raise RuntimeError("请通过 uv 启动 CAN 测试工具，以加载串口回读依赖 pyserial。") from error
 
     for info in sorted(comports(), key=lambda item: item.device):
         port = None
