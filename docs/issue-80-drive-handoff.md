@@ -40,6 +40,7 @@ Vue、Android 经受信任 HTTPS 接入孪生。使用 `GET /api/v1/trucks/{truc
 | `action` | `claim_local`、`request`、`approve`、`reject`、`arm`、`motion`、`renew`、`release`、`reclaim_local`、`stop`、`clear_hold` |
 | `request_id` | UUID，接管请求及现场决策引用同一请求。响应只向请求双方返回请求标识和具名 `requester`。重复提交最近一次相同决策返回当前状态 |
 | `lease_id` | UUID，指示当前车端授权。它不能代替登录身份，须同时匹配车辆、车端授权和操作员 |
+| `renew_after_ms` | 持有者收到的后台续约间隔。孪生根据车端回执返回 1250 ms。旧固件回执缺少 `lease_ms` 时返回 250 ms |
 | `throttle`、`steer` | 有符号整型百分比，沿用 `-100..100` 和现有方向语义 |
 | `duration_ms` | 整型毫秒，受控运动每次 `100..500`，服从车端限速与 500 ms 输出看门狗 |
 | `status`、`owner` | `status` 可为 `none / local / dispatcher / requested / parking_unconfirmed`。`owner` 为车端回执中的 `none / local / dispatcher`，同时返回 `MotorArmed`、`left`、`right` 和 `SafetyHold`。只有当前具名持有者可以取得 `lease_id` |
@@ -53,7 +54,7 @@ Vue、Android 经受信任 HTTPS 接入孪生。使用 `GET /api/v1/trucks/{truc
 | `lease_id`、`owner` | 授权标识及来源。只有 `grant` 可以安装授权，安装前必须停车锁定，无联锁且不存在另一租约 |
 | `seq` | 每次启动周期内针对整车的 32 位无符号序号，按车端接受顺序严格递增，达到上限时停止授予租约。车端 `status` 返回已接受的最高序号，供孪生重启时同步。撤销后保留最高序号，防止已撤销的授权被迟到的 `grant` 重新安装。过期、重复、乱序及旧会话动作不续租，不改变输出 |
 | `valid_until_ms` | 当前启动周期的无符号毫秒截止时刻，以 STM32 单调计时判断，按 32 位回绕比较。由服务根据近期 `status` 回执中的 `uptime_ms` 生成，车端拒绝过期或距当前计时超过 1500 ms 的请求；无法取得近期计时时停止发出动力请求 |
-| 租约时长 | 动力锁定时 5000 ms，解锁时切换为 1500 ms，可续约。续约不延长任何运动输出，超时立即锁定 |
+| `lease_ms` | 新固件在回执中报告 5000 ms。授予、成功解锁、接受运动或续约时重新计算控制权到期时间。到期立即锁定 |
 | `throttle`、`steer`、`duration_ms` | 仅 `motion` 使用。运动不得晚于租约或运动看门狗到期，取较早者 |
 
 ```json
@@ -63,7 +64,7 @@ Vue、Android 经受信任 HTTPS 接入孪生。使用 `GET /api/v1/trucks/{truc
 `status` 请求不变更车辆状态，响应报告当前启动代号、车端计时、最高已接受序号与持有者。以下为 IoTDA 回执载荷示例。
 
 ```json
-{"result_code":0,"paras":{"action":"status","boot_epoch":"42","uptime_ms":11750,"generation":1,"last_seq":2,"owner":"dispatcher","lease_id":"bbed0681-4d7c-495f-ad0f-78f57fe50ba6","MotorArmed":false,"SafetyHold":false,"left":0,"right":0}}
+{"result_code":0,"paras":{"action":"status","boot_epoch":"42","uptime_ms":11750,"generation":1,"last_seq":2,"owner":"dispatcher","lease_id":"bbed0681-4d7c-495f-ad0f-78f57fe50ba6","MotorArmed":false,"SafetyHold":false,"left":0,"right":0,"lease_ms":5000}}
 ```
 
 设备仅对参数合法、当前授权有效且成功应用的控制返回 `result_code=0`。参数错误为 1，状态不允许、过期或所有权不符为 2。孪生校验请求编号及关键回显，在设备影子中用可选的 `DriveOwner`、`DriveLeaseId`、`DriveBootEpoch`、`DriveGeneration`、`DriveSeq` 和现有动力、联锁属性核对交接。命令确认、影子回读、现场动作分别记录。停车与交接在影子端核对启动代号、撤销代号及命令序号，通常在车端动作后的即时上报中确认。孪生接口未登录为 401，角色不符为 403，未登记的目标车为 404，竞争或状态冲突为 409，车端拒绝及超时复用现有码。控制操作超时不自动重发。审计记录时间、车号、操作员、请求、租约、执行结果和后续车端回读。固件为受控回执和车况属性预留独立容量。
@@ -118,3 +119,9 @@ Vue、Android 经受信任 HTTPS 接入孪生。使用 `GET /api/v1/trucks/{truc
 - 联锁实测中，旧 IoTDA `CarEnable(true)` 返回设备拒绝。`ALARM` 撤销现场租约，回读联锁生效且双轮为零。旧 `IDLE` 和现场驾驶员解除联锁均被拒绝，安全员解除成功，最终停车锁定。CAN 动力旁路、实际断网和迟到报文仍需实板覆盖。
 - 使用独立 Firefox 配置打开台架大屏。现场从 Vue 申请接管，P25T 批准，回执为 `owner=dispatcher`、`MotorArmed=false`、双轮 0%。之后大屏解锁并产生两次前进回执，下一笔运动失败后大屏安全停车成功。通过新版大屏界面交还控制权仍待复验。台架 CA 由专用浏览器配置加载，Windows 当前用户和系统根证书库均无台架 CA。
 - 大屏查询车况和续约曾反复禁用按钮。使用模拟车端回包复现后，后台刷新期间保留按钮状态，接管操作等待当前查询结束并只提交一次。刷新与方向点击恰好重叠时，界面提示重新点击。Vue 测试和构建通过，新版静态资源已由台架 HTTPS 服务提供。
+
+### 2026-12-29 控制权续约间隔复测
+
+- 台架审计中的 209 次续约往返中位数为 0.950 秒，最长为 1.389 秒。控制权期限统一为 5 秒，Vue 和 Android 收到新版车端回执后按 1.25 秒间隔续约。车控报文的 1.5 秒有效窗口和双轮输出的 500 ms 看门狗各自独立。
+- ST-Link V2 经 SWD 烧录并校验 `1-STM32/build-drive/mining_truck.hex`，SHA-256 为 `1211A37D041DAB64E1AC881B53E6FB819B94E2D50CAE1A3DB0C0A99A98C843B8`。P25T 已安装新版台架 APK，USB 转发仍使用 18443。孪生以 IoTDA live 模式恢复服务。
+- 实车授权和解锁后，等待 1.8 秒再请求续约，STM32 确认同一持有者且双轮为 0%。停止续约后确认无持有者、动力锁定、双轮 0%。本次通过驾控接口验证时间窗口，现场大屏交还待复验。

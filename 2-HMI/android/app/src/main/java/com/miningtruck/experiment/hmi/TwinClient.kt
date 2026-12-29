@@ -31,6 +31,7 @@ internal data class DriveReadback(
     val safetyHold: Boolean,
     val left: Int,
     val right: Int,
+    val renewAfterMs: Long,
 )
 
 internal data class TaskHistoryEntry(
@@ -152,7 +153,7 @@ internal class TwinClient(
             DriveReadback(role, owner, json.path("lease_id").textValue(), json.path("request_id").textValue(),
                 json.path("requester").textValue(), json.path("status").asText(), json.path("can_confirm").asBoolean(),
                 json.path("MotorArmed").asBoolean(), json.path("SafetyHold").asBoolean(),
-                json.path("left").asInt(), json.path("right").asInt())
+                json.path("left").asInt(), json.path("right").asInt(), json.path("renew_after_ms").asLong(250))
         }
     }
 

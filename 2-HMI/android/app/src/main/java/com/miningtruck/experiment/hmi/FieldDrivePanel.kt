@@ -107,9 +107,10 @@ internal fun FieldDrivePanel(client: TwinClient, stopOnExit: (TwinClient, String
     }
     LaunchedEffect(connected, active, client) {
         while (connected && active) {
-            val lease = state?.leaseId
+            val before = state
+            val lease = before?.leaseId
             if (lease == null) send() else send("renew", mapOf("lease_id" to lease))
-            delay(if (lease == null) 650 else 250)
+            delay(if (lease == null) 650 else before.renewAfterMs)
         }
     }
 

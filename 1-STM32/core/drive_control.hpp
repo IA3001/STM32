@@ -6,7 +6,7 @@
 namespace smartmine {
 
 constexpr uint32_t kDriveWindowMs = 1500;
-constexpr uint32_t kParkedDriveLeaseMs = 5000;
+constexpr uint32_t kDriveLeaseMs = 5000;
 
 enum class DriveAction : uint8_t { Status, Grant, Arm, Move, Renew, Revoke, ClearHold };
 enum class DriveOwner : uint8_t { None, Local, Dispatcher };

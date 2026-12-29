@@ -20,6 +20,7 @@ class BoardFixture:
         self.armed = False
         self.calls = []
         self.wheels = 0
+        self.lease_ms = None
 
     def create_command(self, request):
         name = request.body.command_name
@@ -53,6 +54,8 @@ class BoardFixture:
                 "last_seq": self.sequence, "owner": self.owner, "lease_id": self.lease,
                 "MotorArmed": self.armed, "SafetyHold": False, "left": self.wheels, "right": self.wheels,
             }
+            if self.lease_ms is not None:
+                echo["lease_ms"] = self.lease_ms
         return SimpleNamespace(command_id="c1", response={"result_code": 0, "paras": echo})
 
     def _stop(self):
@@ -97,6 +100,7 @@ def test_handoff_follows_park_then_grant_and_only_lease_holder_can_drive(tmp_pat
     assert send(client, "dispatcher", "claim_local").status_code == 403
     claim = send(client, "local", "claim_local")
     assert claim.status_code == 200
+    assert claim.json()["renew_after_ms"] == 250
     local = claim.json()["lease_id"]
     request = str(uuid4())
     assert send(client, "dispatcher", "request", request_id=request).status_code == 200
@@ -119,7 +123,9 @@ def test_handoff_follows_park_then_grant_and_only_lease_holder_can_drive(tmp_pat
     lease = view["lease_id"]
     assert view["left"] == view["right"] == 0 and view["MotorArmed"] is False
     assert send(client, "other", "arm", lease_id=lease).status_code == 403
-    assert send(client, "dispatcher", "arm", lease_id=lease).status_code == 200
+    board.lease_ms = 5000
+    armed = send(client, "dispatcher", "arm", lease_id=lease)
+    assert armed.status_code == 200 and armed.json()["renew_after_ms"] == 1250
     assert send(client, "local", "motion", lease_id=local, throttle=30, steer=0, duration_ms=300).status_code == 403
     assert send(client, "dispatcher", "release", lease_id=lease).json()["owner"] == "none"
     assert send(client, "local", "claim_local").json()["owner"] == "local"

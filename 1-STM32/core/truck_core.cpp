@@ -329,12 +329,13 @@ size_t TruckCore::formatDriveReceipt(DriveAction action)
     const int length = std::snprintf(receipt_, sizeof(receipt_),
         "{\"result_code\":0,\"paras\":{\"action\":\"%.*s\",\"boot_epoch\":\"%lu\",\"uptime_ms\":%lu,"
         "\"generation\":%lu,\"last_seq\":%lu,\"owner\":\"%s\",\"lease_id\":\"%.*s\","
-        "\"MotorArmed\":%s,\"SafetyHold\":%s,\"left\":%d,\"right\":%d}}",
+        "\"MotorArmed\":%s,\"SafetyHold\":%s,\"left\":%d,\"right\":%d,\"lease_ms\":%lu}}",
         static_cast<int>(actionName.size()), actionName.data(), static_cast<unsigned long>(driveEpoch_),
         static_cast<unsigned long>(now_), static_cast<unsigned long>(driveGeneration_),
         static_cast<unsigned long>(driveSeq_), driveOwnerName(driveOwner_), static_cast<int>(lease.size()),
         lease.data(), motorArmed_ ? "true" : "false", safetyHold_ ? "true" : "false",
-        signedWheelPower(published_.leftWheel), signedWheelPower(published_.rightWheel));
+        signedWheelPower(published_.leftWheel), signedWheelPower(published_.rightWheel),
+        static_cast<unsigned long>(kDriveLeaseMs));
     return length > 0 && static_cast<size_t>(length) < sizeof(receipt_) ? static_cast<size_t>(length) : 0;
 }
 
@@ -372,7 +373,7 @@ ResultCode TruckCore::applyDrive(const DriveRequest &request)
         }
         driveOwner_ = request.owner;
         std::memcpy(driveLease_, request.lease.data(), sizeof(driveLease_));
-        driveDeadline_ = now_ + kParkedDriveLeaseMs;
+        driveDeadline_ = now_ + kDriveLeaseMs;
         driveSeq_ = request.seq;
         return ResultCode::Executed;
     }
@@ -382,16 +383,11 @@ ResultCode TruckCore::applyDrive(const DriveRequest &request)
     Command command;
     ResultCode result;
     switch (request.action) {
-    case DriveAction::Arm: {
-        const bool wasParked = !motorArmed_;
+    case DriveAction::Arm:
         command.kind = CommandKind::CarEnable;
         command.armed = true;
         result = applyCommand(command, now_, true);
-        if (result == ResultCode::Executed && wasParked) {
-            driveDeadline_ = now_ + kDriveWindowMs;
-        }
         break;
-    }
     case DriveAction::Move:
         command.kind = CommandKind::VehicleMotion;
         command.throttle = request.throttle;
@@ -403,13 +399,13 @@ ResultCode TruckCore::applyDrive(const DriveRequest &request)
         }
         break;
     case DriveAction::Renew:
-        driveDeadline_ = now_ + (motorArmed_ ? kDriveWindowMs : kParkedDriveLeaseMs);
         result = ResultCode::Executed;
         break;
     default: return ResultCode::Rejected;
     }
     if (result == ResultCode::Executed) {
         driveSeq_ = request.seq;
+        driveDeadline_ = now_ + kDriveLeaseMs;
     }
     return result;
 }

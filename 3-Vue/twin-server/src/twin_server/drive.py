@@ -196,11 +196,13 @@ class DriveController:
             allowed = current is not None and current.operator == operator.name and not self.stop_pending
             can_confirm = pending is not None and pending.local_operator == operator.name
             visible_request = pending and (can_confirm or pending.dispatcher == operator.name)
+            renew_after_ms = 1250 if reply.get("lease_ms") == 5000 else 250
             return {
                 "operator": operator.name,
                 "role": operator.role,
                 "owner": reply["owner"],
                 "lease_id": current.lease_id if allowed else None,
+                "renew_after_ms": renew_after_ms if allowed else None,
                 "request_id": pending.request_id if visible_request else None,
                 "requester": pending.dispatcher if visible_request else None,
                 "can_confirm": can_confirm,

@@ -51,14 +51,15 @@ TEST(managed_drive_excludes_legacy_and_second_owner_then_stops_on_deadline)
     CHECK_EQ(send(core, 1480, 4, 0, "renew", kLease), ResultCode::Executed);
     core.tick(1500);
     CHECK_EQ(port.outputs().leftWheel.powerPct, 0);
-    core.tick(2980);
-    CHECK_EQ(send(core, 2981, 5, 0, "arm", kLease), ResultCode::Rejected);
+    CHECK(!(port.outputs().lampMask & static_cast<uint8_t>(Lamp::Lock)));
+    core.tick(6480);
+    CHECK_EQ(send(core, 6481, 5, 0, "arm", kLease), ResultCode::Rejected);
 
-    CHECK_EQ(send(core, 2990, 5, 1, "grant", grant("dispatcher")), ResultCode::Executed);
+    CHECK_EQ(send(core, 6490, 5, 1, "grant", grant("dispatcher")), ResultCode::Executed);
     CHECK(port.lastReceipt().find("\"owner\":\"dispatcher\"") != std::string::npos);
     CHECK(port.lastReceipt().find("\"MotorArmed\":false") != std::string::npos);
-    CHECK_EQ(send(core, 2991, 6, 1, "arm", kLease), ResultCode::Executed);
-    core.setCloudSubscribed(false, 2992);
+    CHECK_EQ(send(core, 6491, 6, 1, "arm", kLease), ResultCode::Executed);
+    core.setCloudSubscribed(false, 6492);
     CHECK_EQ(port.outputs().leftWheel.powerPct, 0);
     CHECK(port.outputs().lampMask & static_cast<uint8_t>(Lamp::Lock));
 }
@@ -83,7 +84,7 @@ TEST(managed_stop_invalidates_queued_grant_and_interlock_resists_legacy_clear)
     CHECK_EQ(port.outputs().leftWheel.powerPct, 0);
 }
 
-TEST(managed_drive_switches_from_parked_to_armed_lease)
+TEST(managed_drive_keeps_lease_while_armed_after_the_motion_stops)
 {
     FakePort port;
     TruckCore core(port);
@@ -93,16 +94,19 @@ TEST(managed_drive_switches_from_parked_to_armed_lease)
     CHECK_EQ(send(core, 10, 1, 0, "grant", grant("local")), ResultCode::Executed);
     CHECK_EQ(send(core, 3000, 2, 0, "renew", kLease), ResultCode::Executed);
     CHECK_EQ(send(core, 6100, 3, 0, "arm", kLease), ResultCode::Executed);
-    CHECK_EQ(send(core, 7500, 4, 0, "arm", kLease), ResultCode::Executed);
-    CHECK_EQ(send(core, 7550, 5, 0, "motion", move(30)), ResultCode::Executed);
+    CHECK_EQ(send(core, 7601, 4, 0, "motion", move(30), 42, 1501), ResultCode::Rejected);
+    CHECK_EQ(send(core, 8100, 4, 0, "motion", move(30)), ResultCode::Executed);
     CHECK_EQ(port.outputs().leftWheel.powerPct, 30);
-    core.tick(7600);
+    core.tick(8600);
     CHECK_EQ(port.outputs().leftWheel.powerPct, 0);
+    CHECK(!(port.outputs().lampMask & static_cast<uint8_t>(Lamp::Lock)));
+    core.tick(13100);
     CHECK(port.outputs().lampMask & static_cast<uint8_t>(Lamp::Lock));
-    CHECK_EQ(send(core, 7601, 6, 0, "renew", kLease), ResultCode::Rejected);
+    CHECK_EQ(send(core, 13101, 5, 0, "renew", kLease), ResultCode::Rejected);
 
-    CHECK_EQ(send(core, 7610, 6, 1, "grant", grant("dispatcher")), ResultCode::Executed);
-    CHECK_EQ(send(core, 12610, 7, 1, "arm", kLease), ResultCode::Rejected);
+    CHECK_EQ(send(core, 13110, 5, 1, "grant", grant("dispatcher")), ResultCode::Executed);
+    CHECK(port.lastReceipt().find("\"lease_ms\":5000") != std::string::npos);
+    CHECK_EQ(send(core, 18110, 6, 1, "arm", kLease), ResultCode::Rejected);
 }
 
 TEST(managed_drive_wrap_and_fail_closed_epoch)

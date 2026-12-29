@@ -6,6 +6,7 @@ type DriveState = {
   role: 'dispatcher' | 'local' | 'safety'
   owner: 'none' | 'local' | 'dispatcher'
   lease_id: string | null
+  renew_after_ms?: number | null
   request_id: string | null
   MotorArmed: boolean
   SafetyHold: boolean
@@ -56,7 +57,8 @@ async function exchange(body?: Action, keepalive = false): Promise<DriveState> {
 function schedule() {
   clearTimeout(timer)
   if (loggedIn.value && visible && !disposed && !busy.value && !refreshInFlight) {
-    timer = setTimeout(() => void refresh(), state.value?.lease_id ? 250 : 650)
+    const interval = state.value?.lease_id ? state.value.renew_after_ms ?? 250 : 650
+    timer = setTimeout(refresh, interval)
   }
 }
 
