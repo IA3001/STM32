@@ -4,10 +4,12 @@ import android.app.Application
 import android.content.ContentResolver
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.miningtruck.experiment.hmi.vision.VisionEventDelivery
@@ -19,17 +21,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal class VehicleCloudViewModel(application: Application) : AndroidViewModel(application) {
-    private val configStore = VehicleConfigStore(
-        PrefsKeyValueStore(
-            application.getSharedPreferences(PREFS_NAME, Application.MODE_PRIVATE),
-        ),
+    private val preferences = PrefsKeyValueStore(
+        application.getSharedPreferences(PREFS_NAME, Application.MODE_PRIVATE),
     )
+    private val configStore = VehicleConfigStore(preferences)
+    private val refreshPreference = ShadowRefreshPreference(preferences)
     private var gateway: VehicleGateway? = null
     private var sampleVehicle = SampleVehicleGateway(sampleTelemetry.first())
     private var twin: TwinClient? = null
@@ -47,8 +52,14 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     val truckId: String get() = config?.truckId ?: VehicleConfig.DEFAULT_TRUCK_ID
     val twinServerUrl: String get() = config?.twinServerUrl.orEmpty()
 
-    var cloudTelemetry by mutableStateOf<VehicleTelemetry?>(null)
+    private var shadow by mutableStateOf(ShadowRefreshState())
+    private val shadowQueryLock = Mutex()
+    private var readbackQueryRunning by mutableStateOf(false)
+    private var overviewActive by mutableStateOf(false)
+    var refreshInterval by mutableStateOf(refreshPreference.load())
         private set
+    val shadowQueryRunning: Boolean get() = shadow.querying
+    private val cloudTelemetry: VehicleTelemetry? get() = shadow.reading
     private var sampleIndex by mutableStateOf(0)
     var sampleReading by mutableStateOf(sampleVehicle.telemetry)
         private set
@@ -56,11 +67,9 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
 
     var busy by mutableStateOf(false)
         private set
-    @get:StringRes
-    var status by mutableStateOf(R.string.not_configured)
-        private set
-    var httpStatus by mutableStateOf<Int?>(null)
-        private set
+    private var configurationStatus by mutableStateOf<Int?>(null)
+    @get:StringRes val status: Int get() = configurationStatus ?: shadow.status
+    val httpStatus: Int? get() = shadow.httpStatus.takeIf { configurationStatus == null }
 
     @get:StringRes
     var commandStatus by mutableStateOf(R.string.command_idle)
@@ -111,6 +120,14 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     val canCommand: Boolean get() = !busy
 
     init {
+        viewModelScope.launch {
+            snapshotFlow { automaticRefreshDeadline() }.collectLatest { deadline ->
+                if (deadline != null) {
+                    delay((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                    if (automaticRefreshDeadline() == deadline) refresh()
+                }
+            }
+        }
         viewModelScope.launch { for (request in heartbeatRequests) sendHeartbeat() }
         viewModelScope.launch { for (request in healthRequests) twin?.let { checkHealth(it) } }
         viewModelScope.launch {
@@ -125,8 +142,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     fun importConfiguration(resolver: ContentResolver, uri: Uri) {
         if (busy) return
         busy = true
-        status = R.string.cloud_loading
-        httpStatus = null
+        configurationStatus = R.string.cloud_loading
         val requestGeneration = generation
         viewModelScope.launch {
             val prepared = try {
@@ -151,7 +167,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             if (requestGeneration != generation) return@launch
             if (prepared == null) {
                 busy = false
-                status = R.string.cloud_invalid_config
+                configurationStatus = R.string.cloud_invalid_config
                 return@launch
             }
             busy = false
@@ -166,44 +182,31 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             else "$state · 待刷新核对"
         }
 
+    fun selectRefreshInterval(interval: ShadowRefreshInterval) {
+        refreshInterval = interval
+        refreshPreference.save(interval)
+    }
+
+    fun setOverviewInForeground(visible: Boolean) {
+        overviewActive = visible
+    }
+
+    private fun automaticRefreshDeadline(): Long? =
+        if (busy || readbackQueryRunning) null else shadow.automaticDeadline(refreshInterval, overviewActive)
+
     fun refresh() {
         val activeGateway = gateway ?: return
-        if (busy) return
-        busy = true
-        status = R.string.cloud_loading
-        httpStatus = null
+        if (!shadow.canRefresh) return
+        configurationStatus = null
+        shadow = shadow.start()
         val requestGeneration = generation
         viewModelScope.launch {
-            try {
-                when (val result = withContext(Dispatchers.IO) { activeGateway.readTelemetry() }) {
-                    is GatewayResult.Success -> {
-                        if (requestGeneration != generation) return@launch
-                        val previous = shadowTime(cloudTelemetry?.sampledAt)
-                        val incoming = shadowTime(result.value?.sampledAt)
-                        if (previous != null && (incoming == null || incoming <= previous)) {
-                            status = R.string.cloud_stale
-                            return@launch
-                        }
-                        cloudTelemetry = result.value
-                        status = if (result.value == null) R.string.cloud_no_reading else R.string.cloud_connected
-                    }
-                    is GatewayResult.HttpError -> {
-                        if (requestGeneration != generation) return@launch
-                        httpStatus = result.httpStatus
-                        status = when (result.httpStatus) {
-                            401, 403 -> R.string.cloud_auth_error
-                            404 -> R.string.cloud_device_not_found
-                            else -> R.string.cloud_request_error
-                        }
-                    }
-                    is GatewayResult.TransportError -> {
-                        if (requestGeneration != generation) return@launch
-                        status = R.string.cloud_request_error
-                    }
-                }
-            } finally {
-                if (requestGeneration == generation) busy = false
+            val result = shadowQueryLock.withLock {
+                if (requestGeneration != generation) null
+                else withContext(Dispatchers.IO) { activeGateway.readTelemetry() }
             }
+            shadow = shadow.finish(result, SystemClock.elapsedRealtime())
+            if (shadow.needsInitialRefresh) refresh()
         }
     }
 
@@ -224,9 +227,10 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         busy = true
         if (command is VehicleCommand.AmbientStrip) lampCheck = null
         val sent = Instant.now()
+        val previousSample = cloudTelemetry?.sampledAt
         commandStatus = R.string.command_waiting
         commandReadbackStatus = R.string.command_readback_pending
-        val readbackAfter = maxOf(sent, shadowTime(cloudTelemetry?.sampledAt) ?: sent)
+        val readbackAfter = maxOf(sent, shadowTime(previousSample) ?: sent)
         val requestGeneration = generation
         viewModelScope.launch {
             try {
@@ -251,7 +255,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
                             commandReadbackStatus = R.string.command_readback_unavailable
                         }
                         if (command is VehicleCommand.AmbientStrip && result.value == CommandReceipt.Confirmed) {
-                            lampCheck = LampReadback(command.on, sent, cloudTelemetry?.sampledAt)
+                            lampCheck = LampReadback(command.on, sent, previousSample)
                         }
                     }
                     is GatewayResult.HttpError -> {
@@ -298,13 +302,12 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         config = null
         configStore.clear()
         lampCheck = null
-        cloudTelemetry = null
+        shadow = shadow.configure(generation, configured = false)
         sampleIndex = 0
         sampleVehicle = SampleVehicleGateway(sampleTelemetry.first())
         sampleReading = sampleVehicle.telemetry
         busy = false
-        status = R.string.not_configured
-        httpStatus = null
+        configurationStatus = null
         commandLabelRes = null
         commandStatus = R.string.command_idle
         commandReadbackStatus = R.string.command_readback_idle
@@ -399,7 +402,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         val newGateway = preparedGateway ?: try {
             IotdaVehicleGateway(config)
         } catch (_: IllegalArgumentException) {
-            status = R.string.cloud_invalid_config
+            configurationStatus = R.string.cloud_invalid_config
             return
         }
         commandReadbackJob?.cancel()
@@ -407,7 +410,8 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         this.config = config
         gateway = newGateway
         lampCheck = null
-        cloudTelemetry = null
+        shadow = shadow.configure(generation, configured = true)
+        configurationStatus = null
         busy = false
         commandLabelRes = null
         commandStatus = R.string.command_idle
@@ -543,7 +547,17 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         after: Instant,
     ): Int {
         val requestGeneration = generation
-        val result = withContext(Dispatchers.IO) { activeGateway.readTelemetry() }
+        val result = shadowQueryLock.withLock {
+            if (activeGateway !== gateway || requestGeneration != generation) {
+                return R.string.command_readback_unavailable
+            }
+            readbackQueryRunning = true
+            try {
+                withContext(Dispatchers.IO) { activeGateway.readTelemetry() }
+            } finally {
+                readbackQueryRunning = false
+            }
+        }
         if (requestGeneration != generation) return R.string.command_readback_unavailable
         val reading = (result as? GatewayResult.Success)?.value
         val sampleTime = shadowTime(reading?.sampledAt)
@@ -554,7 +568,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             sampleTime == null || sampleTime <= after -> R.string.command_readback_pending
             currentTime != null && sampleTime < currentTime -> R.string.command_readback_pending
             else -> {
-                cloudTelemetry = reading
+                shadow = shadow.withCommandReadback(reading)
                 commandReadbackForSample(command, reading)
             }
         }
