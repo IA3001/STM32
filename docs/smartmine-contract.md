@@ -1033,7 +1033,7 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 
 ### 实车控制权交接（#80）
 
-受控车辆的登录会话、X-Drive-Panel 窗口标识、角色、租约与时序、IoTDA 可选命令和属性、HTTP 接口、错误与回读见[实车控制权交接](issue-80-drive-handoff.md)。
+本机 HTTPS 台架可用 `GET /api/v1/health` 的可选布尔字段 `drive_pairing_enabled` 识别四位码登录，缺省关闭。按车读取 `drive-pin`、交换 `drive-pair` 的字段与错误、受控车辆的登录会话、X-Drive-Panel 窗口标识、角色、租约与时序、IoTDA 可选命令和属性、HTTP 接口、错误与回读见[实车控制权交接](issue-80-drive-handoff.md)。
 
 ### 6.14 控制代理 `POST /api/v1/control-proxy`
 

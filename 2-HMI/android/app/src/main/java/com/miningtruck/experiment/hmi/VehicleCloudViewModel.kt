@@ -40,10 +40,12 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     private var twin: TwinClient? = null
     var fieldDriveAvailable by mutableStateOf(false)
         private set
+    var drivePairing by mutableStateOf(false)
+        private set
     val fieldDriveClient: TwinClient? get() = twin.takeIf { fieldDriveAvailable }
 
-    fun stopFieldDrive(client: TwinClient, token: String) {
-        viewModelScope.launch { client.driveControl(token, "stop") }
+    fun stopFieldDrive(client: TwinClient, token: String, panelId: String) {
+        viewModelScope.launch { client.driveControl(token, "stop", panelId = panelId) }
     }
     private var generation = 0
     val configurationGeneration: Int get() = generation
@@ -436,6 +438,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     private fun attachTwin(config: VehicleConfig) {
         twin = null
         fieldDriveAvailable = false
+        drivePairing = false
         currentTask = null
         twinMode = null
         twinHttpStatus = null
@@ -459,6 +462,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             is TwinResult.Success -> {
                 if (requestGeneration != generation) return
                 twinMode = result.value.mode
+                drivePairing = result.value.drivePairing
                 fieldDriveAvailable = result.value.driveControl && result.value.mode == "live"
                 if (twinStatus == R.string.twin_connecting) twinStatus = R.string.twin_online
             }
@@ -485,6 +489,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         when (val result = activeTwin.sendHeartbeat(payload)) {
             is TwinResult.Success -> {
                 if (requestGeneration != generation) return
+                if (twinStatus == R.string.twin_unreachable || twinMode == null) healthRequests.trySend(Unit)
                 twinHttpStatus = null
                 twinStatus = R.string.twin_online
                 currentTask = result.value.task

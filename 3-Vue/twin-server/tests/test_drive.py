@@ -74,7 +74,7 @@ class BoardFixture:
         return SimpleNamespace(shadow=[SimpleNamespace(service_id="SmartCockpit", reported=reported, version=1)])
 
 
-def make_client(path, board, scheme="https"):
+def make_client(path, board, scheme="https", *, bench=None, peer="127.0.0.1"):
     data = {
         "mode": "live",
         "iotda": {"region": "test", "device_id": "test-board", "ak": "ak", "sk": "sk",
@@ -84,7 +84,10 @@ def make_client(path, board, scheme="https"):
             for name, token in TOKENS.items()
         ]},
     }
-    return TestClient(create_app(config=parse_config(data), iotda_client=board), base_url=f"{scheme}://test.local")
+    if bench is not None:
+        data["drive"]["bench"] = bench
+    return TestClient(create_app(config=parse_config(data), iotda_client=board),
+                      base_url=f"{scheme}://localhost", client=(peer, 50000))
 
 
 def send(client, role, action, **fields):
@@ -372,3 +375,86 @@ def test_withdrawal_during_approval_releases_only_that_grant(tmp_path, monkeypat
     assert send(client, "local", "approve", request_id=new_request).is_success
     assert send(client, "dispatcher", "cancel_request", request_id=request).status_code == 409
     assert board.owner == "dispatcher"
+
+
+BENCH = {"dispatcher": "dispatcher", "local": "local", "password": "fixture", "pin": "0123"}
+SESSION = PATH.replace("drive-control", "drive-session")
+PIN = PATH.replace("drive-control", "drive-pin")
+PAIR = PATH.replace("drive-control", "drive-pair")
+
+
+def test_bench_pin_is_for_one_truck_and_one_browser_identity(tmp_path, monkeypatch):
+    from twin_server import drive_sessions
+
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit", board, bench=BENCH)
+    panel = {"X-Drive-Panel": str(uuid4())}
+    assert client.get("/api/v1/health").json()["drive_pairing_enabled"]
+    assert client.get(PIN, headers=panel).status_code == 401
+    assert client.get(PIN, headers={"Authorization": f"Bearer {TOKENS['dispatcher']}"}).status_code == 401
+    for role in ("safety", "other"):
+        assert client.post(SESSION, headers={"Authorization": f"Bearer {TOKENS[role]}"}).is_success
+        assert client.get(PIN, headers=panel).status_code == 403
+    password = {"Authorization": "Bearer fixture"}
+    assert client.get(PATH, headers=password).status_code == 401
+    assert client.post(SESSION, headers=password).json()["operator"] == "dispatcher"
+    assert client.get(PIN).status_code == 400
+    assert client.get(PIN.replace("DEMO-01", "SIM-02"), headers=panel).status_code == 404
+    result = client.get(PIN, headers=panel)
+    assert result.json() == {"pin": "0123"} and result.headers["cache-control"] == "no-store"
+    assert client.delete(SESSION, headers=panel).is_success
+    assert client.get(PIN, headers=panel).status_code == 401
+    code = {"Authorization": "Bearer 0123"}
+    assert client.get(PATH, headers=code).status_code == 401
+    assert client.post(PAIR.replace("DEMO-01", "SIM-02"), headers=code).status_code == 404
+    pair = client.post(PAIR, headers=code)
+    assert pair.headers["cache-control"] == "no-store" and pair.json()["expires_in"] == 28800
+    assert board.calls == []
+    token = pair.json()["token"]
+    assert token != TOKENS["local"] and len(token) == 64
+    tablet = {**panel, "Authorization": f"Bearer {token}"}
+    assert client.get(PATH, headers=tablet).json()["role"] == "local"
+    assert client.get(PIN, headers=tablet).status_code == 401
+    future = drive_sessions.monotonic() + pair.json()["expires_in"] + 1
+    monkeypatch.setattr(drive_sessions, "monotonic", lambda: future)
+    assert client.get(PATH, headers=tablet).status_code == 401
+    assert client.get(PATH, headers={"Authorization": f"Bearer {TOKENS['local']}"}).is_success
+
+
+def test_bench_requires_local_https_and_limits_each_login_separately(tmp_path, monkeypatch):
+    from twin_server import drive_sessions
+
+    board = BoardFixture()
+    path = tmp_path / "audit"
+    password = {"Authorization": "Bearer fixture"}
+    code = {"Authorization": "Bearer 0123"}
+    for client in (make_client(path, board), make_client(path, board, bench=BENCH, peer="192.0.2.1")):
+        assert client.get(PIN).status_code == 404
+        assert client.post(PAIR, headers=code).status_code == 404
+        assert client.post(SESSION, headers=password).status_code == 401
+    assert make_client(path, board, "http", bench=BENCH).post(PAIR, headers=code).status_code == 403
+    client = make_client(path, board, bench=BENCH)
+    for _ in range(5):
+        assert client.post(PAIR, headers={"Authorization": "Bearer 123"}).status_code == 401
+    assert client.post(PAIR, headers=code).status_code == 429
+    assert client.post(SESSION, headers=password).is_success
+    for _ in range(5):
+        assert client.post(SESSION, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.post(SESSION, headers=password).status_code == 429
+    future = drive_sessions.monotonic() + 61
+    monkeypatch.setattr(drive_sessions, "monotonic", lambda: future)
+    assert client.post(PAIR, headers=code).is_success
+    assert client.post(SESSION, headers=password).is_success
+    assert board.calls == []
+
+
+def test_paired_tablet_exits_with_original_panel_and_stops_simulated_board(tmp_path):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit", board, bench=BENCH)
+    pair = client.post(PAIR, headers={"Authorization": "Bearer 0123"})
+    tablet = {"Authorization": "Bearer " + pair.json()["token"], "X-Drive-Panel": str(uuid4())}
+    assert client.post(PATH, headers=tablet, json={"action": "claim_local"}).json()["lease_id"]
+    reopened = {**tablet, "X-Drive-Panel": str(uuid4())}
+    assert client.get(PATH, headers=reopened).json()["lease_id"] is None
+    assert client.post(PATH, headers=tablet, json={"action": "stop"}).json()["owner"] == "none"
+    assert board.armed is False and board.wheels == 0

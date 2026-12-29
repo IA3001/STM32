@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import DrivePin from './DrivePin.vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
-const props = defineProps<{ truckId: string }>()
+const props = defineProps<{ truckId: string; pairing: boolean; mapPin: HTMLElement | null; visible: boolean }>()
 type DriveState = {
   operator: string
   role: 'dispatcher' | 'local' | 'safety'
@@ -17,7 +18,14 @@ type DriveState = {
 }
 type Action = Record<string, number | string>
 
-const emit = defineEmits<{ pinned: [active: boolean] }>()
+const emit = defineEmits<{ pinned: [active: boolean]; login: [] }>()
+const passwordInput = ref<HTMLInputElement>()
+
+async function openLogin() {
+  emit('login')
+  await nextTick()
+  passwordInput.value?.focus()
+}
 const accessCode = ref('')
 let panelId = location.protocol === 'https:' ? crypto.randomUUID() : ''
 const stopping = ref(false)
@@ -176,7 +184,7 @@ async function changeSession(login: boolean) {
     })
     if (!response.ok) {
       const data = await response.json()
-      throw new Error(response.status === 401 ? '台架访问码无效' : data.error?.message ?? '登录服务不可用')
+      throw new Error(response.status === 401 ? '大屏登录密码错误' : data.error?.message ?? '登录服务不可用')
     }
     state.value = undefined
     loggedIn.value = login
@@ -276,8 +284,8 @@ onUnmounted(() => {
     <p>自动驾驶不可用 · 仅支持人工交接</p>
     <p v-if="stopping" role="status">正在核对车端停车状态</p>
     <form v-else-if="!loggedIn" class="driver-login" @submit.prevent="changeSession(true)">
-      <label for="driver-token">调度员或安全员的台架访问码</label>
-      <input id="driver-token" v-model="accessCode" type="password" autocomplete="off" :disabled="busy" />
+      <label for="driver-token">{{ pairing ? '大屏登录密码' : '调度员或安全员的台架访问码' }}</label>
+      <input ref="passwordInput" id="driver-token" v-model="accessCode" type="password" autocomplete="off" :disabled="busy" />
       <button type="submit" :disabled="busy || !accessCode.trim()">登录实车台架</button>
     </form>
     <div v-else-if="disconnected" class="view-buttons">
@@ -321,6 +329,12 @@ onUnmounted(() => {
         </button>
       </div>
     </template>
+    <Teleport v-if="pairing && mapPin" :to="mapPin">
+      <DrivePin v-if="state?.role === 'dispatcher'" :truck-id="truckId" :panel-id="panelId" />
+      <button v-else-if="!loggedIn" class="inline-link" @click="openLogin">登录查看平板码</button>
+    </Teleport>
+    <DrivePin v-else-if="pairing && visible && state?.role === 'dispatcher'"
+      :truck-id="truckId" :panel-id="panelId" />
     <p v-if="message" role="status">{{ message }}</p>
   </section>
 </template>

@@ -17,6 +17,7 @@ internal data class TwinHealth(
     val version: String,
     val iotdaConfigured: Boolean,
     val driveControl: Boolean = false,
+    val drivePairing: Boolean = false,
 )
 
 internal data class DriveReadback(
@@ -131,12 +132,24 @@ internal class TwinClient(
                 version = json.path("version").asText(),
                 iotdaConfigured = json.path("iotda_configured").asBoolean(false),
                 driveControl = json.path("drive_control_enabled").asBoolean(false),
+                drivePairing = json.path("drive_pairing_enabled").asBoolean(false),
             )
         }
     }
 
     // Scoped to this configured client. Never persist the access code in saved state.
     var fieldLoginCode: String = ""
+
+    suspend fun pairDrive(pin: String): TwinResult<String> = withContext(Dispatchers.IO) {
+        if (!baseUrl.startsWith("https://", ignoreCase = true) || !pin.matches(Regex("[0-9]{4}"))) {
+            return@withContext TwinResult.Failure(null, "FORBIDDEN", "请通过 HTTPS 输入四位数字登录码")
+        }
+        request("POST", "/api/v1/trucks/$truckId/drive-pair", driveToken = pin).map { json ->
+            json.path("token").textValue()?.takeIf {
+                it.matches(Regex("[a-f0-9]{64}")) && json.path("expires_in").asInt() > 0
+            }
+        }
+    }
 
     suspend fun driveControl(
         token: String,
