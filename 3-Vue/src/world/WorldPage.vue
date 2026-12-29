@@ -171,7 +171,7 @@ function interact() {
     </a>
     <nav aria-label="项目模块">
       <a href="./" aria-current="page">矿区仿真</a>
-      <a href="./north.html">北采区演练</a>
+      <a href="./north.html">脚本演练</a>
       <a href="./telemetry.html">实时车况</a>
       <a v-if="canBenchUrl" :href="canBenchUrl">CAN 测试工具</a>
     </nav>
