@@ -27,6 +27,15 @@ export interface ControlProxyResponse {
   result_code: number
   response_paras: Record<string, unknown>
   completed_at: string
+  execution?: {
+    delivery_status: 'accepted' | 'rejected'
+    readback_status: 'simulated' | 'pending' | 'confirmed' | 'mismatch' | 'motion_not_observed' | 'not_applicable'
+    physical_status: 'simulated' | 'unverified' | 'not_applicable'
+    telemetry_source: string
+    telemetry_observed_at: string
+    telemetry_reported_at: string | null
+    telemetry: Record<string, unknown>
+  }
 }
 
 export interface DispatchTaskInput {

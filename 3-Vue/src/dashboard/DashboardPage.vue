@@ -213,13 +213,23 @@ function actionDisabled(service: DashboardService, actionId: string) {
 }
 async function action(service: DashboardService, actionId: string) {
   if (actionDisabled(service, actionId)) return
+  let firmwareSha256: string | undefined
+  if (service.id === 'stm32' && actionId === 'flash') {
+    const firmware = service.artifacts.find(item => artifactName(item.path) === 'mining_truck.hex')
+    if (!firmware) {
+      actionErrors.value.set(service.id, '找不到固件产物，请先构建固件。')
+      return
+    }
+    if (!window.confirm(`将通过 ST-Link 写入并复位 STM32。\n\n固件文件\n${firmware.path}\n\nSHA-256\n${firmware.sha256}`)) return
+    firmwareSha256 = firmware.sha256
+  }
   const previous = pendingActions.value.get(service.id)
   const label = service.actions.find(item => item.id === actionId)?.label ?? actionId
   pendingActions.value.set(service.id, actionId)
   actionErrors.value.delete(service.id)
   try {
     connectEvents()
-    const result = await runAction(service.id, actionId)
+    const result = await runAction(service.id, actionId, firmwareSha256)
     if (result.already_running && pendingActions.value.get(service.id) === actionId) pendingActions.value.delete(service.id)
     void pollSelectedLogs()
   }
@@ -245,7 +255,10 @@ async function copySelectedLogs() {
   } catch { logError.value = 'Clipboard access failed. Select the log text manually.' }
 }
 async function scrollLog() { await nextTick(); if (autoScroll.value && logView.value) logView.value.scrollTop = logView.value.scrollHeight }
-function buttonHint(service: DashboardService, actionId: string) { return `执行${service.label}的“${service.actions.find(item => item.id === actionId)?.label ?? actionId}”操作，输出直接来自对应脚本。` }
+function buttonHint(service: DashboardService, actionId: string) {
+  if (service.id === 'stm32' && actionId === 'flash') return '通过 ST-Link 写入已构建的固件，校验后复位主板。'
+  return `执行${service.label}的“${service.actions.find(item => item.id === actionId)?.label ?? actionId}”操作，输出直接来自对应脚本。`
+}
 function openService(service: DashboardService) { if (service.port) window.open(`http://127.0.0.1:${service.port}/`, '_blank', 'noopener') }
 
 watch(() => selected.value?.id, () => {

@@ -363,7 +363,10 @@ class Service:
                     truck.policy = dict(paras)
                 if command_name == "CarEnable" and paras.get("armed") is False:
                     self._apply_emergency_stop(truck, now, "CarEnable armed=false")
-            return outcome, outcome.completed_at or now
+            # 返回命令完成时的车端读数。live 后端的读数可能仍是旧影子，
+            # 由 API 层根据来源和时间戳标记为 pending，不能把命令回执冒充成固件回读。
+            snapshot = self.backend.read_telemetry(truck_id, outcome.completed_at or now)
+            return outcome, outcome.completed_at or now, snapshot
 
     def _apply_emergency_stop(self, truck: TruckState, now: datetime, event: str) -> None:
         """契约 7.2：控制代理 CarEnable{armed:false} 使运行态任务进入 SAFETY_HOLD，随后下发告警命令。"""

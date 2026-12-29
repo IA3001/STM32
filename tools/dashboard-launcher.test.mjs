@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -27,8 +28,8 @@ test.after(async () => {
   if (createdFixture) await rm(distRoot, { recursive: true, force: true })
 })
 
-function startLauncher(entry = launcher) {
-  const child = spawn(process.execPath, [entry, '--no-prewarm'], { stdio: ['ignore', 'pipe', 'pipe'] })
+function startLauncher(entry = launcher, env = process.env) {
+  const child = spawn(process.execPath, [entry, '--no-prewarm'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.setEncoding('utf8')
   child.stdout.on('data', chunk => { output += chunk })
@@ -61,10 +62,65 @@ test('serves the deployment page on a dynamic port and preserves six modules', a
   const snapshot = await (await fetch(`${page.replace('/dashboard.html', '')}/api/dashboard/status`)).json()
   assert.deepEqual(snapshot.services.map(service => service.id), ['stm32', 'can', 'su03t', 'android', 'vue', 'twin'])
   const stm32 = snapshot.services.find(service => service.id === 'stm32')
-  assert.deepEqual(stm32.actions.map(action => action.id), ['host-test', 'build', 'flash-whatif'])
+  assert.deepEqual(stm32.actions.map(action => action.id), ['host-test', 'build', 'flash-whatif', 'flash'])
   const android = snapshot.services.find(service => service.id === 'android')
   assert.ok(android.actions.some(action => action.id === 'start'))
   assert.ok(Array.isArray(android.artifacts))
+})
+
+test('STM32 flash checks the confirmed checksum before starting OpenOCD', { skip: process.platform !== 'win32' }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'smartmine-flash-'))
+  const entry = join(root, 'tools', 'dashboard-launcher.mjs')
+  const stm32 = join(root, '1-STM32')
+  const source = join(dirname(launcher), '..', '1-STM32')
+  const openocd = join(root, 'fake-openocd.cmd')
+  const image = ':00000001FF\n'
+  await Promise.all([mkdir(dirname(entry)), mkdir(join(stm32, 'build'), { recursive: true })])
+  await Promise.all([
+    copyFile(launcher, entry),
+    copyFile(join(source, 'flash.ps1'), join(stm32, 'flash.ps1')),
+    copyFile(join(source, 'stm32-paths.ps1'), join(stm32, 'stm32-paths.ps1')),
+    writeFile(join(stm32, 'test.ps1'), ''),
+    writeFile(join(stm32, 'build.ps1'), ''),
+    writeFile(join(stm32, 'build', 'mining_truck.hex'), image),
+    writeFile(openocd, '@echo fake OpenOCD called\r\n'),
+  ])
+  const { child, url } = startLauncher(entry, { ...process.env, STM32_OPENOCD: openocd, STM32_PROBE_SERIAL: '' })
+  t.after(async () => {
+    const closed = once(child, 'close')
+    child.kill()
+    await closed
+    await rm(root, { recursive: true, force: true })
+  })
+  const base = new URL(await url).origin
+  const checksum = createHash('sha256').update(image).digest('hex')
+  const post = (origin, firmwareSha256) => fetch(`${base}/api/dashboard/actions`, {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ service: 'stm32', action: 'flash', firmware_sha256: firmwareSha256 }),
+  })
+  assert.equal((await post('http://localhost:9999', checksum)).status, 403)
+  assert.equal((await post(base)).status, 400)
+
+  async function flashWithChecksum(value, after = 0) {
+    assert.equal((await post(base, value)).status, 200)
+    const signal = AbortSignal.timeout(5000)
+    while (true) {
+      const response = await fetch(`${base}/api/dashboard/logs/stm32?after=${after}`, { signal })
+      const { events } = await response.json()
+      if (events.at(-1)?.type === 'end') return events
+      await new Promise(resolve => setTimeout(resolve, 30))
+    }
+  }
+
+  const rejected = await flashWithChecksum('0'.repeat(64))
+  assert.equal(rejected.at(-1).exitCode, 1)
+  assert.ok(rejected.some(event => event.text?.includes('Firmware changed after confirmation')))
+  assert.ok(!rejected.some(event => event.text === 'fake OpenOCD called'))
+
+  const accepted = await flashWithChecksum(checksum, rejected.at(-1).seq)
+  assert.equal(accepted.at(-1).exitCode, 0)
+  assert.ok(accepted.some(event => event.text === 'fake OpenOCD called'))
 })
 
 test('exposes clear-log and event transport endpoints', async t => {

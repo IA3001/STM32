@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import VERSION
 from .clock import Clock, RealClock, TimestampError, format_iso, parse_iso
-from .commands import validate_command
+from .commands import control_readback_status, validate_command
 from .config import Config, parse_config
 from .errors import ApiError, error_response, require_command_confirmation, validation_error
 from .events import validate_detection_event
@@ -339,10 +339,25 @@ def create_app(
         normalized = validate_command(
             body.get("service_id"), body.get("command_name"), body.get("paras")
         )
-        outcome, completed_at = await asyncio.to_thread(
+        outcome, completed_at, snapshot = await asyncio.to_thread(
             service.control_proxy, truck_id, normalized["command_name"], normalized["paras"]
         )
         require_command_confirmation(outcome, truck_id, normalized["command_name"])
+        delivered = outcome.status in ("applied", "confirmed")
+        if not delivered:
+            readback_status = "not_applicable"
+            physical_status = "not_applicable"
+        elif snapshot.source == "sim":
+            readback_status = "simulated"
+            physical_status = "simulated"
+        elif snapshot.reported_at is not None and snapshot.reported_at > completed_at:
+            readback_status = control_readback_status(
+                normalized["command_name"], normalized["paras"], snapshot.values
+            )
+            physical_status = "unverified"
+        else:
+            readback_status = "pending"
+            physical_status = "unverified"
         return {
             "command_id": outcome.command_id,
             "service_id": normalized["service_id"],
@@ -351,6 +366,15 @@ def create_app(
             "result_code": outcome.result_code if outcome.result_code is not None else 0,
             "response_paras": outcome.response_paras if outcome.response_paras is not None else normalized["paras"],
             "completed_at": format_iso(completed_at),
+            "execution": {
+                "delivery_status": "accepted" if delivered else "rejected",
+                "readback_status": readback_status,
+                "physical_status": physical_status,
+                "telemetry_source": snapshot.source,
+                "telemetry_observed_at": format_iso(snapshot.observed_at),
+                "telemetry_reported_at": format_iso(snapshot.reported_at) if snapshot.reported_at else None,
+                "telemetry": snapshot.values,
+            },
         }
 
     # ---------- WebSocket ----------

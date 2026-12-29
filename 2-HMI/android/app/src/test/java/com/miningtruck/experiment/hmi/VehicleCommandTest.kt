@@ -8,6 +8,25 @@ import org.junit.Test
 
 class VehicleCommandTest {
     @Test
+    fun `零速采样无法判断短时前进是否发生 但可以核对停车`() {
+        val stopped = sampleTelemetry.first().copy(motorArmed = true)
+        val forward = VehicleCommand.VehicleMotion(40, 0, 300)
+
+        assertEquals(R.string.command_readback_motion_not_observed, commandReadbackForSample(forward, stopped))
+        assertEquals(R.string.command_readback_confirmed, commandReadbackForSample(forward, stopped.copy(speedPct = 20)))
+        assertEquals(R.string.command_readback_mismatch, commandReadbackForSample(forward, stopped.copy(speedPct = -20)))
+        assertEquals(
+            R.string.command_readback_confirmed,
+            commandReadbackForSample(VehicleCommand.VehicleMotion(0, 0, 100), stopped),
+        )
+        assertEquals(R.string.command_readback_mismatch, commandReadbackForSample(VehicleCommand.CarEnable(false), stopped))
+        assertEquals(
+            R.string.command_readback_confirmed,
+            commandReadbackForSample(VehicleCommand.CarEnable(false), stopped.copy(motorArmed = false)),
+        )
+    }
+
+    @Test
     fun `五条命令序列化为契约规定的 SmartCockpit 报文`() {
         assertEquals(
             mapOf(

@@ -1,5 +1,6 @@
 package com.miningtruck.experiment.hmi
 
+import androidx.annotation.StringRes
 import com.huaweicloud.sdk.iotda.v5.model.CreateCommandResponse
 
 internal enum class VehicleCommandKind {
@@ -77,6 +78,25 @@ internal sealed interface VehicleCommand {
     private companion object {
         const val SERVICE_ID = "SmartCockpit"
     }
+}
+
+@StringRes
+internal fun commandReadbackForSample(command: VehicleCommand, reading: VehicleTelemetry): Int {
+    val matches = when (command) {
+        is VehicleCommand.CarEnable -> if (command.armed) {
+            reading.motorArmed && !reading.safetyHold
+        } else {
+            !reading.motorArmed && reading.speedPct == 0
+        }
+        is VehicleCommand.VehicleMotion -> when {
+            reading.safetyHold || !reading.motorArmed -> false
+            command.throttle == 0 -> reading.speedPct == 0
+            reading.speedPct == 0 -> return R.string.command_readback_motion_not_observed
+            else -> (reading.speedPct > 0) == (command.throttle > 0)
+        }
+        else -> true
+    }
+    return if (matches) R.string.command_readback_confirmed else R.string.command_readback_mismatch
 }
 
 internal sealed interface CommandReceipt {

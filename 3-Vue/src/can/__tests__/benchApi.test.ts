@@ -34,3 +34,20 @@ it('keeps extended and legacy receipt fields distinct from adapter acceptance', 
   expect(formatFirmwareReceipt({ can_rx: 3, ambient_cmds: 1, motor_cmds: 1, actuator_cmds: 1, last_frame: '1ABCDE03#030128' }))
     .toBe('RX 3 · 氛围灯 1 · 动力 1 · 执行器 1 · 1ABCDE03#030128')
 })
+
+it('shows the STM32 execution snapshot separately from the CAN counters', () => {
+  expect(formatFirmwareReceipt({
+    can_rx: 4,
+    ambient_cmds: 1,
+    motor_cmds: 1,
+    actuator_cmds: 1,
+    last_frame: '1ABCDE03#030128',
+    alarm: true,
+    motor_armed: false,
+    safety_hold: true,
+    left: 0,
+    right: 0,
+    beeper: true,
+    mode: 'ALARM',
+  })).toBe('RX 4 · 氛围灯 1 · 动力 1 · 执行器 1 · 1ABCDE03#030128 · 动力已锁定 · 左轮 0% · 右轮 0% · 蜂鸣器请求开 · PB8高 · 安全联锁开 · 模式 ALARM')
+})

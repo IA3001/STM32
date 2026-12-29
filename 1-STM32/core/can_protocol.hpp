@@ -26,8 +26,14 @@ struct AmbientCan {
 CanFrame encodeCan(AmbientCan command);
 std::optional<AmbientCan> decodeAmbientCan(const CanFrame &frame);
 
+enum class MotorCanAction : uint8_t {
+    Lock = 0x00,
+    UnlockAndMove = 0x01,
+    MotionOnly = 0x02,
+};
+
 struct MotorCan {
-    bool armed;
+    MotorCanAction action;
     int throttle;
     int steer;
     int ttl100ms;

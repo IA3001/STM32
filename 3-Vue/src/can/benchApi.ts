@@ -5,6 +5,7 @@ export type CommandStatus = 'simulated' | 'adapter_accepted' | 'firmware_confirm
 
 export interface BenchStatus {
   mode: Mode
+  hold_available?: boolean
   ambient_light: AmbientState | null
   armed: boolean | null
   throttle: number | null
@@ -18,8 +19,18 @@ type CanCommand = { kind: 'ambient'; state: AmbientState }
   | { kind: 'motion'; armed: boolean; throttle: number; steer: number; ttl_100ms: number }
   | { kind: 'actuator'; actuator_mode: ActuatorMode; alarm: boolean; speed_limit_pct: number }
 
-type FirmwareReceipt = { can_rx: number; ambient_cmds: number } & (
-  { last_ambient: string } | { motor_cmds: number; actuator_cmds: number; last_frame: string }
+type FirmwareReceipt = { can_rx: number; ambient_cmds: number; alarm?: boolean } & (
+  { last_ambient: string } | {
+    motor_cmds: number
+    actuator_cmds: number
+    last_frame: string
+    motor_armed?: boolean
+    safety_hold?: boolean
+    left?: number
+    right?: number
+    beeper?: boolean
+    mode?: ActuatorMode
+  }
 )
 
 export interface CommandResult {
@@ -32,6 +43,31 @@ export interface CommandResult {
   adapter_accepted: boolean
   firmware: FirmwareReceipt | null
   error: string | null
+}
+
+export interface HoldStatus {
+  id: string
+  phase: 'starting' | 'holding' | 'parking' | 'stopped' | 'error'
+  sent: number
+  confirmed: number
+  firmware: FirmwareReceipt | null
+  error: string | null
+  parked: boolean
+}
+
+export type HoldRequest = { action: 'start'; throttle: number; steer: number }
+  | { action: 'renew' | 'release' | 'status'; id: string }
+
+export async function sendHoldRequest(mode: Mode, { action, ...fields }: HoldRequest): Promise<HoldStatus> {
+  const response = await fetch(`/api/can/hold/${action}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode, ...fields }),
+    keepalive: action === 'release',
+    signal: AbortSignal.timeout(action === 'renew' ? 300 : 1500),
+  })
+  const result: HoldStatus | { error?: string } = await response.json()
+  if (!response.ok || !('id' in result)) throw new Error(result.error || '无法执行 CAN 长按操作。')
+  return result
 }
 
 export async function readBenchStatus(): Promise<Record<Mode, BenchStatus | null>> {
@@ -60,9 +96,15 @@ export function formatTransmission(result: Pick<CommandResult, 'mode' | 'transmi
 export function formatFirmwareReceipt(receipt: FirmwareReceipt | null): string {
   if (!receipt) return ''
   const counters = `RX ${receipt.can_rx} · 氛围灯 ${receipt.ambient_cmds}`
-  return 'last_frame' in receipt
-    ? `${counters} · 动力 ${receipt.motor_cmds} · 执行器 ${receipt.actuator_cmds} · ${receipt.last_frame}`
-    : `${counters} · ${receipt.last_ambient}`
+  if (!('last_frame' in receipt)) return `${counters} · ${receipt.last_ambient}`
+  const state = receipt.motor_armed === undefined
+    ? ''
+    : ` · 动力${receipt.motor_armed ? '已解锁' : '已锁定'} · 左轮 ${receipt.left ?? '—'}% · 右轮 ${receipt.right ?? '—'}%`
+  const alarm = receipt.alarm === undefined ? '' : ` · 蜂鸣器请求${receipt.alarm ? '开' : '关'}`
+  const beeper = receipt.beeper === undefined ? '' : ` · PB8${receipt.beeper ? '高' : '低'}`
+  const hold = receipt.safety_hold === undefined ? '' : ` · 安全联锁${receipt.safety_hold ? '开' : '关'}`
+  const mode = receipt.mode ? ` · 模式 ${receipt.mode}` : ''
+  return `${counters} · 动力 ${receipt.motor_cmds} · 执行器 ${receipt.actuator_cmds} · ${receipt.last_frame}${state}${alarm}${beeper}${hold}${mode}`
 }
 
 export type { CanCommand }

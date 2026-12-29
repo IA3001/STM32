@@ -62,8 +62,8 @@ export const readStatus = (includeArtifacts = false) => request<DashboardStatus>
 export const readLogs = (service: string, after?: number) => request<DashboardLogs>(
   `/api/dashboard/logs/${encodeURIComponent(service)}${after && after > 0 ? `?after=${after}` : ''}`,
 )
-export const runAction = (service: string, action: string) => request<{ service: string; action: string; pid?: number; already_running?: boolean }>('/api/dashboard/actions', {
-  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service, action }),
+export const runAction = (service: string, action: string, firmwareSha256?: string) => request<{ service: string; action: string; pid?: number; already_running?: boolean }>('/api/dashboard/actions', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service, action, firmware_sha256: firmwareSha256 }),
 })
 export const warmupService = (service: string) => request<{ service: string; ready: boolean }>(`/api/dashboard/warmup/${encodeURIComponent(service)}`, { method: 'POST' })
 export const clearLogs = (service: string) => request<{ ok: boolean }>(`/api/dashboard/logs/${encodeURIComponent(service)}/clear`, { method: 'POST' })

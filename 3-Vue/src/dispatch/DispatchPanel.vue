@@ -18,6 +18,10 @@ import {
 
 const props = defineProps<{ state: DispatchState; api: TwinApi; mappedHere: boolean }>()
 const emit = defineEmits<{ dispatched: []; locate: [event: TimelineEntry] }>()
+const unlockLabel = '解锁动力'
+const forwardLabel = '前进'
+const parkLabel = '停车'
+const lockLabel = '停车并锁定'
 const selected = ref<TruckId>('DEMO-01')
 const busy = ref(false)
 const confirmingRelease = ref(false)
@@ -34,6 +38,7 @@ const selectedHeld = computed(() => task.value?.status === 'SAFETY_HOLD' || curr
 const canSend = computed(() => online.value && !busy.value)
 const fleetAvailable = computed(() => canSend.value && !!current.value)
 const demoOnline = computed(() => canSend.value && demo.value?.online === true)
+const selectedOnline = computed(() => canSend.value && current.value?.online === true)
 const canRelease = computed(() => fleetAvailable.value && selectedHeld.value &&
   (task.value?.status === 'SAFETY_HOLD' || selected.value === 'DEMO-01'))
 watch([selected, canRelease], () => { confirmingRelease.value = false })
@@ -81,10 +86,23 @@ function release() {
   }
 }
 
-function control(name: CommandName, parameters: Record<string, unknown>) {
+function control(name: CommandName, parameters: Record<string, unknown>, label?: string) {
   void run(async () => {
-    const response = await props.api.controlProxy('DEMO-01', name, parameters)
-    return `${response.command_name} · 回执 ${response.result_code} · ${response.completed_at}`
+    const response = await props.api.controlProxy(selected.value, name, parameters)
+    const description = label ?? response.command_name
+    const execution = response.execution
+    if (!execution) return `${description} · 回执 ${response.result_code} · ${response.completed_at}`
+    const readback = {
+      simulated: '本地模拟回读',
+      confirmed: '车端属性已回读',
+      pending: '回执时暂无新的车端属性',
+      mismatch: '车端当前读数与指令不一致',
+      motion_not_observed: '车况未采到短时运动',
+      not_applicable: '未产生回读',
+    }[execution.readback_status]
+    const physical = execution.physical_status === 'simulated' ? '实物动作=模拟' : '实物动作待现场确认'
+    const receipt = execution.physical_status === 'simulated' ? '模拟回执' : 'STM32 回执'
+    return `${description} · ${receipt} ${response.result_code} · ${readback} · ${physical}`
   })
 }
 
@@ -145,11 +163,14 @@ function simulateHelmetAlert() {
     </section>
 
     <section aria-labelledby="control-proxy-heading">
-      <h2 id="control-proxy-heading">DEMO-01 车端控制</h2>
+      <h2 id="control-proxy-heading">{{ selected }} 车端控制</h2>
       <div class="dispatch-actions">
-        <button type="button" :disabled="!demoOnline || demo?.telemetry.AmbientOn == null" @click="control('AmbientStrip', { on: !demo?.telemetry.AmbientOn })">{{ demo?.telemetry.AmbientOn ? '关闭氛围灯' : '开启氛围灯' }}</button>
-        <button type="button" class="danger" :disabled="!canSend || !demo" @click="control('CarEnable', { armed: false })">急停</button>
-        <button v-for="[mode, label] in [['LOAD', '装料灯'], ['DUMP', '卸料灯'], ['IDLE', '结束装卸']]" :key="mode" type="button" :disabled="!demoOnline || demoHeld" @click="control('ActuatorAction', { mode, alarm: false })">{{ label }}</button>
+        <button type="button" :disabled="!selectedOnline || current?.telemetry.AmbientOn == null" @click="control('AmbientStrip', { on: !current?.telemetry.AmbientOn })">{{ current?.telemetry.AmbientOn ? '关闭氛围灯' : '开启氛围灯' }}</button>
+        <button type="button" :disabled="!selectedOnline || selectedHeld" @click="control('CarEnable', { armed: true }, unlockLabel)">{{ unlockLabel }}</button>
+        <button type="button" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 40, steer: 0, duration_ms: 300 }, forwardLabel)">{{ forwardLabel }}</button>
+        <button type="button" class="danger" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 0, steer: 0, duration_ms: 100 }, parkLabel)">{{ parkLabel }}</button>
+        <button type="button" class="danger" :disabled="!selectedOnline" @click="control('CarEnable', { armed: false }, lockLabel)">{{ lockLabel }}</button>
+        <button v-for="[mode, label] in [['LOAD', '装料灯'], ['DUMP', '卸料灯'], ['IDLE', '结束装卸']]" :key="mode" type="button" :disabled="!selectedOnline || selectedHeld" @click="control('ActuatorAction', { mode, alarm: false })">{{ label }}</button>
       </div>
     </section>
 

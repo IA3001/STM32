@@ -345,13 +345,13 @@ Content-Type: application/json
 | 帧 ID | DLC | 数据字节（从 byte 0 起） | 对应的 IoTDA 命令 | 用途 |
 | --- | --- | --- | --- | --- |
 | `0x1ABCDE01` | 1 | `[on]` | `AmbientStrip` | 氛围灯开关，v0.1 已实现 |
-| `0x1ABCDE02` | 4 | `[armed_flag, throttle_int8, steer_int8, ttl_100ms]` | `CarEnable` + `VehicleMotion` | 动力解锁、锁死与运动 |
+| `0x1ABCDE02` | 4 | `[motor_action, throttle_int8, steer_int8, ttl_100ms]` | `CarEnable` / `VehicleMotion` | 动力解锁、锁定与运动 |
 | `0x1ABCDE03` | 3 | `[actuator_mode_enum, alarm_flag, speed_limit_pct]` | `ActuatorAction` + `EdgePolicy` 的 `speed_limit_pct` | 装卸与告警动作、限速 |
 
 | 帧 | 字节 | 字段 | 取值 | 含义 |
 | --- | --- | --- | --- | --- |
 | `0x1ABCDE01` | 0 | `on` | 0x00 / 0x01 | 关 / 开。其他值非法 |
-| `0x1ABCDE02` | 0 | `armed_flag` | 0x00 / 0x01 | 0 锁死，1 解锁。其他值非法 |
+| `0x1ABCDE02` | 0 | `motor_action` | 0x00 / 0x01 / 0x02 | 0x00 停车并锁定，0x01 解锁并应用设置，0x02 按指令运动或停车并保留动力锁状态 |
 | `0x1ABCDE02` | 1 | `throttle_int8` | -100..100 | 补码，正为前进、负为倒车。其他值非法 |
 | `0x1ABCDE02` | 2 | `steer_int8` | -100..100 | 补码，正为右转、负为左转。其他值非法 |
 | `0x1ABCDE02` | 3 | `ttl_100ms` | 1..20 | 请求时长等于 `ttl_100ms` × 100 ms，对应 `duration_ms`，实际最多 500 ms。其他值非法 |
@@ -377,7 +377,9 @@ Content-Type: application/json
 
 ### 3.3 0x1ABCDE02 动力
 
-`armed_flag` 为 1 时等同 `CarEnable{armed:true}` 后再执行 `VehicleMotion`；为 0 时等同 `CarEnable{armed:false}`，这时后三个字节仍须在合法范围内，但取值被忽略。`ttl_100ms` 乘 100 就是 `duration_ms`，走和 MQTT 完全相同的处理：实际生效时长是 `min(ttl_100ms × 100, 500)` 毫秒，`ttl_100ms` 取 6..20 时超出 500 ms 的部分不生效。`SafetyHold=true` 时整帧丢弃，见 [4.1](#41-安全锁运动看门狗与-safetyhold)。
+`motor_action=0x01` 先执行 `CarEnable{armed:true}`，再执行 `VehicleMotion`。`0x00` 执行 `CarEnable{armed:false}`，后三字节仍须合法，其取值被忽略。`0x02` 只执行 `VehicleMotion`，供长按续发和松手停车使用。动力已锁定时，`0x02` 只增加 `can_rx`，执行计数和最近执行帧保持原值。`SafetyHold=true` 时整条动力帧丢弃，见 [4.1](#41-安全锁运动看门狗与-safetyhold)。
+
+`ttl_100ms` 乘 100 对应 `duration_ms`，实际生效时长是 `min(ttl_100ms × 100, 500)` 毫秒。
 
 ```json
 {"note":"解锁，前进 60%，直行，持续 500 ms","armed":true,"throttle":60,"steer":0,"ttl_100ms":5,"valid":true,"frame":{"id":"1ABCDE02","extended":true,"bitrate":500000,"dlc":4,"data":"013C0005"}}
@@ -388,7 +390,11 @@ Content-Type: application/json
 ```
 
 ```json
-{"note":"锁死，其余字段的取值被忽略","armed":false,"throttle":0,"steer":0,"ttl_100ms":1,"valid":true,"frame":{"id":"1ABCDE02","extended":true,"bitrate":500000,"dlc":4,"data":"00000001"}}
+{"note":"停车并锁定，其余字段的取值被忽略","armed":false,"throttle":0,"steer":0,"ttl_100ms":1,"valid":true,"frame":{"id":"1ABCDE02","extended":true,"bitrate":500000,"dlc":4,"data":"00000001"}}
+```
+
+```json
+{"note":"动力已解锁时前进 40%，直行，持续 300 ms","motion_only":true,"throttle":40,"steer":0,"ttl_100ms":3,"valid":true,"frame":{"id":"1ABCDE02","extended":true,"bitrate":500000,"dlc":4,"data":"02280003"}}
 ```
 
 ```json
@@ -429,14 +435,15 @@ MQTT 命令和 CAN 帧进入同一个核心状态机，后到者覆盖先到者�
 | DLC 与上表不符 | 丢弃，只计入 `can_rx` |
 | 任一字节超出取值 | 整帧丢弃，不改变任何状态，只计入 `can_rx` |
 | `SafetyHold=true` 时收到 0x1ABCDE02 | 整帧丢弃，只计入 `can_rx` |
-| 重复发送同一帧 | 安全。状态按幂等处理，重复的 0x1ABCDE02 只是再次刷新看门狗 |
+| 动力锁定时收到 `motor_action=0x02` | 丢弃，只计入 `can_rx` |
+| 已解锁时续发 `motor_action=0x02` | 应用运动并刷新看门狗，保持当前动力锁状态 |
 
 ### 3.6 串口心跳回执
 
-台架在实板模式下靠 USART1（115200 8N1）的心跳行确认固件是否执行。v0.1 的行尾字段是 `last_ambient`，v0.2 扩展为下面的格式，每 1000 ms 输出一次。固件和台架的正则（`hardware.py` 的 `HEARTBEAT`）必须在同一个改动里一起更新。
+台架在实板模式下靠 USART1（115200 8N1）的心跳行确认固件是否执行。v0.1 的行尾字段是 `last_ambient`，v0.2 扩展为下面的格式，每 1000 ms 输出一次。扩展心跳末尾可带 `motion_only=1`，供 CAN 工具判断能否长按。
 
 ```text
-heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 last_frame=1ABCDE02#013C0005
+heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 alarm=0 last_frame=1ABCDE02#013C0005 motor_armed=1 safety_hold=0 left=60 right=60 beeper=0 mode=IDLE motion_only=1
 ```
 
 | 字段 | 含义 |
@@ -445,7 +452,14 @@ heartbeat can_rx=12 ambient_cmds=2 motor_cmds=5 actuator_cmds=1 last_frame=1ABCD
 | `ambient_cmds` | 被接受的 0x1ABCDE01 帧数 |
 | `motor_cmds` | 被接受的 0x1ABCDE02 帧数 |
 | `actuator_cmds` | 被接受的 0x1ABCDE03 帧数 |
+| `alarm` | STM32 当前蜂鸣器告警请求状态，`1` 表示 `ActuatorAction.alarm=true`，`0` 表示关闭。它表示固件状态，不等同于某一瞬间 PB8 的高低电平 |
 | `last_frame` | 最近一条被接受的帧，`ID#数据` 简写；没有时为 `none` |
+| `motor_armed` | 当前动力解锁状态 |
+| `safety_hold` | 当前安全联锁状态 |
+| `left` / `right` | 当前左右轮逻辑输出百分比，负数表示倒车，0 表示滑行 |
+| `beeper` | 当前这一心跳时刻 PB8 逻辑输出，`1` 表示高电平 |
+| `mode` | 当前执行器模式：`IDLE`、`LOAD`、`DUMP` 或 `ALARM` |
+| `motion_only` | 可选能力标记，`1` 表示支持 `motor_action=0x02`。旧固件缺省，CAN 工具拒绝长按 |
 
 台架在独占的隔离总线上比对发送前后的心跳：`can_rx` 和对应命令计数各加 1（32 位回绕），其他可见命令计数不变，且 `last_frame` 等于所发帧（旧版氛围灯用 `last_ambient`）。任一条件不能归属到本次发送时，不确认；例如 `can_rx` 增加而对应计数不变，不能证明本次执行。超时、复位或计数断点后的迟到心跳不得用于确认重试，恢复边界见 [CAN 台架说明](../1-STM32/can-simulator/README.md#回读暂停与恢复由现场人员操作)。
 
@@ -511,7 +525,8 @@ MQTT 命令和 CAN 帧最终落到同一组车端状态。Android 和大屏显�
 | 接受 `CarEnable{armed:true}` | `MotorArmed=true`，锁定灯灭 |
 | 接受 `CarEnable{armed:false}` | `MotorArmed=false`，输出立即归零，锁定灯亮 |
 | 接受 `VehicleMotion` | 设定油门和转向目标，看门狗重置为 `min(duration_ms, 500)` 毫秒 |
-| 接受 0x1ABCDE02 且 `armed_flag=1` | 先按 `CarEnable{armed:true}` 处理，再按 `VehicleMotion{throttle, steer, duration_ms: ttl_100ms × 100}` 处理，看门狗同样不超过 500 毫秒 |
+| 接受 0x1ABCDE02 且 `motor_action=0x01` | 先按 `CarEnable{armed:true}` 处理，再按 `VehicleMotion{throttle, steer, duration_ms: ttl_100ms × 100}` 处理，看门狗同样不超过 500 毫秒 |
+| 接受 0x1ABCDE02 且 `motor_action=0x02` | 只按 `VehicleMotion` 处理，动力必须已经解锁 |
 | 看门狗到期 | 油门和转向归零，`SpeedPct` 变为 0，`MotorArmed` 不变 |
 | 接受 `ActuatorAction` 且 `mode` 为 `ALARM` | `SafetyHold=true`，`MotorArmed=false`，输出归零，`ActuatorMode=ALARM` |
 | 接受 `ActuatorAction` 且 `mode` 为 `IDLE`、`LOAD` 或 `DUMP` | `SafetyHold=false`，`ActuatorMode` 取该模式 |
@@ -972,6 +987,8 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 ```json
 {"command_id":null,"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":40,"steer":0,"duration_ms":300},"result_code":0,"response_paras":{"throttle":40,"steer":0,"duration_ms":300},"completed_at":"2026-12-26T12:00:00.050Z"}
 ```
+
+响应的 `execution` 分别提供命令回执、车端回读和实物状态。对动力命令，命令完成后收到相符的属性采样时，`readback_status` 为 `confirmed`。回执时缺少新采样为 `pending`。运动回读核对油门输出方向，允许限速裁剪。短时运动收到固件成功回执后，如果采样显示动力已解锁且输出为零，记为 `motion_not_observed`。固件每秒上报一次属性，采样可能落在运动结束后。其余不符的读数记为 `mismatch`。停车核对输出归零，锁定核对动力关闭且输出归零。模拟车辆显示 `simulated`，实物动作需现场确认。
 
 代理 `CarEnable{armed:false}` 时，如果该车任务正在运行，任务进入 `SAFETY_HOLD`。
 

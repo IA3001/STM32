@@ -1,3 +1,10 @@
+from datetime import timedelta
+
+import pytest
+
+from twin_server.backend import CommandOutcome, TelemetrySnapshot
+
+
 def _proxy(twin, **overrides):
     payload = {
         "truck_id": "DEMO-01",
@@ -22,10 +29,76 @@ def test_control_proxy_mock_applies_motion_and_echoes_paras(twin):
     assert body["result_code"] == 0
     assert body["response_paras"] == {"throttle": 40, "steer": 0, "duration_ms": 300}
     assert body["completed_at"].endswith("Z")
+    assert body["execution"]["delivery_status"] == "accepted"
+    assert body["execution"]["readback_status"] == "simulated"
+    assert body["execution"]["physical_status"] == "simulated"
+    assert body["execution"]["telemetry"]["MotorArmed"] is True
 
     demo = twin.get("/api/v1/fleet").json()["trucks"][0]
     assert demo["telemetry"]["SpeedPct"] == 40
     assert demo["telemetry"]["MotorArmed"] is True
+
+
+@pytest.mark.parametrize(
+    ("command_name", "paras", "values", "source", "delay_ms", "expected"),
+    [
+        (
+            "VehicleMotion", {"throttle": 40, "steer": 0, "duration_ms": 300},
+            {"SpeedPct": 0, "MotorArmed": False, "SafetyHold": True}, "iotda_shadow", 100, "mismatch",
+        ),
+        (
+            "VehicleMotion", {"throttle": 40, "steer": 0, "duration_ms": 300},
+            {"SpeedPct": 20, "MotorArmed": True, "SafetyHold": False}, "iotda_shadow", 100, "confirmed",
+        ),
+        (
+            "VehicleMotion", {"throttle": 40, "steer": 0, "duration_ms": 300},
+            {"SpeedPct": 0, "MotorArmed": True, "SafetyHold": False}, "iotda_shadow", 1000, "motion_not_observed",
+        ),
+        (
+            "VehicleMotion", {"throttle": 40, "steer": 0, "duration_ms": 300},
+            {"SpeedPct": -20, "MotorArmed": True, "SafetyHold": False}, "iotda_shadow", 100, "mismatch",
+        ),
+        (
+            "VehicleMotion", {"throttle": 40, "steer": 0, "duration_ms": 300},
+            {"SpeedPct": 40, "MotorArmed": True, "SafetyHold": False}, "iotda_shadow", 0, "pending",
+        ),
+        (
+            "VehicleMotion", {"throttle": 0, "steer": 0, "duration_ms": 100},
+            {"SpeedPct": 0, "MotorArmed": True, "SafetyHold": False}, "iotda_shadow", 100, "confirmed",
+        ),
+        (
+            "CarEnable", {"armed": False},
+            {"SpeedPct": 40, "MotorArmed": False, "SafetyHold": False}, "iotda_shadow", 100, "mismatch",
+        ),
+        (
+            "CarEnable", {"armed": True},
+            {"MotorArmed": True, "SafetyHold": False}, "iotda_shadow", 100, "pending",
+        ),
+        (
+            "CarEnable", {"armed": True},
+            {"SpeedPct": 0, "MotorArmed": True, "SafetyHold": False}, "sim", 100, "simulated",
+        ),
+    ],
+)
+def test_power_readback_checks_freshness_source_and_values(
+    twin, monkeypatch, command_name, paras, values, source, delay_ms, expected
+):
+    service = twin.app.state.service
+    completed_at = twin.clock.now()
+    reported_at = completed_at + timedelta(milliseconds=delay_ms)
+    outcome = CommandOutcome(status="confirmed", result_code=0, completed_at=completed_at)
+    snapshot = TelemetrySnapshot(
+        values=values, source=source, observed_at=reported_at, reported_at=reported_at, online=True,
+    )
+    monkeypatch.setattr(service.backend, "mode", "live")
+    monkeypatch.setattr(service, "control_proxy", lambda *args: (outcome, completed_at, snapshot))
+
+    response = _proxy(twin, command_name=command_name, paras=paras)
+    assert response.status_code == 200
+    execution = response.json()["execution"]
+    assert execution["delivery_status"] == "accepted"
+    assert execution["readback_status"] == expected
+    assert execution["physical_status"] == ("simulated" if source == "sim" else "unverified")
 
 
 def test_vehicle_motion_rejected_when_locked_returns_409_vehicle_rejected(twin):

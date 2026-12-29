@@ -2,7 +2,9 @@
 param(
     [string]$BuildDir,
     [ValidatePattern('^[A-Za-z0-9_-]+$')]
-    [string]$ProbeSerial
+    [string]$ProbeSerial,
+    [ValidatePattern('^[a-fA-F0-9]{64}$')]
+    [string]$ExpectedSha256
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,6 +13,9 @@ $paths = Get-Stm32Paths -BuildDir $BuildDir
 $image = Join-Path $paths.Build 'mining_truck.hex'
 if (!(Test-Path -LiteralPath $image -PathType Leaf)) {
     throw "Firmware not found: $image. Run build.ps1 or build.bat with the same options first."
+}
+if ($ExpectedSha256 -and (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash -ne $ExpectedSha256) {
+    throw "Firmware changed after confirmation: $image. Refresh the dashboard and confirm the new artifact."
 }
 
 $openOcd = $env:STM32_OPENOCD
@@ -42,6 +47,8 @@ if ($imageForTcl -match '[{}]') { throw 'The firmware path must not contain curl
 $openOcdArgs += '-c', "program {$imageForTcl} verify reset exit"
 
 if ($PSCmdlet.ShouldProcess($image, 'Program, verify and reset STM32F103ZET6 via ST-Link/SWD')) {
+    Write-Host "STM32 firmware: $image"
     & $openOcd @openOcdArgs
     if ($LASTEXITCODE -ne 0) { throw "OpenOCD failed (exit $LASTEXITCODE)." }
+    Write-Host 'STM32 firmware programmed, verified and reset.'
 }

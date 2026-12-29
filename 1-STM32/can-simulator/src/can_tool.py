@@ -14,6 +14,7 @@ from simulator import ACTUATOR_MODES, Truck
 
 
 WEB_DIST = Path(__file__).resolve().parents[3] / "3-Vue" / "dist"
+HOLD_API = "/api/can/hold/"
 
 
 class TruckPage(SimpleHTTPRequestHandler):
@@ -57,7 +58,9 @@ class TruckPage(SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/api/can/ambient", "/api/can/motion", "/api/can/actuator"):
+        hold_action = self.path.removeprefix(HOLD_API) if self.path.startswith(HOLD_API) else None
+        if (self.path not in ("/api/can/ambient", "/api/can/motion", "/api/can/actuator")
+                and hold_action not in ("start", "renew", "release", "status")):
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown command endpoint."})
             return
 
@@ -78,6 +81,13 @@ class TruckPage(SimpleHTTPRequestHandler):
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "The local service has no hardware configuration."})
                 return
             truck = self.trucks[mode]
+            if hold_action:
+                if hold_action == "start":
+                    hold = truck.start_hold(command.get("throttle"), command.get("steer"))
+                else:
+                    hold = truck.update_hold(hold_action, command.get("id"))
+                self.send_json(HTTPStatus.OK, hold)
+                return
             if self.path == "/api/can/ambient":
                 result = truck.set_ambient(command.get("state"))
             elif self.path == "/api/can/motion":
@@ -90,6 +100,9 @@ class TruckPage(SimpleHTTPRequestHandler):
                 )))
         except ValueError as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            return
+        except RuntimeError as error:
+            self.send_json(HTTPStatus.CONFLICT, {"error": str(error)})
             return
 
         self.send_json(HTTPStatus.OK if result["ok"] else HTTPStatus.SERVICE_UNAVAILABLE, result)

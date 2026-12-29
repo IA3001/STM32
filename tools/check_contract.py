@@ -76,7 +76,7 @@ TOPIC_RESPONSE = "$oc/devices/{device_id}/sys/commands/response/request_id={requ
 CAN_BITRATE = 500_000
 CAN_FRAMES = {  # 帧 ID -> (DLC, Spec 规定的字节名)
     0x1ABCDE01: (1, ("on",)),
-    0x1ABCDE02: (4, ("armed_flag", "throttle_int8", "steer_int8", "ttl_100ms")),
+    0x1ABCDE02: (4, ("motor_action", "throttle_int8", "steer_int8", "ttl_100ms")),
     0x1ABCDE03: (3, ("actuator_mode_enum", "alarm_flag", "speed_limit_pct")),
 }
 FRAME_KEYS = {"id", "extended", "bitrate", "dlc", "data"}  # 与 can-simulator 的 frame 对象同形
@@ -535,8 +535,8 @@ def ac1_iotda(env: Env, md: str, blocks):
 
 
 # ---- CAN 参考编解码（独立于文档，用来核对样例字节）----
-def encode_motion(armed, throttle, steer, ttl_100ms):
-    return bytes([int(armed), throttle & 0xFF, steer & 0xFF, ttl_100ms])
+def encode_motion(action, throttle, steer, ttl_100ms):
+    return bytes([action, throttle & 0xFF, steer & 0xFF, ttl_100ms])
 
 
 def encode_actuator(mode, alarm, speed_limit_pct):
@@ -549,9 +549,10 @@ def decode_frame(frame_id, data):
         return byte - 256 if byte > 127 else byte
     if frame_id == 0x1ABCDE01 and len(data) == 1 and data[0] in (0, 1):
         return {"on": bool(data[0])}
-    if (frame_id == 0x1ABCDE02 and len(data) == 4 and data[0] in (0, 1)
+    if (frame_id == 0x1ABCDE02 and len(data) == 4 and data[0] in (0, 1, 2)
             and -100 <= signed(data[1]) <= 100 and -100 <= signed(data[2]) <= 100 and 1 <= data[3] <= 20):
-        return {"armed": bool(data[0]), "throttle": signed(data[1]), "steer": signed(data[2]), "ttl_100ms": data[3]}
+        action = {"motion_only": True} if data[0] == 2 else {"armed": bool(data[0])}
+        return {**action, "throttle": signed(data[1]), "steer": signed(data[2]), "ttl_100ms": data[3]}
     if (frame_id == 0x1ABCDE03 and len(data) == 3 and data[0] in CODE_MODES
             and data[1] in (0, 1) and 20 <= data[2] <= 100):
         return {"mode": CODE_MODES[data[0]], "alarm": bool(data[1]), "speed_limit_pct": data[2]}
@@ -684,7 +685,8 @@ def ac1_can(env: Env, md: str, blocks):
             env.check("can.frame.semantics", not semantics or semantics == decoded,
                       f"{label}的语义值与字节不符: {semantics} 对 {decoded}")
             if decoded and semantics == decoded and {"throttle", "steer"} & set(semantics):
-                reference = encode_motion(decoded["armed"], decoded["throttle"], decoded["steer"], decoded["ttl_100ms"])
+                action = 2 if decoded.get("motion_only") else int(decoded["armed"])
+                reference = encode_motion(action, decoded["throttle"], decoded["steer"], decoded["ttl_100ms"])
                 env.check("can.frame.encode", reference == payload,
                           f"{label}的字节与语义值不符，参考编码为 {reference.hex().upper()}")
             if decoded and semantics == decoded and "speed_limit_pct" in decoded:
@@ -702,8 +704,13 @@ def ac1_can(env: Env, md: str, blocks):
                  and b["frame"].get("data") in ("00", "01") and b.get("valid") is True for _, b in blocks)
     env.check("can.examples.legacy", legacy, "0x1ABCDE01 需要 00 与 01 两条合法样例")
     env.check("can.shorthand", all(f"{frame_id:08X}#" in md for frame_id in CAN_FRAMES), "缺少 `ID#数据` 的帧简写样例")
-    heartbeat = re.search(r"heartbeat can_rx=\d+ ambient_cmds=\d+ motor_cmds=\d+ actuator_cmds=\d+"
-                          r" last_frame=(none|[0-9A-F]{8}#[0-9A-F]+)", md)
+    heartbeat = re.search(
+        r"heartbeat can_rx=\d+ ambient_cmds=\d+ motor_cmds=\d+ actuator_cmds=\d+"
+        r"(?: alarm=[01])? last_frame=(none|[0-9A-F]{8}#[0-9A-F]+)"
+        r"(?: motor_armed=[01] safety_hold=[01] left=-?\d+ right=-?\d+"
+        r" beeper=[01] mode=(?:IDLE|LOAD|DUMP|ALARM)(?: motion_only=[01])?)?",
+        md,
+    )
     env.check("can.heartbeat", heartbeat is not None, "缺少 v0.2 串口心跳行样例")
     check_endpoints(env, md, "can.bench", BENCH_ENDPOINTS)
     # 两条路径要说到一处：ttl_100ms 乘 100 就是 duration_ms 的范围，生效时长都受运动看门狗约束

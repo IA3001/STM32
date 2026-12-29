@@ -4,6 +4,7 @@ from functools import partial
 from http import HTTPStatus
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from time import monotonic, sleep
 
 import pytest
 
@@ -43,6 +44,9 @@ def test_same_origin_required_for_all_commands_and_status(request_can):
         ("ambient", {"state": "off"}),
         ("motion", {"armed": True, "throttle": 60, "steer": 0, "ttl_100ms": 5}),
         ("actuator", {"actuator_mode": "ALARM", "alarm": True, "speed_limit_pct": 40}),
+        ("hold/start", {"throttle": 40, "steer": 0}),
+        ("hold/renew", {"id": "old-hold"}),
+        ("hold/release", {"id": "old-hold"}),
         ("status", None),
     ):
         assert request_can(endpoint, body, origin=foreign)[0] == HTTPStatus.FORBIDDEN
@@ -75,6 +79,15 @@ def test_virtual_motion_encodes_signed_commands_and_can_lock(request_can):
     assert (result["armed"], result["throttle"], result["steer"]) == (False, 0, 0)
 
 
+def test_virtual_stop_zeroes_output_without_locking_motor(request_can):
+    assert request_can("motion", {"armed": True, "throttle": 55, "steer": 10, "ttl_100ms": 5})[0] == HTTPStatus.OK
+    status, result = request_can("motion", {"armed": True, "throttle": 0, "steer": 0, "ttl_100ms": 1})
+    assert status == HTTPStatus.OK
+    assert result["frame"]["data"] == "01000001"
+    assert (result["armed"], result["throttle"], result["steer"]) == (True, 0, 0)
+    assert request_can("status")[1]["virtual"]["armed"] is True
+
+
 def test_virtual_actuator_applies_limit_and_latches_alarm(request_can):
     motion = {"armed": True, "throttle": 60, "steer": 20, "ttl_100ms": 5}
     load = {"actuator_mode": "LOAD", "alarm": False, "speed_limit_pct": 40}
@@ -101,3 +114,72 @@ def test_virtual_actuator_applies_limit_and_latches_alarm(request_can):
     state = request_can("status")[1]["virtual"]
     assert (state["armed"], state["throttle"], state["steer"]) == (False, 0, 0)
     assert request_can("motion", motion)[1]["throttle"] == 40
+
+
+def wait_for_hold(request, operation, phase):
+    deadline = monotonic() + 2
+    while monotonic() < deadline:
+        status, hold = request("hold/status", operation)
+        assert status == HTTPStatus.OK
+        if hold["phase"] == phase:
+            return hold
+        sleep(0.025)
+    pytest.fail(f"Expected hold phase {phase}; last state was {hold}")
+
+
+@pytest.mark.parametrize("speed", [40, -40])
+def test_hold_renews_motion_and_release_revokes_further_requests(request_can, speed):
+    assert request_can("motion", {"armed": True, "throttle": 0, "steer": 0, "ttl_100ms": 1})[0] == HTTPStatus.OK
+    status, started = request_can("hold/start", {"throttle": speed, "steer": 10})
+    assert status == HTTPStatus.OK and started["phase"] == "starting"
+    assert request_can("status")[1]["virtual"]["throttle"] == 0
+    operation = {"id": started["id"]}
+    assert request_can("hold/renew", operation)[0] == HTTPStatus.OK
+    wait_for_hold(request_can, operation, "holding")
+
+    deadline = monotonic() + 0.65
+    while monotonic() < deadline:
+        assert request_can("hold/renew", operation)[1]["phase"] == "holding"
+        output = request_can("status")[1]["virtual"]
+        assert (output["throttle"], output["steer"]) == (speed, 10)
+        sleep(0.07)
+
+    assert request_can("hold/release", operation)[1]["phase"] == "parking"
+    assert wait_for_hold(request_can, operation, "stopped")["parked"]
+    assert request_can("hold/renew", operation)[1]["phase"] == "stopped"
+    output = request_can("status")[1]["virtual"]
+    assert (output["armed"], output["throttle"], output["steer"]) == (True, 0, 0)
+
+
+def test_hold_parks_when_renewals_stop_and_cannot_be_revived(request_can):
+    assert request_can("motion", {"armed": True, "throttle": 0, "steer": 0, "ttl_100ms": 1})[0] == HTTPStatus.OK
+    started = request_can("hold/start", {"throttle": 35, "steer": 0})[1]
+    operation = {"id": started["id"]}
+    assert request_can("hold/renew", operation)[0] == HTTPStatus.OK
+    wait_for_hold(request_can, operation, "holding")
+    assert wait_for_hold(request_can, operation, "stopped")["parked"]
+    assert request_can("hold/renew", operation)[1]["phase"] == "stopped"
+    assert request_can("status")[1]["virtual"]["throttle"] == 0
+
+    new_hold = request_can("hold/start", {"throttle": 55, "steer": 0})[1]
+    assert request_can("hold/renew", operation)[0] == HTTPStatus.BAD_REQUEST
+    assert request_can("hold/release", {"id": new_hold["id"]})[0] == HTTPStatus.OK
+    assert not wait_for_hold(request_can, {"id": new_hold["id"]}, "stopped")["parked"]
+
+
+def test_hold_cannot_unlock_or_revive_after_parking_and_locking(request_can):
+    start = {"throttle": 40, "steer": 0}
+    stationary = {"throttle": 0, "steer": 0, "ttl_100ms": 1}
+    assert request_can("hold/start", start)[0] == HTTPStatus.CONFLICT
+    assert request_can("motion", {**stationary, "armed": True})[0] == HTTPStatus.OK
+    operation = {"id": request_can("hold/start", start)[1]["id"]}
+    assert request_can("hold/renew", operation)[0] == HTTPStatus.OK
+    wait_for_hold(request_can, operation, "holding")
+    assert request_can("hold/release", operation)[0] == HTTPStatus.OK
+    assert wait_for_hold(request_can, operation, "stopped")["parked"]
+    assert request_can("motion", {**stationary, "armed": False})[0] == HTTPStatus.OK
+    assert request_can("hold/start", start)[0] == HTTPStatus.CONFLICT
+    assert request_can("hold/renew", operation)[1]["phase"] == "stopped"
+    assert request_can("hold/release", operation)[1]["phase"] == "stopped"
+    status = request_can("status")[1]["virtual"]
+    assert (status["armed"], status["throttle"], status["steer"]) == (False, 0, 0)
