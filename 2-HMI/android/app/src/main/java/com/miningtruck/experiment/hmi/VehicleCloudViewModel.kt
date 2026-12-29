@@ -189,6 +189,9 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             else "$state · 待刷新核对"
         }
 
+    @get:StringRes
+    val ambientReadbackStatus: Int? get() = lampCheck?.status(cloudTelemetry)
+
     fun selectRefreshInterval(interval: ShadowRefreshInterval) {
         refreshInterval = interval
         refreshPreference.save(interval)

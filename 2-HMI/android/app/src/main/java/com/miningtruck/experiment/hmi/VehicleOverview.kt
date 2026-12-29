@@ -50,7 +50,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
-private const val SAFETY_HOLD = "SAFETY_HOLD"
+internal const val SAFETY_HOLD = "SAFETY_HOLD"
 private val reportTimeFormat = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withZone(ZoneOffset.UTC)
 private val taskStages = listOf(
     "TO_LOAD" to R.string.overview_to_load,
