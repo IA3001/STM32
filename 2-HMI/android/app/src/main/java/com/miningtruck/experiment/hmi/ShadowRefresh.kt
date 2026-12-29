@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 
 internal enum class ShadowRefreshInterval(val seconds: Int) {
     OFF(0),
+    ONE_SECOND(1),
     FIVE_SECONDS(5),
     FIFTEEN_SECONDS(15),
     THIRTY_SECONDS(30),

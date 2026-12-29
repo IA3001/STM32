@@ -227,7 +227,16 @@ private fun RefreshActions(cloud: VehicleCloudViewModel) {
         }
         Box {
             OutlinedButton(onClick = { expanded = true }) {
-                Text(stringResource(R.string.overview_auto_refresh, intervalLabel(cloud.refreshInterval)))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.overview_auto_refresh, intervalLabel(cloud.refreshInterval)))
+                    val color = MaterialTheme.colorScheme.primary
+                    Canvas(Modifier.size(12.dp)) {
+                        val midpoint = Offset(size.width / 2, size.height * 0.67f)
+                        val stroke = 1.5.dp.toPx()
+                        drawLine(color, Offset(1.dp.toPx(), size.height * 0.35f), midpoint, stroke, StrokeCap.Round)
+                        drawLine(color, midpoint, Offset(size.width - 1.dp.toPx(), size.height * 0.35f), stroke, StrokeCap.Round)
+                    }
+                }
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 ShadowRefreshInterval.entries.forEach { interval ->

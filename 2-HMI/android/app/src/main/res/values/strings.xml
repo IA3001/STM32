@@ -142,7 +142,7 @@
     <string name="cloud_stale">设备尚未上报新数据</string>
     <string name="cloud_shadow_config_error">影子查询参数无效，请核对项目、实例和设备 ID</string>
     <string name="overview_reported_at">设备上报时间（UTC）</string>
-    <string name="overview_auto_refresh">自动刷新 · %1$s ▾</string>
+    <string name="overview_auto_refresh">自动刷新 · %1$s</string>
     <string name="overview_auto_off">关闭</string>
     <string name="overview_auto_seconds">%1$d 秒</string>
     <string name="overview_query_status">影子查询状态</string>

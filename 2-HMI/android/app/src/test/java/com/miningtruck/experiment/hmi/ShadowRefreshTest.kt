@@ -32,6 +32,7 @@ class ShadowRefreshTest {
     @Test
     fun autoDeadlineUsesSelectedPeriodAndOnlyRunsOnVisibleCloudOverview() {
         val ready = configured.start().finish(GatewayResult.Success(reading), now = 10_000)
+        assertEquals(11_000L, ready.automaticDeadline(ShadowRefreshInterval.ONE_SECOND, true))
         assertEquals(15_000L, ready.automaticDeadline(ShadowRefreshInterval.FIVE_SECONDS, true))
         assertEquals(25_000L, ready.automaticDeadline(ShadowRefreshInterval.FIFTEEN_SECONDS, true))
         assertEquals(40_000L, ready.automaticDeadline(ShadowRefreshInterval.THIRTY_SECONDS, true))
