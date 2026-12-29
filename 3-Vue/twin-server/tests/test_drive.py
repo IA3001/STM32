@@ -226,3 +226,97 @@ def test_release_confirms_parking_if_the_lease_expires_during_revoke(tmp_path, m
     assert released.status_code == 200
     assert released.json()["owner"] == "none"
     assert released.json()["MotorArmed"] is False
+
+
+def test_browser_login_survives_refresh_but_drive_authority_stays_in_one_panel(tmp_path, monkeypatch):
+    from twin_server import drive_sessions
+
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    session = PATH.replace("drive-control", "drive-session")
+    code = {"Authorization": f"Bearer {TOKENS['dispatcher']}"}
+    screen = {"X-Drive-Panel": str(uuid4())}
+    refreshed = {"X-Drive-Panel": str(uuid4())}
+    assert client.post(session, headers={"Authorization": f"Bearer {TOKENS['local']}"}).status_code == 403
+    login = client.post(session, headers=code)
+    assert login.json() == {"operator": "dispatcher", "role": "dispatcher"}
+    cookie = login.headers["set-cookie"].lower()
+    assert all(flag in cookie for flag in ("secure", "httponly", "samesite=strict"))
+    assert TOKENS["dispatcher"] not in cookie
+    assert client.get(PATH).status_code == 400
+    assert not board.calls
+    assert client.get(PATH, headers=screen).json()["owner"] == "none"
+    assert send(client, "local", "claim_local").status_code == 200
+    request = str(uuid4())
+    assert client.post(PATH, headers=screen, json={"action": "request", "request_id": request}).status_code == 200
+    assert client.get(PATH, headers=refreshed).json()["request_id"] is None
+    assert send(client, "local", "approve", request_id=request).status_code == 200
+    lease = client.get(PATH, headers=screen).json()["lease_id"]
+    assert lease and client.get(PATH, headers=refreshed).json()["lease_id"] is None
+    assert client.post(PATH, headers=refreshed, json={"action": "arm", "lease_id": lease}).status_code == 403
+    assert client.post(PATH, headers=screen, json={"action": "release", "lease_id": lease}).status_code == 200
+    assert client.delete(session, headers=screen).status_code == 200
+    assert client.get(PATH, headers=screen).status_code == 401
+    assert client.post(session, headers=code).status_code == 200
+    future = drive_sessions.monotonic() + drive_sessions.SESSION_SECONDS + 1
+    monkeypatch.setattr(drive_sessions, "monotonic", lambda: future)
+    assert client.get(PATH, headers=screen).status_code == 401
+
+
+def test_android_panel_recreation_does_not_restore_lease(tmp_path):
+    client = make_client(tmp_path / "audit.jsonl", BoardFixture())
+    original = {"Authorization": f"Bearer {TOKENS['local']}", "X-Drive-Panel": str(uuid4())}
+    claim = client.post(PATH, headers=original, json={"action": "claim_local"}).json()
+    assert claim["lease_id"]
+    reopened = {**original, "X-Drive-Panel": str(uuid4())}
+    view = client.get(PATH, headers=reopened).json()
+    assert view["owner"] == "local" and view["lease_id"] is None
+    assert client.post(PATH, headers=reopened, json={"action": "stop"}).json()["owner"] == "none"
+
+
+def test_withdrawal_is_bound_to_the_request_and_does_not_stop_the_local_driver(tmp_path):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    local = send(client, "local", "claim_local").json()["lease_id"]
+    assert send(client, "local", "arm", lease_id=local).is_success
+    request = str(uuid4())
+    assert send(client, "dispatcher", "request", request_id=request).is_success
+    assert send(client, "other", "cancel_request", request_id=request).status_code == 409
+    assert send(client, "dispatcher", "cancel_request", request_id=request).json()["request_id"] is None
+    assert send(client, "local", "approve", request_id=request).status_code == 409
+    assert board.armed and board.lease == local
+
+
+def test_withdrawal_during_approval_releases_only_that_grant(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    assert send(client, "local", "claim_local").is_success
+    request = str(uuid4())
+    assert send(client, "dispatcher", "request", request_id=request).is_success
+    granting, resume = Event(), Event()
+    create = board.create_command
+
+    def wait_for_cancel(command):
+        if command.body.paras.get("action") == "grant":
+            granting.set()
+            assert resume.wait(5)
+        return create(command)
+
+    monkeypatch.setattr(board, "create_command", wait_for_cancel)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        approval = pool.submit(send, client, "local", "approve", request_id=request)
+        assert granting.wait(5)
+        cancellation = pool.submit(send, client, "dispatcher", "cancel_request", request_id=request)
+        resume.set()
+        assert approval.result().is_success
+        assert cancellation.result().json()["owner"] == "none"
+    assert not board.armed and board.wheels == 0
+    assert send(client, "local", "claim_local").is_success
+    new_request = str(uuid4())
+    assert send(client, "dispatcher", "request", request_id=new_request).is_success
+    assert send(client, "local", "approve", request_id=new_request).is_success
+    assert send(client, "dispatcher", "cancel_request", request_id=request).status_code == 409
+    assert board.owner == "dispatcher"

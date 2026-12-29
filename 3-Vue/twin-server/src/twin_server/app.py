@@ -16,6 +16,7 @@ from .clock import Clock, RealClock, TimestampError, format_iso, parse_iso
 from .commands import control_readback_status, validate_command
 from .config import Config, parse_config
 from .drive import DriveController, TRUCK_ID
+from .drive_sessions import DriveSessions
 from .errors import ApiError, error_response, require_command_confirmation, validation_error
 from .events import validate_detection_event
 from .live import LiveBackend, build_backend
@@ -157,22 +158,32 @@ def create_app(
             **({"drive_control_enabled": True} if drive is not None else {}),
         }
 
+    drive_sessions = DriveSessions(drive)
+
+    @app.post("/api/v1/trucks/{truck_id}/drive-session")
+    async def login_drive(truck_id: str, request: Request):
+        return drive_sessions.login(truck_id, request)
+
+    @app.delete("/api/v1/trucks/{truck_id}/drive-session")
+    async def logout_drive(truck_id: str, request: Request):
+        return drive_sessions.logout(truck_id, request)
+
     @app.get("/api/v1/trucks/{truck_id}/drive-control")
     async def read_drive(truck_id: str, request: Request):
         if drive is None:
             raise ApiError("NOT_FOUND")
-        operator = drive.authenticate(truck_id, request.headers.get("authorization", ""),
-                                      secure=request.url.scheme == "https")
-        return await asyncio.to_thread(drive.read, operator)
+        operator = drive_sessions.authenticate(truck_id, request)
+        state = await asyncio.to_thread(drive.read, operator)
+        return JSONResponse(state, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/v1/trucks/{truck_id}/drive-control")
     async def write_drive(truck_id: str, request: Request):
         if drive is None:
             raise ApiError("NOT_FOUND")
-        operator = drive.authenticate(truck_id, request.headers.get("authorization", ""),
-                                      secure=request.url.scheme == "https")
+        operator = drive_sessions.authenticate(truck_id, request)
         body = await _read_object(request)
-        return await asyncio.to_thread(drive.execute, operator, body)
+        state = await asyncio.to_thread(drive.execute, operator, body)
+        return JSONResponse(state, headers={"Cache-Control": "no-store"})
 
     # ---------- 车机 ----------
 

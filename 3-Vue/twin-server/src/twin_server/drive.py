@@ -22,18 +22,19 @@ UINT32 = (1 << 32) - 1
 
 @dataclass(frozen=True)
 class Lease:
-    operator: str
+    operator: tuple[str, str]
     role: str
     lease_id: str
     epoch: str
     generation: int
+    request_id: str | None = None
 
 
 @dataclass(frozen=True)
 class Handoff:
     request_id: str
-    local_operator: str
-    dispatcher: str
+    local_operator: tuple[str, str]
+    dispatcher: tuple[str, str]
     deadline: float
 
 
@@ -47,7 +48,7 @@ class DriveController:
         self.interruption = 0
         self.lease: Lease | None = None
         self.pending: Handoff | None = None
-        self.last_decision: tuple[str, str, str] | None = None
+        self.last_decision: tuple[str, str, tuple[str, str]] | None = None
         self.stop_pending = False
         self.stop_lock = Lock()
         self.last_readback: tuple[float, dict[str, Any]] | None = None
@@ -193,9 +194,9 @@ class DriveController:
             pending = self.pending
             if pending and monotonic() >= pending.deadline:
                 pending = self.pending = None
-            allowed = current is not None and current.operator == operator.name and not self.stop_pending
-            can_confirm = pending is not None and pending.local_operator == operator.name
-            visible_request = pending and (can_confirm or pending.dispatcher == operator.name)
+            allowed = current is not None and current.operator == operator.holder and not self.stop_pending
+            can_confirm = pending is not None and pending.local_operator == operator.holder
+            visible_request = pending and (can_confirm or pending.dispatcher == operator.holder)
             renew_after_ms = 1250 if reply.get("lease_ms") == 5000 else 250
             return {
                 "operator": operator.name,
@@ -204,7 +205,7 @@ class DriveController:
                 "lease_id": current.lease_id if allowed else None,
                 "renew_after_ms": renew_after_ms if allowed else None,
                 "request_id": pending.request_id if visible_request else None,
-                "requester": pending.dispatcher if visible_request else None,
+                "requester": pending.dispatcher[0] if visible_request else None,
                 "can_confirm": can_confirm,
                 "MotorArmed": reply["MotorArmed"],
                 "SafetyHold": reply["SafetyHold"],
@@ -225,7 +226,8 @@ class DriveController:
         if self.interruption != starting or self.stop_pending:
             raise ApiError("CONFLICT", "停车或控制权收回已取消当前操作")
 
-    def grant(self, operator_name: str, role: str, reply: dict[str, Any], starting: int) -> dict[str, Any]:
+    def grant(self, holder: tuple[str, str], role: str, reply: dict[str, Any], starting: int,
+              request_id: str | None = None) -> dict[str, Any]:
         if reply["SafetyHold"]:
             raise ApiError("CONFLICT", "车辆仍处于安全联锁")
         if reply["owner"] != "none":
@@ -245,7 +247,7 @@ class DriveController:
         self.wait_for_locked_readback(accepted)
         with self.state_lock:
             self.check_interruption(starting)
-            self.lease = Lease(operator_name, role, identifier, accepted["boot_epoch"], accepted["generation"])
+            self.lease = Lease(holder, role, identifier, accepted["boot_epoch"], accepted["generation"], request_id)
             self.pending = None
         return accepted
 
@@ -272,7 +274,8 @@ class DriveController:
             if operator.role != "local":
                 raise ApiError("FORBIDDEN", "只有现场驾驶员可以收回控制权")
             return self.interrupt(operator, action)
-        if not self.transition_lock.acquire(blocking=False):
+        # A departing panel must be able to withdraw even while approval is in progress.
+        if not self.transition_lock.acquire(blocking=action == "cancel_request"):
             raise ApiError("CONFLICT", "该车的控制操作正在处理")
         try:
             self.audit(operator, action, {"result": "requested", **{k: v for k, v in body.items() if k != "action"}})
@@ -299,6 +302,16 @@ class DriveController:
         with self.state_lock:
             starting = self.interruption
             self.check_interruption(starting)
+            if action == "cancel_request":
+                if operator.role != "dispatcher":
+                    raise ApiError("FORBIDDEN", "只有调度员可以撤回接管请求")
+                pending = self.pending
+                lease = self.lease
+                target = (body["request_id"], operator.holder)
+                if pending and (pending.request_id, pending.dispatcher) == target:
+                    self.pending = None
+                elif not lease or (lease.request_id, lease.operator) != target:
+                    raise ApiError("CONFLICT", "接管申请已结束或属于其他窗口")
         recent = self.recent_readback() if action in ("arm", "motion", "renew", "release") else None
         reply = recent or self.query()
         with self.state_lock:
@@ -311,36 +324,42 @@ class DriveController:
             if action == "request":
                 if operator.role != "dispatcher":
                     raise ApiError("FORBIDDEN", "只有调度员可以请求接管")
-                if pending and (pending.request_id, pending.dispatcher) == (body["request_id"], operator.name):
+                if pending and (pending.request_id, pending.dispatcher) == (body["request_id"], operator.holder):
                     return reply
                 if not lease or lease.role != "local" or pending:
                     raise ApiError("CONFLICT", "该车没有可交接的现场控制权，或已有请求")
-                self.pending = Handoff(body["request_id"], lease.operator, operator.name, monotonic() + 30)
+                self.pending = Handoff(body["request_id"], lease.operator, operator.holder, monotonic() + 30)
                 return reply
 
             if action in ("approve", "reject"):
                 if operator.role != "local":
                     raise ApiError("FORBIDDEN", "只有现场驾驶员可以批准或拒绝请求")
-                decision = (body["request_id"], action, operator.name)
+                decision = (body["request_id"], action, operator.holder)
                 if self.last_decision == decision:
                     return reply
-                if not (pending and pending.request_id == body["request_id"] and pending.local_operator == operator.name):
+                if not (pending and pending.request_id == body["request_id"] and pending.local_operator == operator.holder):
                     raise ApiError("CONFLICT", "接管请求已失效或属于其他驾驶员")
                 if action == "reject":
                     self.pending = None
                     self.last_decision = decision
                     return reply
 
+        if action == "cancel_request":
+            # Approval may have won the race. Leave any local driver's lease intact.
+            if lease and lease.request_id == body["request_id"] and lease.operator == operator.holder:
+                return self.release(lease, reply)
+            return reply
+
         if action == "claim_local":
             if operator.role != "local":
                 raise ApiError("FORBIDDEN", "只有现场驾驶员可以请领现场控制权")
-            return self.grant(operator.name, operator.role, reply, starting)
+            return self.grant(operator.holder, operator.role, reply, starting)
 
         if action == "approve" and pending:
             with self.state_lock:
                 self.check_interruption(starting)
             parked = self.send(reply, "revoke")
-            granted = self.grant(pending.dispatcher, "dispatcher", parked, starting)
+            granted = self.grant(pending.dispatcher, "dispatcher", parked, starting, pending.request_id)
             with self.state_lock:
                 self.last_decision = decision
             return granted
@@ -350,7 +369,7 @@ class DriveController:
                 raise ApiError("FORBIDDEN", "只有安全员可以解除联锁")
             return self.send(reply, "clear_hold")
 
-        if not lease or lease.operator != operator.name or lease.lease_id != body.get("lease_id"):
+        if not lease or lease.operator != operator.holder or lease.lease_id != body.get("lease_id"):
             raise ApiError("FORBIDDEN", "当前操作员没有该车控制权")
         with self.state_lock:
             self.check_interruption(starting)
@@ -367,7 +386,7 @@ def validate_action(body: dict[str, Any]) -> str:
     if not isinstance(action, str):
         raise validation_error("action", "缺少驾控动作")
     expected = {"action"}
-    if action in ("request", "approve", "reject"):
+    if action in ("request", "cancel_request", "approve", "reject"):
         expected.add("request_id")
     elif action in ("arm", "renew", "release", "motion"):
         expected.add("lease_id")

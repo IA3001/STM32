@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 const props = defineProps<{ truckId: string }>()
 type DriveState = {
+  operator: string
   role: 'dispatcher' | 'local' | 'safety'
   owner: 'none' | 'local' | 'dispatcher'
   lease_id: string | null
@@ -16,13 +17,20 @@ type DriveState = {
 }
 type Action = Record<string, number | string>
 
-const token = ref('')
+const accessCode = ref('')
+let panelId = location.protocol === 'https:' ? crypto.randomUUID() : ''
+const stopping = ref(false)
 const state = ref<DriveState>()
 const message = ref('')
 const busy = ref(false)
 const loggedIn = ref(false)
-const ownerLabels = { none: '停车锁定', local: '现场驾驶员', dispatcher: '大屏调度员' }
-const canDrive = computed(() => state.value?.lease_id && state.value.role === 'dispatcher' && !state.value.SafetyHold)
+const disconnected = ref(false)
+const ownerLabels = { none: '无人持有', local: '现场驾驶员', dispatcher: '大屏调度员' }
+const canDrive = computed(() => {
+  const current = state.value
+  return current?.lease_id && current.owner === 'dispatcher' && current.role === 'dispatcher'
+    && current.status !== 'parking_unconfirmed' && !current.SafetyHold
+})
 const directions = [
   { label: '前进', throttle: 30, steer: 0 },
   { label: '后退', throttle: -30, steer: 0 },
@@ -32,38 +40,44 @@ const directions = [
 let timer: ReturnType<typeof setTimeout> | undefined
 let refreshInFlight: Promise<void> | undefined
 let generation = 0
-let visible = true
+let visible = !document.hidden && document.hasFocus()
 let disposed = false
 
-function endpoint() {
-  return `/api/v1/trucks/${encodeURIComponent(props.truckId)}/drive-control`
+function endpoint(resource = 'drive-control') {
+  return `/api/v1/trucks/${encodeURIComponent(props.truckId)}/${resource}`
 }
 
-async function exchange(body?: Action, keepalive = false): Promise<DriveState> {
+async function exchange(body?: Action, keepalive = false, panel = panelId): Promise<DriveState> {
   const response = await fetch(endpoint(), {
     method: body ? 'POST' : 'GET',
-    headers: { Authorization: `Bearer ${token.value.trim()}`, 'Content-Type': 'application/json' },
+    headers: { 'X-Drive-Panel': panel, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
     cache: 'no-store',
     redirect: 'error',
     keepalive,
-    signal: keepalive ? undefined : AbortSignal.timeout(5500),
+    signal: AbortSignal.timeout(5500),
   })
   const data = await response.json()
   if (!response.ok) throw new Error(data.error?.message ?? '实车控制请求失败')
+  if (!['none', 'local', 'dispatcher'].includes(data.owner)
+    || !['local', 'dispatcher', 'safety'].includes(data.role)
+    || typeof data.MotorArmed !== 'boolean' || typeof data.SafetyHold !== 'boolean'
+    || !Number.isInteger(data.left) || !Number.isInteger(data.right)) {
+    throw new Error('车端状态不完整，请重新读取')
+  }
   return data as DriveState
 }
 
 function schedule() {
   clearTimeout(timer)
-  if (loggedIn.value && visible && !disposed && !busy.value && !refreshInFlight) {
+  if (!disconnected.value && loggedIn.value && visible && !disposed && !busy.value && !stopping.value && !refreshInFlight) {
     const interval = state.value?.lease_id ? state.value.renew_after_ms ?? 250 : 650
     timer = setTimeout(refresh, interval)
   }
 }
 
 function refresh() {
-  if (!loggedIn.value || !visible || disposed || busy.value || refreshInFlight) return
+  if (!loggedIn.value || !visible || disposed || busy.value || stopping.value || refreshInFlight) return
   const lease = state.value?.lease_id
   refreshInFlight = update(lease ? { action: 'renew', lease_id: lease } : undefined).finally(() => {
     refreshInFlight = undefined
@@ -72,7 +86,7 @@ function refresh() {
 }
 
 async function submit(body: Action) {
-  if (busy.value || !loggedIn.value || !visible || disposed) return
+  if (busy.value || stopping.value || !loggedIn.value || !visible || disposed) return
   if (body.action === 'motion' && refreshInFlight) {
     // A movement click needs a fresh input after the current renewal.
     message.value = '正在同步车端状态，请再点一次'
@@ -93,15 +107,27 @@ async function submit(body: Action) {
   }
 }
 
+function withdrawOnExit(requestId: string, panel: string) {
+  void exchange({ action: 'cancel_request', request_id: requestId }, true, panel).catch(() => {
+    if (!disposed) message.value = '撤回未确认，请核对驾驶方'
+  })
+}
+
 async function update(body?: Action) {
   const current = generation
+  const panel = panelId
   try {
     const next = await exchange(body)
-    if (current !== generation) return
-    if (next.role === 'local') throw new Error('请在车机上使用现场驾驶员凭据')
+    if (current !== generation) {
+      if (body?.action === 'request' && next.request_id) withdrawOnExit(next.request_id, panel)
+      return
+    }
+    if (next.role === 'local') throw new Error('现场驾驶员请在车机登录')
     state.value = next
+    disconnected.value = false
     if (next.status === 'parking_unconfirmed') message.value = '停车待确认'
-    else if (body && body.action !== 'renew') message.value = ''
+    else if (body?.action === 'release') message.value = '已交还，车端已停车锁定'
+    else if (message.value === '停车待确认' || body && body.action !== 'renew') message.value = ''
   } catch (cause) {
     if (current !== generation) return
     const error = cause instanceof Error ? cause.message : '请求失败'
@@ -109,23 +135,53 @@ async function update(body?: Action) {
       if (body && body.action !== 'renew') message.value = error
       return
     }
+    const stateBeforeLoginExpiry = state.value ? '登录已过期，请重新登录' : ''
     const hadLease = !!state.value?.lease_id
+    const pending = state.value?.request_id
+    if (pending && body?.action !== 'cancel_request') withdrawOnExit(pending, panel)
     state.value = undefined
-    loggedIn.value = false
-    message.value = hadLease ? `${error} · 停车待确认` : error
+    if (panelId) panelId = crypto.randomUUID()
+    loggedIn.value = error !== '请登录驾控'
+    disconnected.value = loggedIn.value
+    message.value = loggedIn.value ? error : stateBeforeLoginExpiry
     if (hadLease) void stop()
   }
 }
 
-function login() {
-  if (loggedIn.value) return
-  if (!token.value.trim() || location.protocol !== 'https:') {
-    message.value = '实车控制需要 HTTPS 和调度员凭据'
+async function changeSession(login: boolean) {
+  if (busy.value || stopping.value || state.value?.lease_id || state.value?.request_id) return
+  if (location.protocol !== 'https:') {
+    message.value = '实车接管需要 HTTPS'
     return
   }
-  loggedIn.value = true
-  visible = !document.hidden && document.hasFocus()
-  void refresh()
+  busy.value = true
+  generation += 1
+  clearTimeout(timer)
+  try {
+    const headers = new Headers({ 'X-Drive-Panel': panelId })
+    if (login) headers.set('Authorization', `Bearer ${accessCode.value.trim()}`)
+    accessCode.value = ''
+    const response = await fetch(endpoint('drive-session'), {
+      method: login ? 'POST' : 'DELETE',
+      headers,
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5500),
+    })
+    if (!response.ok) {
+      const data = await response.json()
+      throw new Error(response.status === 401 ? '台架访问码无效' : data.error?.message ?? '登录服务不可用')
+    }
+    state.value = undefined
+    loggedIn.value = login
+    disconnected.value = false
+    message.value = ''
+  } catch (cause) {
+    message.value = cause instanceof Error ? cause.message : '登录服务不可用'
+  } finally {
+    busy.value = false
+    refresh()
+  }
 }
 
 function requestHandoff() {
@@ -139,15 +195,26 @@ function driveAction(action: string, extra: Action = {}) {
 }
 
 async function stop() {
-  generation += 1
+  if (stopping.value) return
+  stopping.value = true
+  clearTimeout(timer)
+  const current = ++generation
   state.value = undefined
   message.value = '停车待确认'
   try {
     const parked = await exchange({ action: 'stop' }, true)
-    if (!disposed && visible) state.value = parked
+    if (current !== generation || disposed || !visible) return
+    state.value = parked
+    loggedIn.value = true
+    disconnected.value = false
     message.value = parked.status === 'parking_unconfirmed' ? '停车待确认' : '车端已停车锁定'
   } catch {
+    if (current !== generation) return
+    disconnected.value = loggedIn.value
     message.value = '停车待确认 · 请联系现场'
+  } finally {
+    stopping.value = false
+    schedule()
   }
 }
 
@@ -156,7 +223,13 @@ function loseFocus() {
   visible = false
   clearTimeout(timer)
   if (state.value?.lease_id) void stop()
-  else generation += 1
+  else {
+    if (state.value?.request_id) withdrawOnExit(state.value.request_id, panelId)
+    generation += 1
+  }
+  // A pending approval must not give a backgrounded page driving authority on return.
+  if (panelId) panelId = crypto.randomUUID()
+  state.value = undefined
 }
 
 function regainFocus() {
@@ -170,6 +243,10 @@ function visibilityChanged() {
 }
 
 onMounted(() => {
+  if (location.protocol === 'https:') {
+    loggedIn.value = true
+    refresh()
+  }
   window.addEventListener('blur', loseFocus)
   window.addEventListener('focus', regainFocus)
   window.addEventListener('pagehide', loseFocus)
@@ -188,28 +265,47 @@ onUnmounted(() => {
 
 <template>
   <section aria-labelledby="field-drive-heading">
-    <h2 id="field-drive-heading">实车接管 · {{ truckId }}</h2>
-    <form v-if="!state" class="driver-login" @submit.prevent="login">
-      <label for="driver-token">操作员凭据</label>
-      <input id="driver-token" v-model="token" type="password" autocomplete="off" :disabled="loggedIn" />
-      <button type="submit" :disabled="loggedIn">连接驾控</button>
+    <h2 id="field-drive-heading">实车台架 · {{ truckId }}</h2>
+    <p>自动驾驶不可用 · 仅支持人工交接</p>
+    <p v-if="stopping" role="status">正在核对车端停车状态</p>
+    <form v-else-if="!loggedIn" class="driver-login" @submit.prevent="changeSession(true)">
+      <label for="driver-token">调度员或安全员的台架访问码</label>
+      <input id="driver-token" v-model="accessCode" type="password" autocomplete="off" :disabled="busy" />
+      <button type="submit" :disabled="busy || !accessCode.trim()">登录实车台架</button>
     </form>
+    <div v-else-if="disconnected" class="view-buttons">
+      <button type="button" @click="disconnected = false; refresh()">重新读取车况</button>
+      <button type="button" @click="stop">停车并锁定</button>
+      <button type="button" :disabled="busy" @click="changeSession(false)">退出登录</button>
+    </div>
+    <p v-else-if="!state">正在同步车端状态…</p>
     <template v-else>
+      <div class="operator">
+        <span>{{ state.operator }} · {{ state.role === 'safety' ? '安全员' : '调度员' }}</span>
+        <button v-if="!state.lease_id && !state.request_id" type="button" :disabled="busy"
+          @click="changeSession(false)">退出登录</button>
+      </div>
       <p role="status">
-        {{ state.status === 'parking_unconfirmed' ? '停车待确认' : ownerLabels[state.owner] }}
-        · {{ state.SafetyHold ? '安全联锁' : state.MotorArmed ? '动力已解锁' : '动力已锁定' }}
-        · 左 {{ state.left }}% / 右 {{ state.right }}%
+        驾驶权 · {{ state.status === 'parking_unconfirmed' ? '停车待确认' : ownerLabels[state.owner] }}
+        {{ canDrive ? '（本窗口）' : '' }}
+      </p>
+      <p>{{ state.SafetyHold ? '安全联锁' : state.MotorArmed ? '动力已解锁' : '动力已锁定' }}
+        · 左轮 {{ state.left }}% / 右轮 {{ state.right }}%</p>
+      <p v-if="state.owner === 'none' && !state.SafetyHold && state.status === 'none'">
+        现场人员在平板取得驾驶权后，调度员可申请交接。
       </p>
       <p v-if="state.request_id && !canDrive">已请求，等待现场驾驶员确认</p>
       <div class="view-buttons">
-        <button v-if="state.role === 'dispatcher' && state.owner === 'local'" type="button"
-          :disabled="busy || !!state.request_id" @click="requestHandoff">请求接管</button>
+        <button v-if="state.request_id" type="button" :disabled="busy"
+          @click="submit({ action: 'cancel_request', request_id: state.request_id })">撤回申请</button>
+        <button v-else-if="state.role === 'dispatcher' && state.owner === 'local'" type="button"
+          :disabled="busy || state.status !== 'local' || state.SafetyHold" @click="requestHandoff">请求接管</button>
         <button v-if="canDrive" type="button" :disabled="busy || state.MotorArmed"
           @click="driveAction('arm')">解锁动力</button>
         <button v-if="canDrive" type="button" :disabled="busy" @click="driveAction('release')">交还控制权</button>
         <button v-if="state.role === 'safety' && state.SafetyHold" type="button" :disabled="busy"
           @click="submit({ action: 'clear_hold' })">解除安全联锁</button>
-        <button type="button" @click="stop">停车并锁定</button>
+        <button class="park" type="button" @click="stop">停车并锁定</button>
       </div>
       <div v-if="canDrive && state.MotorArmed" class="view-buttons">
         <button v-for="direction in directions" :key="direction.label" type="button" :disabled="busy"
@@ -223,6 +319,8 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.operator { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.park { border-color: #ff9a87; color: #ffb8ab; }
 .driver-login { display: grid; gap: .5rem; }
 .driver-login input { min-width: 0; font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .2rem; padding: .4rem; }
 </style>

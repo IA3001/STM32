@@ -66,6 +66,11 @@ class DriveOperator:
     name: str
     role: str
     token: str = field(repr=False)
+    panel: str = field(default="", repr=False)
+
+    @property
+    def holder(self) -> tuple[str, str]:
+        return self.name, self.panel
 
 
 @dataclass(frozen=True)
