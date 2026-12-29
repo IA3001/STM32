@@ -1,5 +1,6 @@
 package com.miningtruck.experiment.hmi
 
+import androidx.annotation.StringRes
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -19,5 +20,15 @@ internal class LampReadback(val on: Boolean, sent: Instant, previousSample: Stri
     private val after = maxOf(sent, shadowTime(previousSample) ?: sent)
 
     fun matches(reading: VehicleTelemetry): Boolean =
-        reading.ambientOn == on && shadowTime(reading.sampledAt)?.isAfter(after) == true
+        reading.ambientOn == on && isFresh(reading)
+
+    @StringRes
+    fun status(reading: VehicleTelemetry?): Int = when {
+        reading == null || !isFresh(reading) -> R.string.command_readback_no_fresh_sample
+        reading.ambientOn == on -> R.string.command_readback_confirmed
+        else -> R.string.command_readback_mismatch
+    }
+
+    private fun isFresh(reading: VehicleTelemetry): Boolean =
+        shadowTime(reading.sampledAt)?.isAfter(after) == true
 }

@@ -210,7 +210,8 @@ private fun DashboardContent(
             when (page) {
                 DashboardPage.Vision -> VisionDashboardContent(cloud, vision)
                 DashboardPage.Status -> VehicleOverview(cloud)
-                DashboardPage.Controls, DashboardPage.Settings -> {
+                DashboardPage.Controls -> ControlsPanel(cloud)
+                DashboardPage.Settings -> {
                     Column(
                         modifier = Modifier
                             .widthIn(max = 960.dp)
@@ -225,7 +226,7 @@ private fun DashboardContent(
                             style = MaterialTheme.typography.headlineMedium,
                         )
                         cloud.currentTask?.let { task -> TaskBanner(task.taskId, task.status) }
-                        if (page == DashboardPage.Controls) ControlsPanel(cloud) else SettingsPanel(cloud, onImport)
+                        SettingsPanel(cloud, onImport)
                     }
                 }
             }
@@ -777,197 +778,6 @@ private fun ModeButton(label: String, active: Boolean, onSelect: () -> Unit) {
     } else {
         OutlinedButton(onClick = onSelect) { Text(label) }
     }
-}
-
-@Composable
-private fun ControlsPanel(cloud: VehicleCloudViewModel) {
-    val enabled = cloud.canCommand
-    Panel {
-        val statusLine = commandStatus(cloud)
-        InfoLine(stringResource(R.string.command_status_label), statusLine)
-        InfoLine(stringResource(R.string.command_readback_label), stringResource(cloud.commandReadbackStatus))
-        cloud.commandLabelRes?.let { label ->
-            HorizontalDivider()
-            InfoLine(stringResource(R.string.last_command_label), stringResource(label))
-        }
-    }
-    Panel {
-        cloud.lampFeedback?.let { InfoLine("灯态回读", it) }
-        Text(stringResource(R.string.command_section_ambient), style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = { cloud.sendCommand(VehicleCommand.AmbientStrip(true), R.string.light_on) },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.light_on)) }
-            OutlinedButton(
-                onClick = { cloud.sendCommand(VehicleCommand.AmbientStrip(false), R.string.light_off) },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.light_off)) }
-        }
-    }
-    Panel {
-        Text(stringResource(R.string.command_section_power), style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = { cloud.sendCommand(VehicleCommand.CarEnable(true), R.string.power_arm) },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.power_arm)) }
-            OutlinedButton(
-                onClick = { cloud.sendCommand(VehicleCommand.CarEnable(false), R.string.power_estop) },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.power_estop)) }
-        }
-    }
-    Panel {
-        Text(stringResource(R.string.command_section_motion), style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(VehicleCommand.VehicleMotion(40, 0, 300), R.string.motion_forward)
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.motion_forward)) }
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(VehicleCommand.VehicleMotion(-40, 0, 300), R.string.motion_reverse)
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.motion_reverse)) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(VehicleCommand.VehicleMotion(0, -60, 300), R.string.motion_left)
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.motion_left)) }
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(VehicleCommand.VehicleMotion(0, 60, 300), R.string.motion_right)
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.motion_right)) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(VehicleCommand.VehicleMotion(0, 0, 100), R.string.motion_stop)
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.motion_stop)) }
-        }
-    }
-    Panel {
-        Text(stringResource(R.string.command_section_actuator), style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(
-                        VehicleCommand.ActuatorAction(ActuatorMode.LOAD, false),
-                        R.string.actuator_load,
-                    )
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.actuator_load)) }
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(
-                        VehicleCommand.ActuatorAction(ActuatorMode.DUMP, false),
-                        R.string.actuator_dump,
-                    )
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.actuator_dump)) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(
-                        VehicleCommand.ActuatorAction(ActuatorMode.ALARM, true),
-                        R.string.actuator_alarm,
-                    )
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.actuator_alarm)) }
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(
-                        VehicleCommand.ActuatorAction(ActuatorMode.IDLE, false),
-                        R.string.actuator_idle,
-                    )
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.actuator_idle)) }
-        }
-    }
-    Panel {
-        Text(stringResource(R.string.command_section_buzzer), style = MaterialTheme.typography.titleMedium)
-        val reading = cloud.telemetry
-        val buzzerStatus = when {
-            reading?.buzzerAlarmActive == true -> R.string.buzzer_alarm_active
-            reading?.buzzerActive == true -> R.string.buzzer_active
-            reading?.buzzerActive == false -> R.string.buzzer_inactive
-            else -> R.string.buzzer_unknown
-        }
-        InfoLine(
-            stringResource(if (cloud.cloudMode) R.string.buzzer_readback else R.string.buzzer_simulated),
-            stringResource(buzzerStatus),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = { cloud.sendCommand(VehicleCommand.BuzzerControl(true), R.string.buzzer_on) },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.buzzer_on)) }
-            OutlinedButton(
-                onClick = { cloud.sendCommand(VehicleCommand.BuzzerControl(false), R.string.buzzer_off) },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.buzzer_off)) }
-        }
-    }
-    Panel {
-        Text(stringResource(R.string.command_section_policy), style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(
-                        VehicleCommand.EdgePolicy(
-                            autoHeadlight = true,
-                            autoFan = true,
-                            speedLimitPct = 100,
-                        ),
-                        R.string.policy_default,
-                    )
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.policy_default)) }
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(
-                        VehicleCommand.EdgePolicy(
-                            autoHeadlight = true,
-                            autoFan = true,
-                            speedLimitPct = 40,
-                        ),
-                        R.string.policy_slow,
-                    )
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.policy_slow)) }
-        }
-    }
-}
-
-@Composable
-private fun commandStatus(cloud: VehicleCloudViewModel): String {
-    val statusRes = cloud.commandStatus
-    if (statusRes == R.string.command_rejected) {
-        return stringResource(statusRes, cloud.commandResultCode ?: 0)
-    }
-    val message = stringResource(statusRes)
-    val http = cloud.commandHttpStatus
-        ?: return message
-    return if (statusRes == R.string.cloud_auth_error) message
-    else stringResource(R.string.command_http_status, message, http)
 }
 
 @Composable

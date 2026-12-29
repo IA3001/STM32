@@ -21,6 +21,19 @@ class ShadowParserTest {
         assertFalse(LampReadback(true, sent, null).matches(reading.copy(sampledAt = sent.toString())))
     }
 
+    @Test
+    fun `控制页区分缺少新灯态采样与新采样不一致`() {
+        val sent = java.time.Instant.parse("2026-12-27T10:00:00Z")
+        val check = LampReadback(on = true, sent, previousSample = "20261227T100001Z")
+        val stale = sampleTelemetry.first().copy(sampledAt = "20261227T100001Z", ambientOn = false)
+        val fresh = stale.copy(sampledAt = "20261227T100002Z")
+
+        assertEquals(R.string.command_readback_no_fresh_sample, check.status(null))
+        assertEquals(R.string.command_readback_no_fresh_sample, check.status(stale))
+        assertEquals(R.string.command_readback_mismatch, check.status(fresh))
+        assertEquals(R.string.command_readback_confirmed, check.status(fresh.copy(ambientOn = true)))
+    }
+
     private val mapper = ObjectMapper()
 
     private fun parse(json: String, deviceId: String = "1a2b3c4d5e_truck-02-board-01"): VehicleTelemetry? {
