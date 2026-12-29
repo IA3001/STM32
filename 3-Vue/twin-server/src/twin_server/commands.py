@@ -104,6 +104,8 @@ def control_readback_status(
         if throttle == 0:
             speed_matches = speed == 0
         else:
+            if armed and not safety_hold and speed == 0:
+                return "motion_not_observed"
             speed_matches = speed != 0 and (speed > 0) == (throttle > 0)
         matches = armed and not safety_hold and speed_matches
     return "confirmed" if matches else "mismatch"

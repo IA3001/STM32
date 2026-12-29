@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { formatFirmwareReceipt, formatTransmission, readBenchStatus, sendCanCommand } from './benchApi'
-import type { ActuatorMode, AmbientState, BenchStatus, CanCommand, CommandResult, CommandStatus, Mode } from './benchApi'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { formatFirmwareReceipt, formatTransmission, readBenchStatus, sendCanCommand, sendHoldRequest } from './benchApi'
+import type { ActuatorMode, AmbientState, BenchStatus, CanCommand, CommandResult, CommandStatus, HoldStatus, Mode } from './benchApi'
+
+type LogStatus = CommandStatus | 'cancelled'
 
 interface LogEntry {
   id: number
@@ -10,8 +12,18 @@ interface LogEntry {
   frame: CommandResult['frame'] | null
   receipt: string
   transmission: string
-  status: CommandStatus
+  status: LogStatus
   error: string | null
+}
+
+interface DriveGesture {
+  mode: Mode
+  direction: 1 | -1
+  input: number | string
+  id?: string
+  released: boolean
+  lockAfterParking: boolean
+  releaseRequest?: Promise<HoldStatus | null>
 }
 
 const pageSize = 50
@@ -24,12 +36,13 @@ const localTime = new Intl.DateTimeFormat('zh-CN', {
   hourCycle: 'h23',
 })
 
-const statusLabels: Record<CommandStatus, string> = {
+const statusLabels: Record<LogStatus, string> = {
   simulated: '虚拟执行',
   adapter_accepted: '适配器已受理',
   firmware_confirmed: '固件已确认',
   confirmation_failed: '未获固件确认（执行未知）',
   error: '命令未获确认',
+  cancelled: '已结束（未启动）',
 }
 
 const mode = ref<Mode>('virtual')
@@ -38,7 +51,7 @@ const busy = ref(false)
 const error = ref('')
 const history = ref<Record<Mode, LogEntry[]>>({ virtual: [], hardware: [] })
 const search = ref('')
-const resultFilter = ref<CommandStatus | 'all'>('all')
+const resultFilter = ref<LogStatus | 'all'>('all')
 const page = ref(1)
 const logScroll = ref<HTMLElement | null>(null)
 let nextLogId = 0
@@ -58,6 +71,12 @@ const lockLabel = '停车并锁定'
 const applyDriveLabel = '解锁并应用设置'
 const motionValid = computed(() => inRange(throttle.value, -100, 100)
   && inRange(steer.value, -100, 100) && inRange(ttl.value, 1, 20))
+const drive = shallowRef<DriveGesture | null>(null)
+const holdMessage = ref('')
+const blocked = computed(() => busy.value || drive.value !== null)
+const canHold = computed(() => !blocked.value && selected.value?.hold_available === true
+  && (mode.value === 'hardware' || selected.value.armed === true)
+  && inRange(throttle.value, -100, 100) && throttle.value !== 0 && inRange(steer.value, -100, 100))
 const modeHistory = computed(() => history.value[mode.value])
 const filteredHistory = computed(() => {
   const query = search.value.trim().toLowerCase()
@@ -95,6 +114,9 @@ function addLog(target: Mode, entry: Omit<LogEntry, 'id' | 'recordedAt'>) {
 }
 
 onMounted(async () => {
+  window.addEventListener('blur', releaseDrive)
+  window.addEventListener('pagehide', releaseDrive)
+  document.addEventListener('visibilitychange', releaseWhenHidden)
   try {
     benches.value = await readBenchStatus()
   } catch {
@@ -102,9 +124,17 @@ onMounted(async () => {
   }
 })
 
+onBeforeUnmount(() => {
+  releaseDrive()
+  window.removeEventListener('blur', releaseDrive)
+  window.removeEventListener('pagehide', releaseDrive)
+  document.removeEventListener('visibilitychange', releaseWhenHidden)
+})
+
 function selectMode(next: Mode) {
   mode.value = next
   error.value = ''
+  holdMessage.value = ''
 }
 
 function setAmbient(state: AmbientState) {
@@ -112,11 +142,129 @@ function setAmbient(state: AmbientState) {
 }
 
 function lockMotor() {
+  if (drive.value) {
+    drive.value.lockAfterParking = true
+    releaseDrive()
+    return
+  }
   void submit({ kind: 'motion', armed: false, throttle: 0, steer: 0, ttl_100ms: 1 }, lockLabel)
 }
 
 function stopMotor() {
+  if (drive.value) {
+    releaseDrive()
+    return
+  }
   void submit({ kind: 'motion', armed: true, throttle: 0, steer: 0, ttl_100ms: 1 }, parkLabel)
+}
+
+function releaseWhenHidden() {
+  if (document.hidden) releaseDrive()
+}
+
+function requestParking(gesture: DriveGesture) {
+  if (gesture.id && !gesture.releaseRequest) {
+    gesture.releaseRequest = sendHoldRequest(gesture.mode, { action: 'release', id: gesture.id }).catch(() => null)
+  }
+  return gesture.releaseRequest
+}
+
+function releaseDrive() {
+  const gesture = drive.value
+  if (!gesture || gesture.released) return
+  gesture.released = true
+  holdMessage.value = '正在停车，等待回读…'
+  void requestParking(gesture)
+}
+
+function startPointer(event: PointerEvent, direction: 1 | -1) {
+  if (!canHold.value || event.button !== 0 || !event.isPrimary) return
+  const button = event.currentTarget as HTMLButtonElement
+  button.setPointerCapture(event.pointerId)
+  beginDrive(direction, event.pointerId)
+}
+
+function startKey(event: KeyboardEvent, direction: 1 | -1) {
+  if (event.key !== ' ' && event.key !== 'Enter') return
+  event.preventDefault()
+  if (!event.repeat && canHold.value) beginDrive(direction, event.key)
+}
+
+function releaseInput(input: number | string) {
+  if (drive.value?.input === input) releaseDrive()
+}
+
+function beginDrive(direction: 1 | -1, input: number | string) {
+  if (!canHold.value || typeof throttle.value !== 'number' || typeof steer.value !== 'number') return
+  const gesture: DriveGesture = { mode: mode.value, direction, input, released: false, lockAfterParking: false }
+  drive.value = gesture
+  error.value = ''
+  holdMessage.value = '正在建立长按控制…'
+  void runDrive(gesture, Math.abs(throttle.value) * direction, steer.value)
+}
+
+const waitForHoldPoll = () => new Promise<void>((resolve) => window.setTimeout(resolve, 80))
+const holdEnded = (phase: HoldStatus['phase']) => phase === 'stopped' || phase === 'error'
+
+async function runDrive(gesture: DriveGesture, speed: number, turn: number) {
+  const command = gesture.direction === 1 ? '按住前进' : '按住后退'
+  let result: HoldStatus | undefined
+  let failure = ''
+  try {
+    result = await sendHoldRequest(gesture.mode, { action: 'start', throttle: speed, steer: turn })
+    const id = gesture.id = result.id
+    while (!gesture.released && !holdEnded(result.phase) && result.phase !== 'parking') {
+      try {
+        result = await sendHoldRequest(gesture.mode, { action: 'renew', id })
+      } catch {
+        releaseDrive()
+        break
+      }
+      if (!gesture.released && result.phase === 'holding') {
+        holdMessage.value = gesture.mode === 'virtual'
+          ? `虚拟设备 · ${command}`
+          : `STM32 已回读 ${result.confirmed} 条动力帧`
+      }
+      if (!gesture.released && result.phase !== 'parking' && !holdEnded(result.phase)) await waitForHoldPoll()
+    }
+    if (!holdEnded(result.phase)) {
+      holdMessage.value = '正在停车，等待回读…'
+      result = await requestParking(gesture) ?? result
+      const deadline = performance.now() + 2200
+      while (!holdEnded(result.phase) && performance.now() < deadline) {
+        await waitForHoldPoll()
+        result = await sendHoldRequest(gesture.mode, { action: 'status', id })
+      }
+    }
+    failure = result.error ?? (holdEnded(result.phase) ? '' : '停车回读超时，请确认实物状态。')
+  } catch (cause) {
+    failure = gesture.id ? '连接中断，续发已停止，停车回读未确认。'
+      : cause instanceof Error ? cause.message : '无法开始长按控制。'
+    void requestParking(gesture)
+  } finally {
+    const parked = !!result?.parked
+    const receipt = parked ? result?.firmware ?? null : null
+    holdMessage.value = failure ? '' : parked ? '已停车' : '长按已结束'
+    error.value = failure
+    addLog(gesture.mode, {
+      command, frame: null, error: failure || null, receipt: formatFirmwareReceipt(receipt),
+      status: failure ? (result?.sent ? 'confirmation_failed' : 'error')
+        : !parked ? 'cancelled' : gesture.mode === 'virtual' ? 'simulated' : 'firmware_confirmed',
+      transmission: gesture.mode === 'hardware' && result?.sent
+        ? `适配器受理 ${result.sent} 条动力帧 · STM32 回读 ${result.confirmed} 条`
+        : '',
+    })
+    drive.value = null
+    if (gesture.lockAfterParking) {
+      lockMotor()
+    } else {
+      try {
+        benches.value = await readBenchStatus()
+      } catch {
+        error.value ||= '无法刷新 CAN 状态。'
+      }
+    }
+  }
 }
 
 function testMotion() {
@@ -130,7 +278,7 @@ function setActuator() {
 }
 
 async function submit(request: CanCommand, command: string) {
-  if (busy.value || !selected.value) return
+  if (blocked.value || !selected.value) return
   const commandMode = mode.value
   busy.value = true
   error.value = ''
@@ -166,8 +314,8 @@ async function submit(request: CanCommand, command: string) {
         <section aria-labelledby="mode-title">
           <h2 id="mode-title">设备模式</h2>
           <div class="button-row" role="group" aria-labelledby="mode-title">
-            <button type="button" :aria-pressed="mode === 'virtual'" :disabled="busy || !benches.virtual" @click="selectMode('virtual')">虚拟设备</button>
-            <button type="button" :aria-pressed="mode === 'hardware'" :disabled="busy || !benches.hardware" @click="selectMode('hardware')">真实设备</button>
+            <button type="button" :aria-pressed="mode === 'virtual'" :disabled="blocked || !benches.virtual" @click="selectMode('virtual')">虚拟设备</button>
+            <button type="button" :aria-pressed="mode === 'hardware'" :disabled="blocked || !benches.hardware" @click="selectMode('hardware')">真实设备</button>
           </div>
           <p v-if="benches.virtual && !benches.hardware" class="state">启用真实设备需要在本机配置 CAN 适配器。</p>
         </section>
@@ -175,26 +323,40 @@ async function submit(request: CanCommand, command: string) {
           <h2 id="ambient-title">氛围灯</h2>
           <p class="state" aria-live="polite">{{ ambient === 'on' ? '流水灯开启' : ambient === 'off' ? '已关闭' : '状态未确认' }}</p>
           <div class="button-row" role="group" aria-labelledby="ambient-title">
-            <button type="button" :disabled="busy || !selected" @click="setAmbient('off')">关灯</button>
-            <button type="button" class="primary" :disabled="busy || !selected" @click="setAmbient('on')">开灯</button>
+            <button type="button" :disabled="blocked || !selected" @click="setAmbient('off')">关灯</button>
+            <button type="button" class="primary" :disabled="blocked || !selected" @click="setAmbient('on')">开灯</button>
           </div>
         </section>
         <section aria-labelledby="motion-title">
           <h2 id="motion-title">动力 · 1ABCDE02</h2>
-          <p v-if="mode === 'virtual' && selected" class="state" aria-live="polite">
+          <p v-if="mode === 'virtual' && selected && !drive" class="state">
             {{ selected.armed ? '动力已解锁' : '动力已锁定' }} · 速度设定 {{ selected.throttle }}% · 转向 {{ selected.steer }}%
           </p>
-          <p class="state">速度设定为正数时前进，为负数时后退。实车单次最长 500 毫秒，虚拟设备不模拟自动停车。现场急停请使用物理断电。</p>
+          <p class="state">先点「停车并解锁」，再设置速度并按住方向按钮。松手停车，保持当前动力锁状态。</p>
+          <p class="state">长按取速度的绝对值，单次发送按正负区分方向。现场急停请使用物理断电。</p>
           <form @submit.prevent="testMotion">
             <div class="control-fields">
               <label>速度设定（%）<input v-model.number="throttle" type="number" min="-100" max="100" step="1" required /></label>
               <label>转向（%）<input v-model.number="steer" type="number" min="-100" max="100" step="1" required /></label>
-              <label>持续时间（× 100 毫秒）<input v-model.number="ttl" type="number" min="1" max="20" step="1" required /></label>
+              <label>单次持续时间（× 100 毫秒）<input v-model.number="ttl" type="number" min="1" max="20" step="1" required /></label>
             </div>
+            <div class="button-row" role="group" aria-label="按住控制方向">
+              <button v-for="direction in ([1, -1] as const)" :key="direction" type="button" class="primary hold-button"
+                :aria-pressed="drive?.direction === direction" :disabled="!canHold && drive?.direction !== direction"
+                @pointerdown="startPointer($event, direction)" @pointerup="releaseInput($event.pointerId)"
+                @pointercancel="releaseInput($event.pointerId)" @lostpointercapture="releaseInput($event.pointerId)"
+                @keydown="startKey($event, direction)" @keyup="releaseInput($event.key)"
+                @blur="drive?.direction === direction && releaseDrive()"
+                @contextmenu.prevent>
+                {{ direction === 1 ? '按住前进' : '按住后退' }}
+              </button>
+            </div>
+            <p v-if="holdMessage" class="state">{{ holdMessage }}</p>
+            <p v-if="selected && !selected.hold_available" class="state">长按控制需要 CAN 服务支持，并为真实设备配置 STM32 串口回读。</p>
             <div class="button-row">
-              <button type="button" :disabled="busy || !selected" @click="stopMotor">{{ parkLabel }}</button>
+              <button type="button" :disabled="busy || !selected" @click="stopMotor">{{ drive ? '停车' : parkLabel }}</button>
               <button type="button" :disabled="busy || !selected" @click="lockMotor">{{ lockLabel }}</button>
-              <button type="submit" class="primary" :disabled="busy || !selected || !motionValid">{{ applyDriveLabel }}</button>
+              <button type="submit" class="primary" :disabled="blocked || !selected || !motionValid">{{ applyDriveLabel }}</button>
             </div>
           </form>
         </section>
@@ -215,7 +377,7 @@ async function submit(request: CanCommand, command: string) {
               <label>限速 %<input v-model.number="speedLimit" type="number" min="20" max="100" step="1" required /></label>
               <label class="alarm-toggle"><input v-model="alarm" type="checkbox" /> 蜂鸣器鸣响</label>
             </div>
-            <button type="submit" class="primary actuator-submit" :disabled="busy || !selected || !inRange(speedLimit, 20, 100)">下发动作与限速</button>
+            <button type="submit" class="primary actuator-submit" :disabled="blocked || !selected || !inRange(speedLimit, 20, 100)">下发动作与限速</button>
           </form>
         </section>
         <p v-if="mode === 'hardware'" class="state">面板不显示实时车况。适配器受理不等于执行；串口确认只表示固件接受了帧。</p>
@@ -365,6 +527,8 @@ button {
 button[aria-pressed="true"] { background: #dbe8e7; border-color: #73a39e; color: #134e4a; }
 button[aria-pressed="true"]:last-child { background: #fdeac0; border-color: #c78e39; color: #753c04; }
 button.primary { border-color: #075e55; background: #075e55; color: white; }
+.hold-button { touch-action: none; user-select: none; }
+.hold-button.primary[aria-pressed="true"] { border-color: #087a70; background: #dbe8e7; color: #134e4a; }
 button:disabled { opacity: 0.55; cursor: default; }
 button:hover:not(:disabled) { filter: brightness(0.93); }
 :focus-visible { outline: 2px solid #087a70; outline-offset: 2px; }

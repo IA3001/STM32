@@ -10,13 +10,14 @@ import time
 DEVICE_TYPE = 4
 DEVICE_INDEX = 0
 CAN_CHANNEL = 0
+MAX_HEARTBEAT_LINE_BYTES = 256
 HEARTBEAT = re.compile(rb"heartbeat can_rx=(\d+) ambient_cmds=(\d+) last_ambient=(none|[0-9A-F]{8}#[0-9A-F]{2})\r?\n")
 EXTENDED_HEARTBEAT = re.compile(
     rb"heartbeat can_rx=(\d+) ambient_cmds=(\d+) motor_cmds=(\d+) actuator_cmds=(\d+) "
     rb"(?:alarm=(?P<alarm>0|1) )?last_frame=(?P<last_frame>none|[0-9A-F]{8}#(?:[0-9A-F]{2}|[0-9A-F]{6}|[0-9A-F]{8}))"
     rb"(?: motor_armed=(?P<motor_armed>0|1) safety_hold=(?P<safety_hold>0|1)"
     rb" left=(?P<left>-?\d+) right=(?P<right>-?\d+) beeper=(?P<beeper>0|1)"
-    rb" mode=(?P<mode>IDLE|LOAD|DUMP|ALARM))?\r?\n"
+    rb" mode=(?P<mode>IDLE|LOAD|DUMP|ALARM)(?: motion_only=(?P<motion_only>0|1))?)?\r?\n"
 )
 
 
@@ -131,27 +132,32 @@ def read_heartbeat(
     detect_version=False,
     reject_boot=False,
     timeout_seconds=3,
+    on_poll=None,
 ):
     deadline = time.monotonic() + timeout_seconds
     pending = bytearray()
     discard_line = False
     legacy = None
     while time.monotonic() < deadline:
-        chunk = port.read_until(size=128)
+        if on_poll is not None and not on_poll():
+            return None
+        chunk = port.read_until(size=MAX_HEARTBEAT_LINE_BYTES)
         if not chunk:
             if legacy is not None:
                 return legacy
             continue
         if not discard_line:
             pending.extend(chunk)
-        if not chunk.endswith(b"\n"):
-            if len(pending) >= 128:
+            if len(pending) > MAX_HEARTBEAT_LINE_BYTES:
                 pending.clear()
                 discard_line = True
+        if not chunk.endswith(b"\n"):
+            continue
+        if discard_line:
+            discard_line = False
             continue
         line = bytes(pending)
         pending.clear()
-        discard_line = False
         if reject_boot and line.rstrip(b"\r\n") == b"STM32F103ZET6 boot":
             raise RuntimeError("STM32 rebooted during verification; execution is unknown.")
         if extended or detect_version:
@@ -160,7 +166,7 @@ def read_heartbeat(
                 report = {"can_rx": int(match[1]), "ambient_cmds": int(match[2]),
                           "motor_cmds": int(match[3]), "actuator_cmds": int(match[4]),
                           "last_frame": match.group("last_frame").decode("ascii")}
-                for name in ("alarm", "motor_armed", "safety_hold", "beeper"):
+                for name in ("alarm", "motor_armed", "safety_hold", "beeper", "motion_only"):
                     value = match.group(name)
                     if value is not None:
                         report[name] = bool(int(value))

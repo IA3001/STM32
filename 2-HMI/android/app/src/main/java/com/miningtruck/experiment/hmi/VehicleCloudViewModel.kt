@@ -16,11 +16,13 @@ import java.time.Instant
 import java.util.Properties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal class VehicleCloudViewModel(application: Application) : AndroidViewModel(application) {
     private val configStore = VehicleConfigStore(
@@ -104,6 +106,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         private set
 
     private var lampCheck by mutableStateOf<LampReadback?>(null)
+    private var commandReadbackJob: Job? = null
 
     val canCommand: Boolean get() = !busy
 
@@ -206,6 +209,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
 
     fun sendCommand(command: VehicleCommand, @StringRes label: Int) {
         if (busy) return
+        commandReadbackJob?.cancel()
         commandLabelRes = label
         commandResultCode = null
         commandHttpStatus = null
@@ -231,7 +235,15 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
                         if (requestGeneration != generation) return@launch
                         applyReceipt(command, result.value)
                         if (result.value == CommandReceipt.Confirmed) {
-                            readCommandReadback(activeGateway, command, readbackAfter, requestGeneration)
+                            if (command is VehicleCommand.CarEnable || command is VehicleCommand.VehicleMotion) {
+                                commandReadbackJob = viewModelScope.launch {
+                                    pollPowerReadback(activeGateway, command, readbackAfter)
+                                }
+                            } else {
+                                val readback = readCommandReadback(activeGateway, command, readbackAfter)
+                                if (requestGeneration != generation) return@launch
+                                commandReadbackStatus = readback
+                            }
                         } else {
                             commandReadbackStatus = R.string.command_readback_unavailable
                         }
@@ -276,6 +288,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
     }
 
     fun useSamples() {
+        commandReadbackJob?.cancel()
         generation++
         gateway = null
         twin = null
@@ -386,6 +399,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             status = R.string.cloud_invalid_config
             return
         }
+        commandReadbackJob?.cancel()
         generation++
         this.config = config
         gateway = newGateway
@@ -474,7 +488,7 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             CommandReceipt.Confirmed -> commandStatus = when (command) {
                 is VehicleCommand.AmbientStrip ->
                     if (command.on) R.string.ambient_on_confirmed else R.string.ambient_off_confirmed
-                else -> R.string.command_confirmed
+                else -> if (cloudMode) R.string.command_confirmed else R.string.command_simulated_confirmed
             }
             is CommandReceipt.Rejected -> {
                 commandResultCode = receipt.resultCode
@@ -489,47 +503,64 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         }
     }
 
+    private suspend fun pollPowerReadback(
+        activeGateway: VehicleGateway,
+        command: VehicleCommand,
+        after: Instant,
+    ) {
+        var lastStatus = R.string.command_readback_no_fresh_sample
+        withTimeoutOrNull<Unit>(POWER_READBACK_TIMEOUT_MS) {
+            while (true) {
+                when (val status = readCommandReadback(activeGateway, command, after)) {
+                    R.string.command_readback_confirmed -> {
+                        lastStatus = status
+                        return@withTimeoutOrNull
+                    }
+                    R.string.command_readback_mismatch, R.string.command_readback_motion_not_observed -> {
+                        lastStatus = status
+                    }
+                    R.string.command_readback_unavailable -> {
+                        if (lastStatus == R.string.command_readback_no_fresh_sample) lastStatus = status
+                    }
+                    R.string.command_readback_pending -> {
+                        if (lastStatus == R.string.command_readback_unavailable) {
+                            lastStatus = R.string.command_readback_no_fresh_sample
+                        }
+                    }
+                }
+                delay(POWER_READBACK_INTERVAL_MS)
+            }
+        }
+        commandReadbackStatus = lastStatus
+    }
+
     private suspend fun readCommandReadback(
         activeGateway: VehicleGateway,
         command: VehicleCommand,
         after: Instant,
-        requestGeneration: Int,
-    ) {
+    ): Int {
+        val requestGeneration = generation
         val result = withContext(Dispatchers.IO) { activeGateway.readTelemetry() }
-        if (requestGeneration != generation) return
+        if (requestGeneration != generation) return R.string.command_readback_unavailable
         val reading = (result as? GatewayResult.Success)?.value
-        val fresh = shadowTime(reading?.sampledAt)?.isAfter(after) == true
-        commandReadbackStatus = when {
+        val sampleTime = shadowTime(reading?.sampledAt)
+        val currentTime = shadowTime(cloudTelemetry?.sampledAt)
+        return when {
             reading == null && result is GatewayResult.Success -> R.string.command_readback_pending
             reading == null -> R.string.command_readback_unavailable
-            !fresh -> R.string.command_readback_pending
-            matchesCommandReadback(command, reading) -> {
-                cloudTelemetry = reading
-                R.string.command_readback_confirmed
-            }
+            sampleTime == null || sampleTime <= after -> R.string.command_readback_pending
+            currentTime != null && sampleTime < currentTime -> R.string.command_readback_pending
             else -> {
                 cloudTelemetry = reading
-                R.string.command_readback_mismatch
+                commandReadbackForSample(command, reading)
             }
         }
-    }
-
-    private fun matchesCommandReadback(command: VehicleCommand, reading: VehicleTelemetry): Boolean = when (command) {
-        is VehicleCommand.CarEnable -> if (command.armed) {
-            reading.motorArmed && !reading.safetyHold
-        } else {
-            !reading.motorArmed && reading.speedPct == 0
-        }
-        is VehicleCommand.VehicleMotion -> {
-            if (reading.safetyHold || !reading.motorArmed) false
-            else if (command.throttle == 0) reading.speedPct == 0
-            else reading.speedPct != 0 && (reading.speedPct > 0) == (command.throttle > 0)
-        }
-        else -> true
     }
 
     private companion object {
         const val PREFS_NAME = "smartmine_config"
         const val HEARTBEAT_INTERVAL_MS = 5_000L
+        const val POWER_READBACK_TIMEOUT_MS = 4_000L
+        const val POWER_READBACK_INTERVAL_MS = 500L
     }
 }

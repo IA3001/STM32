@@ -31,14 +31,14 @@ TEST(motor_can_decodes_signed_bytes_and_uses_the_same_watchdog_and_lock_as_mqtt)
     TruckCore core(port);
     core.init(0);
     const CanFrame reverse = canFrame(0x1ABCDE02, "01C4CE03");
-    const auto encoded = encodeCan(MotorCan{true, -60, -50, 3});
+    const auto encoded = encodeCan(MotorCan{MotorCanAction::UnlockAndMove, -60, -50, 3});
     CHECK(encoded.has_value());
     CHECK_EQ(encoded->id, reverse.id);
     CHECK(encoded->extended && !encoded->remote);
     CHECK_EQ(encoded->size, reverse.size);
     CHECK(std::string_view(reinterpret_cast<const char *>(encoded->data), encoded->size) ==
           std::string_view(reinterpret_cast<const char *>(reverse.data), reverse.size));
-    CHECK(!encodeCan(MotorCan{true, -101, 0, 1}));
+    CHECK(!encodeCan(MotorCan{MotorCanAction::UnlockAndMove, -101, 0, 1}));
 
     CHECK(core.onCanFrame(reverse, 10));
     CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Reverse, 100}));
@@ -89,12 +89,45 @@ TEST(actuator_can_limits_speed_without_reenabling_automatic_policies_and_latches
     CHECK(port.outputs().beeperOn);
     CHECK_EQ(port.outputs().ambient, AmbientMode::HoldAllOn);
     CHECK(!core.onCanFrame(canFrame(0x1ABCDE02, "013C0005"), 7));
+    CHECK(!core.onCanFrame(canFrame(0x1ABCDE02, "023C0003"), 7));
     CHECK(!core.onCanFrame(canFrame(0x1ABCDE02, "00000001"), 8));
     CHECK(core.onCanFrame(canFrame(0x1ABCDE03, "020028"), 9));
     CHECK_EQ(port.outputs().lampMask, 6);
     CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
     CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "013C0005"), 10));
     CHECK_EQ(port.outputs().leftWheel.powerPct, 40);
+}
+
+TEST(can_motion_and_parking_cannot_unlock_during_a_hold)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    const auto move = canFrame(kMotorCanId, "02280003");
+    const auto park = canFrame(kMotorCanId, "02000001");
+    const auto unlock = canFrame(kMotorCanId, "01000001");
+    const auto lock = canFrame(kMotorCanId, "00000001");
+
+    CHECK(!core.onCanFrame(move, 1));
+    CHECK(!core.onCanFrame(park, 2));
+    CHECK(core.onCanFrame(unlock, 3));
+    CHECK(core.onCanFrame(move, 4));
+    CHECK_EQ(port.outputs().leftWheel, (WheelOutput{Direction::Forward, 40}));
+    CHECK_EQ(port.outputs().rightWheel, (WheelOutput{Direction::Forward, 40}));
+    CHECK(core.onCanFrame(park, 5));
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK(core.onCanFrame(move, 6));  // Normal parking preserves an unlocked state.
+
+    CHECK(core.onCanFrame(lock, 7));
+    CHECK(!core.onCanFrame(move, 8));  // Late renewal.
+    CHECK(!core.onCanFrame(park, 9));  // Then the client releases the button.
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
+    CHECK_EQ(port.outputs().rightWheel, WheelOutput{});
+    core.reportCanHeartbeat();
+    CHECK(port.lastLine().find("can_rx=9 ambient_cmds=0 motor_cmds=5") != std::string::npos);
+    CHECK(port.lastLine().find("last_frame=1ABCDE02#00000001 motor_armed=0") != std::string::npos);
+    CHECK(core.onCanFrame(unlock, 10));
+    CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
 }
 
 TEST(invalid_frames_are_atomic_and_do_not_refresh_the_motion_watchdog)
@@ -111,7 +144,7 @@ TEST(invalid_frames_are_atomic_and_do_not_refresh_the_motion_watchdog)
         standard, remote, canFrame(0x1ABCDE04, "00"),
         canFrame(0x1ABCDE01, ""), canFrame(0x1ABCDE01, "0000"), canFrame(0x1ABCDE01, "02"),
         canFrame(0x1ABCDE02, "013C00"), canFrame(0x1ABCDE02, "013C000500"),
-        canFrame(0x1ABCDE02, "023C0005"), canFrame(0x1ABCDE02, "01960005"),
+        canFrame(0x1ABCDE02, "033C0005"), canFrame(0x1ABCDE02, "01960005"),
         canFrame(0x1ABCDE02, "013C6505"), canFrame(0x1ABCDE02, "013C0000"),
         canFrame(0x1ABCDE02, "013C0015"), canFrame(0x1ABCDE02, "00650001"),
         canFrame(0x1ABCDE03, "0301"), canFrame(0x1ABCDE03, "03012800"),
@@ -137,7 +170,7 @@ TEST(can_readback_preserves_the_old_ambient_line_and_counts_only_executed_frames
     CHECK_EQ(port.lastLine(),
              "heartbeat can_rx=0 ambient_cmds=0 last_ambient=none\r\n"
              "heartbeat can_rx=0 ambient_cmds=0 motor_cmds=0 actuator_cmds=0 alarm=0 last_frame=none "
-             "motor_armed=0 safety_hold=0 left=0 right=0 beeper=0 mode=IDLE\r\n");
+             "motor_armed=0 safety_hold=0 left=0 right=0 beeper=0 mode=IDLE motion_only=1\r\n");
     CHECK(core.onCanFrame(canFrame(0x1ABCDE01, "00"), 1));
     CHECK(!core.onCanFrame(canFrame(0x1ABCDE01, "02"), 2));
     CHECK(core.onCanFrame(canFrame(0x1ABCDE02, "01C4CE03"), 3));
@@ -147,7 +180,7 @@ TEST(can_readback_preserves_the_old_ambient_line_and_counts_only_executed_frames
     CHECK_EQ(port.lastLine(),
              "heartbeat can_rx=5 ambient_cmds=1 last_ambient=1ABCDE01#00\r\n"
              "heartbeat can_rx=5 ambient_cmds=1 motor_cmds=1 actuator_cmds=1 alarm=1 last_frame=1ABCDE03#030128 "
-             "motor_armed=0 safety_hold=1 left=0 right=0 beeper=1 mode=ALARM\r\n");
+             "motor_armed=0 safety_hold=1 left=0 right=0 beeper=1 mode=ALARM motion_only=1\r\n");
 }
 
 TEST(can_readback_preserves_both_lines_as_counters_grow)
@@ -167,5 +200,5 @@ TEST(can_readback_preserves_both_lines_as_counters_grow)
     CHECK_EQ(port.lastLine(),
              "heartbeat can_rx=3000 ambient_cmds=1000 last_ambient=1ABCDE01#00\r\n"
              "heartbeat can_rx=3000 ambient_cmds=1000 motor_cmds=1000 actuator_cmds=1000 alarm=0 "
-             "last_frame=1ABCDE02#019C0005 motor_armed=1 safety_hold=0 left=-100 right=-100 beeper=0 mode=LOAD\r\n");
+             "last_frame=1ABCDE02#019C0005 motor_armed=1 safety_hold=0 left=-100 right=-100 beeper=0 mode=LOAD motion_only=1\r\n");
 }

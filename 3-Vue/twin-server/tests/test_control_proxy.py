@@ -52,6 +52,14 @@ def test_control_proxy_mock_applies_motion_and_echoes_paras(twin):
         ),
         (
             "VehicleMotion", {"throttle": 40, "steer": 0, "duration_ms": 300},
+            {"SpeedPct": 0, "MotorArmed": True, "SafetyHold": False}, "iotda_shadow", 1000, "motion_not_observed",
+        ),
+        (
+            "VehicleMotion", {"throttle": 40, "steer": 0, "duration_ms": 300},
+            {"SpeedPct": -20, "MotorArmed": True, "SafetyHold": False}, "iotda_shadow", 100, "mismatch",
+        ),
+        (
+            "VehicleMotion", {"throttle": 40, "steer": 0, "duration_ms": 300},
             {"SpeedPct": 40, "MotorArmed": True, "SafetyHold": False}, "iotda_shadow", 0, "pending",
         ),
         (

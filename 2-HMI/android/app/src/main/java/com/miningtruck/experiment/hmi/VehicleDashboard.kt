@@ -1105,26 +1105,6 @@ private fun ControlsPanel(cloud: VehicleCloudViewModel) {
                 enabled = enabled,
             ) { Text(stringResource(R.string.policy_slow)) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(
-                        VehicleCommand.EdgePolicy(autoHeadlight = true, autoFan = true, speedLimitPct = 100),
-                        R.string.policy_fan_auto,
-                    )
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.policy_fan_auto)) }
-            OutlinedButton(
-                onClick = {
-                    cloud.sendCommand(
-                        VehicleCommand.EdgePolicy(autoHeadlight = true, autoFan = false, speedLimitPct = 100),
-                        R.string.policy_fan_off,
-                    )
-                },
-                enabled = enabled,
-            ) { Text(stringResource(R.string.policy_fan_off)) }
-        }
     }
 }
 

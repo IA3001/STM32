@@ -164,19 +164,23 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
         command.on = ambient->on;
         applyCommand(command, nowMs);
     } else if (const auto motor = decodeMotorCan(frame); motor && !safetyHold_) {
-        command.kind = CommandKind::CarEnable;
-        command.armed = motor->armed;
-        if (applyCommand(command, nowMs) != ResultCode::Executed) {
-            return false;
+        if (motor->action != MotorCanAction::MotionOnly) {
+            command.kind = CommandKind::CarEnable;
+            command.armed = motor->action == MotorCanAction::UnlockAndMove;
+            if (applyCommand(command, nowMs) != ResultCode::Executed) {
+                return false;
+            }
         }
-        ++motorCommands_;
-        if (motor->armed) {
+        if (motor->action != MotorCanAction::Lock) {
             command.kind = CommandKind::VehicleMotion;
             command.throttle = motor->throttle;
             command.steer = motor->steer;
             command.durationMs = motor->ttl100ms * 100;
-            applyCommand(command, nowMs);
+            if (applyCommand(command, nowMs) != ResultCode::Executed) {
+                return false;
+            }
         }
+        ++motorCommands_;
     } else if (const auto actuator = decodeActuatorCan(frame)) {
         command.kind = CommandKind::ActuatorAction;
         ++actuatorCommands_;
@@ -202,7 +206,7 @@ void TruckCore::reportCanHeartbeat() const
     const int length = std::snprintf(heartbeat, sizeof(heartbeat),
         "heartbeat can_rx=%lu ambient_cmds=%lu last_ambient=%s\r\n"
         "heartbeat can_rx=%lu ambient_cmds=%lu motor_cmds=%lu actuator_cmds=%lu alarm=%u last_frame=%s "
-        "motor_armed=%u safety_hold=%u left=%d right=%d beeper=%u mode=%.*s\r\n",
+        "motor_armed=%u safety_hold=%u left=%d right=%d beeper=%u mode=%.*s motion_only=1\r\n",
         static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_), ambient,
         static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_),
         static_cast<unsigned long>(motorCommands_), static_cast<unsigned long>(actuatorCommands_),

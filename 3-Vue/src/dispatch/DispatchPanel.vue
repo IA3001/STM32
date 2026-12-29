@@ -95,12 +95,14 @@ function control(name: CommandName, parameters: Record<string, unknown>, label?:
     const readback = {
       simulated: '本地模拟回读',
       confirmed: '车端属性已回读',
-      pending: '等待车端属性回读',
+      pending: '回执时暂无新的车端属性',
       mismatch: '车端当前读数与指令不一致',
+      motion_not_observed: '车况未采到短时运动',
       not_applicable: '未产生回读',
     }[execution.readback_status]
     const physical = execution.physical_status === 'simulated' ? '实物动作=模拟' : '实物动作待现场确认'
-    return `${description} · 云端回执 ${response.result_code} · ${readback} · ${physical}`
+    const receipt = execution.physical_status === 'simulated' ? '模拟回执' : 'STM32 回执'
+    return `${description} · ${receipt} ${response.result_code} · ${readback} · ${physical}`
   })
 }
 
@@ -169,10 +171,6 @@ function simulateHelmetAlert() {
         <button type="button" class="danger" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 0, steer: 0, duration_ms: 100 }, parkLabel)">{{ parkLabel }}</button>
         <button type="button" class="danger" :disabled="!selectedOnline" @click="control('CarEnable', { armed: false }, lockLabel)">{{ lockLabel }}</button>
         <button v-for="[mode, label] in [['LOAD', '装料灯'], ['DUMP', '卸料灯'], ['IDLE', '结束装卸']]" :key="mode" type="button" :disabled="!selectedOnline || selectedHeld" @click="control('ActuatorAction', { mode, alarm: false })">{{ label }}</button>
-        <button type="button" class="danger" :disabled="!selectedOnline" @click="control('ActuatorAction', { mode: 'ALARM', alarm: true })">蜂鸣器告警</button>
-        <button type="button" :disabled="!selectedOnline" @click="control('ActuatorAction', { mode: 'IDLE', alarm: false })">关闭蜂鸣器</button>
-        <button type="button" :disabled="!selectedOnline" @click="control('EdgePolicy', { auto_headlight: current?.policy.auto_headlight ?? true, auto_fan: true, speed_limit_pct: current?.policy.speed_limit_pct ?? 100 })">开启自动风扇</button>
-        <button type="button" :disabled="!selectedOnline" @click="control('EdgePolicy', { auto_headlight: current?.policy.auto_headlight ?? true, auto_fan: false, speed_limit_pct: current?.policy.speed_limit_pct ?? 100 })">关闭自动风扇</button>
       </div>
     </section>
 

@@ -5,6 +5,7 @@ export type CommandStatus = 'simulated' | 'adapter_accepted' | 'firmware_confirm
 
 export interface BenchStatus {
   mode: Mode
+  hold_available?: boolean
   ambient_light: AmbientState | null
   armed: boolean | null
   throttle: number | null
@@ -42,6 +43,31 @@ export interface CommandResult {
   adapter_accepted: boolean
   firmware: FirmwareReceipt | null
   error: string | null
+}
+
+export interface HoldStatus {
+  id: string
+  phase: 'starting' | 'holding' | 'parking' | 'stopped' | 'error'
+  sent: number
+  confirmed: number
+  firmware: FirmwareReceipt | null
+  error: string | null
+  parked: boolean
+}
+
+export type HoldRequest = { action: 'start'; throttle: number; steer: number }
+  | { action: 'renew' | 'release' | 'status'; id: string }
+
+export async function sendHoldRequest(mode: Mode, { action, ...fields }: HoldRequest): Promise<HoldStatus> {
+  const response = await fetch(`/api/can/hold/${action}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode, ...fields }),
+    keepalive: action === 'release',
+    signal: AbortSignal.timeout(action === 'renew' ? 300 : 1500),
+  })
+  const result: HoldStatus | { error?: string } = await response.json()
+  if (!response.ok || !('id' in result)) throw new Error(result.error || '无法执行 CAN 长按操作。')
+  return result
 }
 
 export async function readBenchStatus(): Promise<Record<Mode, BenchStatus | null>> {

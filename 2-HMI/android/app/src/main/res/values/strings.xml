@@ -96,7 +96,8 @@
     <string name="command_section_policy">边缘策略</string>
     <string name="command_idle">暂无执行回执</string>
     <string name="command_waiting">等待车辆确认…</string>
-    <string name="command_confirmed">云端命令回执已确认</string>
+    <string name="command_confirmed">STM32 命令回执已确认</string>
+    <string name="command_simulated_confirmed">模拟车辆命令已确认</string>
     <string name="command_unconfirmed">未确认执行，请检查车辆在线状态和物模型</string>
     <string name="command_rejected">车辆拒绝执行（result_code=%1$d）</string>
     <string name="command_offline">设备离线，命令未送达</string>
@@ -105,9 +106,11 @@
     <string name="command_http_status">%1$s（HTTP %2$d）</string>
     <string name="command_readback_idle">暂无车端回读</string>
     <string name="command_readback_pending">云端已回执，等待 STM32 属性回读</string>
+    <string name="command_readback_no_fresh_sample">尚无新的 STM32 属性可核对</string>
     <string name="command_readback_confirmed">STM32 属性回读与命令一致</string>
     <string name="command_readback_simulated">本地车辆模拟回读</string>
     <string name="command_readback_mismatch">STM32 回读与命令不一致</string>
+    <string name="command_readback_motion_not_observed">车况未采到短时运动，轮子动作请以现场观察为准</string>
     <string name="command_readback_unavailable">暂时无法读取 STM32 属性</string>
     <string name="ambient_on_confirmed">车辆已确认开灯</string>
     <string name="ambient_off_confirmed">车辆已确认关灯</string>
@@ -127,7 +130,5 @@
     <string name="actuator_idle">解除告警 IDLE</string>
     <string name="policy_default">默认策略（全开 · 限速 100%）</string>
     <string name="policy_slow">坡道限速 40%</string>
-    <string name="policy_fan_auto">自动风扇开启</string>
-    <string name="policy_fan_off">自动风扇关闭</string>
     <string name="cloud_stale">暂无更新，显示上次采样</string>
 </resources>

@@ -1,11 +1,16 @@
 """供命令行和本地网页共用的业务命令。"""
 
+from collections import deque
 from contextlib import ExitStack
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 import time
 
 from hardware import AdapterRejected, DeviceCloseError, control_can, read_heartbeat, send_frame, stm32_console
+from motion_hold import (
+    MAX_SEND_GAP_SECONDS, MotionHold, PARK_PAYLOAD, RECEIPT_TIMEOUT_SECONDS, SEND_INTERVAL_SECONDS,
+    confirmed_motion_count,
+)
 
 
 AMBIENT_FRAME_ID = 0x1ABCDE01
@@ -25,6 +30,16 @@ def validate_int(value, name, low, high):
         raise ValueError(f"{name} must be an integer in {low}..{high}.")
 
 
+def reserve_transmission():
+    HARDWARE_STATE_DIR.mkdir(parents=True, exist_ok=True)
+    pending = HARDWARE_STATE_DIR / "can-transmission.pending"
+    try:
+        pending.touch(exist_ok=False)
+    except FileExistsError:
+        raise RuntimeError(RECOVERY_MESSAGE) from None
+    return pending
+
+
 class Truck:
     def __init__(self, dll_path=None, verify_port=None):
         self.dll_path = dll_path
@@ -36,10 +51,11 @@ class Truck:
         if dll_path is not None:
             self.state = dict.fromkeys(self.state)
         self.lock = Lock()
+        self.motion_hold = None
 
     def status(self):
         with self.lock:
-            return {"mode": self.mode, **self.state}
+            return {"mode": self.mode, "hold_available": self.dll_path is None or bool(self.verify_port), **self.state}
 
     def set_ambient(self, state):
         if state not in ("on", "off"):
@@ -71,6 +87,162 @@ class Truck:
                         dict(actuator_mode=actuator_mode, alarm=alarm, speed_limit_pct=speed_limit_pct),
                         "actuator_cmds")
 
+    def start_hold(self, throttle, steer):
+        validate_int(throttle, "throttle", -100, 100)
+        validate_int(steer, "steer", -100, 100)
+        if throttle == 0:
+            raise ValueError("长按前进或后退时，速度设定必须大于 0%。")
+        if self.dll_path is not None and not self.verify_port:
+            raise RuntimeError("真实设备的长按控制需要 STM32 串口回读。")
+        with self.lock:
+            if self.hold_active():
+                raise RuntimeError("已有长按操作，请先停车并等待回读。")
+            if self.dll_path is None and not self.state["armed"]:
+                raise RuntimeError("动力未解锁，请先解锁动力。")
+            hold = self.motion_hold = MotionHold(throttle, steer)
+            started = hold.snapshot()
+            try:
+                Thread(target=self.run_hold, args=(hold,), daemon=True).start()
+            except RuntimeError:
+                self.motion_hold = None
+                raise
+            return started
+
+    def update_hold(self, action, hold_id):
+        hold = self.motion_hold
+        if hold is None or hold.id != hold_id:
+            raise ValueError("这次长按操作已结束。")
+        return hold.update(action)
+
+    def hold_active(self):
+        return self.motion_hold is not None and self.motion_hold.update("status")["phase"] not in ("stopped", "error")
+
+    def run_hold(self, hold):
+        parked = False
+        error = "长按操作异常中断。"
+        try:
+            if self.dll_path is None:
+                parked = self.run_virtual_hold(hold)
+            else:
+                parked = self.run_hardware_hold(hold)
+            error = None
+        except (OSError, RuntimeError) as cause:
+            error = str(cause)
+        finally:
+            with self.lock:
+                if self.dll_path is not None:
+                    if parked:
+                        self.state.update(armed=hold.firmware["motor_armed"], throttle=0, steer=0)
+                    elif error:
+                        self.state.update(armed=None, throttle=None, steer=None)
+                hold.finish(error, parked)
+
+    def run_virtual_hold(self, hold):
+        applied = False
+        while True:
+            with self.lock:
+                intent = hold.intent()
+                if intent == "park":
+                    if applied:
+                        self.apply_virtual(MOTOR_FRAME_ID, dict(throttle=0, steer=0))
+                    return applied
+                if intent == "move" and not self.state["armed"]:
+                    raise RuntimeError("动力已锁定，长按已停止。")
+                if intent == "move" and not applied:
+                    applied = self.apply_virtual(MOTOR_FRAME_ID, dict(throttle=hold.throttle, steer=hold.steer))
+                    hold.record_send()
+            time.sleep(0.025)
+
+    def run_hardware_hold(self, hold):
+        pending = reserve_transmission()
+        safe_to_release = True
+        try:
+            if (HARDWARE_STATE_DIR / "can-adapter-only.pending").exists():
+                raise RuntimeError(RECOVERY_MESSAGE)
+            safe_to_release = False
+            operation_error = None
+            parked = False
+            with ExitStack() as devices:
+                try:
+                    port = devices.enter_context(stm32_console(self.verify_port))
+                    port.timeout = 0.025
+                    baseline = read_heartbeat(port, lambda _: True, extended=True, reject_boot=True,
+                                              on_poll=lambda: hold.intent() != "park")
+                    if hold.intent() != "park":
+                        if baseline is None:
+                            raise RuntimeError("长按控制需要可用的 STM32 扩展心跳。")
+                        if baseline.get("motion_only") is not True:
+                            raise RuntimeError("当前 STM32 固件不支持保留动力锁的长按控制，请先更新固件。")
+                        if baseline.get("safety_hold") is not False:
+                            raise RuntimeError("STM32 安全联锁已触发，请先解除联锁。")
+                        if baseline.get("motor_armed") is not True:
+                            raise RuntimeError("STM32 动力未解锁，请先解锁动力。")
+                        driver = devices.enter_context(control_can(self.dll_path))
+                        parked = self.transmit_hold(hold, driver, port, baseline)
+                except (OSError, RuntimeError) as error:
+                    operation_error = error
+            safe_to_release = operation_error is None or not hold.transmit_attempted
+            if operation_error is not None:
+                raise operation_error
+            return parked
+        finally:
+            if safe_to_release:
+                pending.unlink(missing_ok=True)
+
+    @staticmethod
+    def transmit_hold(hold, driver, port, baseline):
+        sent = confirmed = 0
+        outstanding = deque()
+        last_send = None
+        park_frame = None
+        motion_frame = f"{MOTOR_FRAME_ID:08X}#{hold.payload.hex().upper()}"
+
+        def poll():
+            nonlocal sent, last_send, park_frame
+            now = time.monotonic()
+            if outstanding and now - outstanding[0] >= RECEIPT_TIMEOUT_SECONDS:
+                raise TimeoutError("STM32 长按回读超时，持续发送已停止。")
+            if park_frame is not None:
+                return True
+            if last_send is not None and now - last_send >= MAX_SEND_GAP_SECONDS:
+                hold.update("release")
+            intent = hold.intent()
+            if intent == "wait" or (intent == "move" and last_send is not None
+                                    and now - last_send < SEND_INTERVAL_SECONDS):
+                return True
+            if intent == "park" and not sent:
+                return False
+            payload = PARK_PAYLOAD if intent == "park" else hold.payload
+            hold.transmit_attempted = True
+            try:
+                send_frame(driver, MOTOR_FRAME_ID, payload)
+            except AdapterRejected:
+                hold.transmit_attempted = sent > 0
+                raise
+            sent += 1
+            outstanding.append(now)
+            last_send = now
+            if intent == "park":
+                park_frame = f"{MOTOR_FRAME_ID:08X}#{payload.hex().upper()}"
+            else:
+                hold.record_send()
+            return True
+
+        def accept(report):
+            nonlocal confirmed
+            count = confirmed_motion_count(baseline, report, sent=sent, confirmed=confirmed,
+                                           motion_frame=motion_frame, park_frame=park_frame)
+            for _ in range(count - confirmed):
+                outstanding.popleft()
+            if count > confirmed:
+                confirmed = count
+                hold.record_confirmation(count - int(park_frame is not None and count == sent), report)
+            return park_frame is not None and count == sent
+
+        report = read_heartbeat(port, accept, extended=True, reject_boot=True,
+                                timeout_seconds=float("inf"), on_poll=poll)
+        return report is not None
+
     def apply_virtual(self, frame_id, changes):
         if frame_id == MOTOR_FRAME_ID and self.state["actuator_mode"] == "ALARM":
             return False
@@ -101,6 +273,8 @@ class Truck:
         }
 
         with self.lock:
+            if self.hold_active():
+                return dict(result, ok=False, status="error", error="长按操作正在进行，请先停车。")
             if self.dll_path is None:
                 if self.apply_virtual(frame_id, changes):
                     result["status"] = "simulated"
@@ -156,16 +330,11 @@ class Truck:
 
     def send(self, frame_id, payload, counter, result):
         extended = frame_id != AMBIENT_FRAME_ID
-        pending = HARDWARE_STATE_DIR / "can-transmission.pending"
         adapter_only = HARDWARE_STATE_DIR / "can-adapter-only.pending"
         reserved = False
         safe_to_release = True
         try:
-            HARDWARE_STATE_DIR.mkdir(parents=True, exist_ok=True)
-            try:
-                pending.touch(exist_ok=False)
-            except FileExistsError:
-                raise RuntimeError(RECOVERY_MESSAGE) from None
+            pending = reserve_transmission()
             reserved = True
             if self.verify_port and adapter_only.exists():
                 raise RuntimeError(RECOVERY_MESSAGE)
