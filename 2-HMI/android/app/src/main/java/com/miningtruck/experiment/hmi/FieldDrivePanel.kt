@@ -22,8 +22,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +40,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.UUID
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -62,6 +65,7 @@ internal fun FieldDrivePanel(
     var connected by remember(client) { mutableStateOf(token.isNotEmpty()) }
     var active by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     var busy by remember(client) { mutableStateOf(false) }
+    var moving by remember(client) { mutableStateOf<DriveDirection?>(null) }
     val sync = remember(client) { Mutex() }
     var takingLease by remember(client) { mutableStateOf(false) }
     var message by remember(client) { mutableStateOf("") }
@@ -69,6 +73,7 @@ internal fun FieldDrivePanel(
 
     fun leave() {
         input = ""
+        moving = null
         epoch++
         if (state?.leaseId != null || takingLease) stopOnExit(client, token, panelId)
         panelId = UUID.randomUUID().toString()
@@ -99,7 +104,7 @@ internal fun FieldDrivePanel(
             }
             is TwinResult.Failure -> if (generation == epoch) {
                 if (result.httpStatus == 409 && result.message == "该车的控制操作正在处理") {
-                    if (action == "motion") message = "正在同步车端状态，请再点一次"
+                    if (action == "motion") message = "另一项驾驶操作尚未完成，本次点动已取消"
                     else if (action != null && action != "renew") message = result.message
                     return
                 }
@@ -117,22 +122,27 @@ internal fun FieldDrivePanel(
         }
     }
 
-    suspend fun send(action: String, fields: Map<String, Any> = emptyMap()) {
+    suspend fun send(action: String, fields: Map<String, Any> = emptyMap(), direction: DriveDirection? = null) {
         val stopping = action == "stop" || action == "reclaim_local"
         if (!active || (busy && !stopping)) return
-        if (action == "motion" && sync.isLocked) {
-            message = "正在同步车端状态，请再点一次"
-            return
+        if (action == "motion") {
+            val latest = state ?: return
+            if (!connected || latest.leaseId == null || latest.leaseId != fields["lease_id"] ||
+                latest.role != "local" || !latest.motorArmed || latest.safetyHold ||
+                latest.status == "parking_unconfirmed"
+            ) return
         }
-        if (stopping) {
+        if (stopping || action == "motion") {
+            // Invalidate an in-flight background reply before sending the tap.
             epoch++
+            moving = direction
             message = ""
-            state = null
+            if (stopping) state = null
         }
         val generation = epoch
         busy = true
         try {
-            if (stopping) {
+            if (stopping || action == "motion") {
                 exchange(action, fields)
                 return
             }
@@ -148,6 +158,7 @@ internal fun FieldDrivePanel(
         } finally {
             if (generation == epoch) {
                 takingLease = false
+                moving = null
                 busy = false
             }
         }
@@ -174,7 +185,7 @@ internal fun FieldDrivePanel(
             leave()
         }
     }
-    LaunchedEffect(connected, active, client) {
+    LaunchedEffect(connected, active, client, epoch) {
         if (connected && active && token.isEmpty()) {
             val generation = epoch
             val code = input
@@ -194,15 +205,18 @@ internal fun FieldDrivePanel(
                 token = code
             }
         }
+        var initialRead = state == null
         while (connected && active) {
+            snapshotFlow { busy }.first { !it }
             val before = state
-            val lease = before?.leaseId
-            if (!busy) {
-                sync.withLock {
-                    if (lease == null) exchange(null, emptyMap()) else exchange("renew", mapOf("lease_id" to lease))
-                }
+            // Arm and motion also renew the lease on the board.
+            if (!initialRead) delay(if (before?.leaseId == null) 650 else before.renewAfterMs)
+            initialRead = false
+            sync.withLock {
+                if (busy || !active || !connected || state !== before) return@withLock
+                val lease = before?.leaseId
+                if (lease == null) exchange(null, emptyMap()) else exchange("renew", mapOf("lease_id" to lease))
             }
-            delay(if (lease == null) 650 else before.renewAfterMs)
         }
     }
 
@@ -351,11 +365,11 @@ internal fun FieldDrivePanel(
             DirectionPad(driveHeight, canAct && canDrive && current.motorArmed, onDirection = { direction ->
                 if (lease != null) {
                     val fields = direction.motion(30, 30).paras + ("lease_id" to lease)
-                    scope.launch { send("motion", fields) }
+                    scope.launch { send("motion", fields, direction) }
                 }
             }) {
                 Text(
-                    "每次 300 ms",
+                    moving?.let { "${stringResource(it.label)} · 等待回执" } ?: "每次 300 ms",
                     Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelLarge,
