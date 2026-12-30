@@ -305,7 +305,7 @@ function visibilityChanged() {
 }
 
 onMounted(() => {
-  if (location.protocol === 'https:') {
+  if (location.protocol === 'https:' || props.pairing) {
     loggedIn.value = true
     refresh()
   }
