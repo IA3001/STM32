@@ -58,6 +58,36 @@ describe('TwinApi 请求契约', () => {
     expect(calls[1]?.body).toEqual({ truck_id: 'SIM-02', task_type: 'INSPECT', duration_s: 60 })
   })
 
+  it('Mock 联演派单携带停留时长和预期模式头，普通派单不携带', async () => {
+    const task = {
+      task_id: 't-20261226-0008',
+      truck_id: 'DEMO-01',
+      task_type: 'HAUL',
+      status: 'TO_LOAD',
+      created_at: '2026-12-26T11:58:00.000Z',
+      updated_at: '2026-12-26T11:58:00.000Z',
+      held_from: null,
+      duration_s: null,
+      dwell_s: 15,
+      dwell_until: null,
+      history: [],
+    }
+    const { api, calls } = fakeServer(() => ({ status: 200, body: task }))
+    await api.dispatchTask({ truck_id: 'DEMO-01', task_type: 'HAUL', mock_dwell_s: 15 })
+    expect(calls[0]).toMatchObject({
+      url: '/api/v1/tasks',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-SmartMine-Expected-Mode': 'mock',
+      },
+      body: { truck_id: 'DEMO-01', task_type: 'HAUL', mock_dwell_s: 15 },
+    })
+    await api.dispatchTask({ truck_id: 'DEMO-01', task_type: 'HAUL' })
+    expect(calls[1]?.headers).not.toHaveProperty('X-SmartMine-Expected-Mode')
+    expect(calls[1]?.body).toEqual({ truck_id: 'DEMO-01', task_type: 'HAUL' })
+  })
+
   it('上报围栏事件并带场景时间与位置', async () => {
     const response = {
       accepted: true,

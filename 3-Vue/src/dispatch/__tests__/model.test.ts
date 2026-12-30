@@ -7,6 +7,7 @@ import {
   applyWsMessage,
   cameraFacingLabel,
   composeLampMask,
+  dwellRemainingMs,
   frameSourceLabel,
   initialDispatchState,
   lampStates,
@@ -348,5 +349,19 @@ describe('2×2 画面源标签', () => {
     // 旧客户端只上报 frame_source 时仍可显示
     expect(tabletSourceLabel({ frame_source: 'camera' })).toBe('相机')
     expect(tabletSourceLabel({ frame_source: null })).toBe('未知来源')
+  })
+})
+
+describe('Mock 装卸停留倒计时', () => {
+  it('用 server_time 校正本地流逝，归零后等待服务确认', () => {
+    const server = '2026-12-26T12:00:00.000Z'
+    const deadline = '2026-12-26T12:00:15.000Z'
+    const anchor = Date.parse(server)
+    expect(dwellRemainingMs(deadline, server, anchor, anchor + 14_999)).toBe(1)
+    expect(dwellRemainingMs(deadline, server, anchor, anchor + 15_000)).toBe(0)
+    expect(dwellRemainingMs(deadline, server, anchor, anchor + 20_000)).toBe(0)
+    expect(dwellRemainingMs(null, server, anchor, anchor)).toBeNull()
+    expect(dwellRemainingMs(deadline, null, anchor, anchor)).toBeNull()
+    expect(dwellRemainingMs('invalid', server, anchor, anchor)).toBeNull()
   })
 })

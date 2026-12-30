@@ -107,6 +107,23 @@ export function taskTypeLabel(type: TaskType): string {
   return taskTypeLabels[type] ?? type
 }
 
+/**
+ * 用服务端时间锚点校正本地流逝。到零只表示等待服务推进，不在客户端自行改状态。
+ */
+export function dwellRemainingMs(
+  dwellUntil: string | null | undefined,
+  serverTime: string | null | undefined,
+  anchoredAtMs: number,
+  nowMs: number,
+): number | null {
+  if (!dwellUntil || !serverTime) return null
+  const deadline = Date.parse(dwellUntil)
+  const server = Date.parse(serverTime)
+  if (!Number.isFinite(deadline) || !Number.isFinite(server)) return null
+  const elapsed = Math.max(0, nowMs - anchoredAtMs)
+  return Math.max(0, deadline - server - elapsed)
+}
+
 const severityLabels: Record<Severity, string> = {
   HIGH: '高危',
   CRITICAL: '严重',

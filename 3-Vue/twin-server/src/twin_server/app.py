@@ -312,6 +312,19 @@ def create_app(
         task_type = body.get("task_type")
         if not isinstance(task_type, str) or task_type not in ("HAUL", "INSPECT"):
             raise validation_error("task_type", "必须是 HAUL 或 INSPECT")
+        mock_dwell_s = body.get("mock_dwell_s")
+        if mock_dwell_s is not None:
+            require_expected_mode(request)
+            if service.mode != "mock":
+                raise ApiError(
+                    "CONFLICT",
+                    "mock_dwell_s 仅 Mock 模式可用",
+                    {"actual_mode": service.mode},
+                )
+            if type(mock_dwell_s) is not int or mock_dwell_s not in (3, 15):
+                raise validation_error("mock_dwell_s", "必须是整数 3 或 15")
+            if truck_id != "DEMO-01" or task_type != "HAUL":
+                raise validation_error("mock_dwell_s", "仅 DEMO-01 的 HAUL 任务可用")
         duration_s = body.get("duration_s")
         if duration_s is not None:
             if type(duration_s) is not int:
@@ -322,7 +335,13 @@ def create_app(
                 raise validation_error("duration_s", "仅 INSPECT 使用")
         elif task_type == "INSPECT":
             duration_s = 60
-        return await asyncio.to_thread(service.dispatch, truck_id, task_type, duration_s)
+        return await asyncio.to_thread(
+            service.dispatch,
+            truck_id,
+            task_type,
+            duration_s,
+            mock_dwell_s=mock_dwell_s,
+        )
 
     @app.get("/api/v1/tasks")
     def list_tasks(truck_id: str | None = None):

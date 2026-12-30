@@ -43,6 +43,7 @@ export interface DispatchTaskInput {
   truck_id: TruckId
   task_type: TaskType
   duration_s?: number
+  mock_dwell_s?: 3 | 15
 }
 
 export interface ReleaseTaskInput {
@@ -171,7 +172,11 @@ export function createTwinApi(options: TwinApiOptions = {}) {
     },
 
     dispatchTask(input: DispatchTaskInput): Promise<Task> {
-      return post<Task>('/tasks', input)
+      return post<Task>(
+        '/tasks',
+        input,
+        input.mock_dwell_s === undefined ? {} : { expectedMode: 'mock' },
+      )
     },
 
     resetTask(taskId: string, body: ResetTaskInput = {}): Promise<Task> {

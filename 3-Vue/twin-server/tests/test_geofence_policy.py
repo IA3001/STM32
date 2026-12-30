@@ -286,3 +286,143 @@ def test_release_restores_base_limit_when_ramp_was_left_during_hold(twin):
     truck = twin.get("/api/v1/fleet").json()["trucks"][0]
     assert truck["policy"] == {"auto_headlight": False, "auto_fan": True, "speed_limit_pct": 65}
     assert truck["telemetry"]["MotorArmed"] is False
+
+
+def _mock_trial_task(twin):
+    response = twin.post(
+        "/api/v1/tasks",
+        json={"truck_id": "DEMO-01", "task_type": "HAUL", "mock_dwell_s": 15},
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _hold_motion(twin):
+    response = twin.post(
+        "/api/v1/control-proxy",
+        json={
+            "truck_id": "DEMO-01",
+            "service_id": "SmartCockpit",
+            "command_name": "CarEnable",
+            "paras": {"armed": False},
+        },
+    )
+    assert response.status_code == 200
+
+
+def test_mock_dwell_loading_hold_waits_then_release_restarts_full_fifteen_seconds(twin):
+    service = twin.app.state.service
+    task = _mock_trial_task(twin)
+    _fence(twin, "LOAD_ZONE", "enter", "2026-12-26T12:00:00.000Z")
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["dwell_until"] == "2026-12-26T12:00:15.000Z"
+
+    twin.clock.advance(8.0)
+    _hold_motion(twin)
+    held = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    assert held["status"] == "SAFETY_HOLD"
+    assert held["held_from"] == "LOADING"
+    assert held["dwell_until"] is None
+
+    twin.clock.advance(20.0)
+    service.tick()
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["status"] == "SAFETY_HOLD"
+
+    released = twin.post(f"/api/v1/tasks/{task['task_id']}/release", json={"operator": "safety-01"})
+    assert released.status_code == 200
+    after = released.json()
+    assert after["status"] == "LOADING"
+    assert after["held_from"] is None
+    assert after["dwell_until"] == "2026-12-26T12:00:43.000Z"
+
+    twin.clock.advance(14.999)
+    service.tick()
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["status"] == "LOADING"
+
+    twin.clock.advance(0.001)
+    service.tick()
+    done = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    assert done["status"] == "HAULING"
+    assert done["dwell_until"] is None
+
+
+def test_mock_dwell_loading_hold_release_after_leaving_falls_back_to_to_load(twin):
+    task = _mock_trial_task(twin)
+    service = twin.app.state.service
+    _fence(twin, "LOAD_ZONE", "enter", "2026-12-26T12:00:00.000Z")
+    twin.clock.advance(8.0)
+    _hold_motion(twin)
+    twin.clock.advance(5.0)
+    left = _fence(twin, "LOAD_ZONE", "exit", "2026-12-26T12:00:13.000Z")
+    assert left["task_status"] == "SAFETY_HOLD"
+    twin.clock.advance(20.0)
+    service.tick()
+
+    released = twin.post(f"/api/v1/tasks/{task['task_id']}/release", json={"operator": "safety-01"})
+    assert released.status_code == 200
+    after = released.json()
+    assert after["status"] == "TO_LOAD"
+    assert after["held_from"] is None
+    assert after["dwell_until"] is None
+
+    twin.clock.advance(20.0)
+    service.tick()
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["status"] == "TO_LOAD"
+
+
+def test_mock_dwell_dumping_hold_release_restarts_full_fifteen_seconds_symmetrically(twin):
+    task = _mock_trial_task(twin)
+    service = twin.app.state.service
+    _fence(twin, "LOAD_ZONE", "enter", "2026-12-26T12:00:00.000Z")
+    twin.clock.advance(15.0)
+    service.tick()
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["status"] == "HAULING"
+    _fence(twin, "LOAD_ZONE", "exit", "2026-12-26T12:00:15.000Z")
+    _fence(twin, "DUMP_ZONE", "enter", "2026-12-26T12:00:15.000Z")
+    dumping = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    assert dumping["status"] == "DUMPING"
+    assert dumping["dwell_until"] == "2026-12-26T12:00:30.000Z"
+
+    twin.clock.advance(8.0)
+    _hold_motion(twin)
+    held = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    assert held["status"] == "SAFETY_HOLD"
+    assert held["held_from"] == "DUMPING"
+    assert held["dwell_until"] is None
+
+    twin.clock.advance(20.0)
+    service.tick()
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["status"] == "SAFETY_HOLD"
+
+    released = twin.post(f"/api/v1/tasks/{task['task_id']}/release", json={"operator": "safety-01"})
+    assert released.status_code == 200
+    after = released.json()
+    assert after["status"] == "DUMPING"
+    assert after["dwell_until"] == "2026-12-26T12:00:58.000Z"
+
+    twin.clock.advance(14.999)
+    service.tick()
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["status"] == "DUMPING"
+
+    twin.clock.advance(0.001)
+    service.tick()
+    done = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    assert done["status"] == "COMPLETED"
+    assert done["dwell_until"] is None
+
+
+def test_mock_trial_dwell_does_not_alter_sim02_auto_timeline(twin):
+    _mock_trial_task(twin)
+    service = twin.app.state.service
+    service.tick()
+    sim = twin.get("/api/v1/tasks", params={"truck_id": "SIM-02"}).json()["tasks"][0]
+    assert sim["status"] == "TO_LOAD"
+    assert sim["dwell_s"] == 3
+    assert sim["dwell_until"] is None
+
+    twin.clock.advance(2.0)
+    service.tick()
+    assert twin.get("/api/v1/tasks", params={"truck_id": "SIM-02"}).json()["tasks"][0]["status"] == "LOADING"
+
+    twin.clock.advance(3.0)
+    service.tick()
+    assert twin.get("/api/v1/tasks", params={"truck_id": "SIM-02"}).json()["tasks"][0]["status"] == "HAULING"

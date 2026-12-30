@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import type { CommandName, TimelineEntry, Truck, TruckId } from '../contracts'
 import MapIcon from '../world/MapIcon.vue'
 import { TwinApiError, type TwinApi } from './api'
 import {
   cameraFacingLabel,
+  dwellRemainingMs,
   eventTypeLabel,
   frameSourceLabel,
   sceneModeLabel,
@@ -41,6 +42,44 @@ const canSend = computed(() => online.value && !busy.value)
 const fleetAvailable = computed(() => canSend.value && !!current.value)
 const demoOnline = computed(() => canSend.value && demo.value?.online === true)
 const selectedOnline = computed(() => canSend.value && current.value?.online === true)
+const mockDwellSeconds = ref<3 | 15>(3)
+const showMockDwell = computed(() => props.state.mode === 'mock' && selected.value === 'DEMO-01' && online.value)
+const serverAnchorLocalMs = ref(Date.now())
+const localNowMs = ref(serverAnchorLocalMs.value)
+let clockTimer: ReturnType<typeof setInterval> | undefined
+watch(() => props.state.serverTime, () => {
+  const stamp = Date.now()
+  serverAnchorLocalMs.value = stamp
+  localNowMs.value = stamp
+})
+onMounted(() => {
+  const stamp = Date.now()
+  serverAnchorLocalMs.value = stamp
+  localNowMs.value = stamp
+  clockTimer = setInterval(() => {
+    localNowMs.value = Date.now()
+  }, 250)
+})
+onUnmounted(() => {
+  if (clockTimer !== undefined) clearInterval(clockTimer)
+})
+const dwellRemaining = computed(() => dwellRemainingMs(
+  task.value?.dwell_until,
+  props.state.serverTime,
+  serverAnchorLocalMs.value,
+  localNowMs.value,
+))
+const dwellLabel = computed(() => {
+  const currentTask = task.value
+  const remaining = dwellRemaining.value
+  if (!currentTask?.dwell_until || remaining === null) return ''
+  const phase = currentTask.status === 'LOADING'
+    ? '装料停留'
+    : currentTask.status === 'DUMPING' ? '卸料停留' : '装卸停留'
+  const deadline = `${currentTask.dwell_until.slice(11, 19)} UTC`
+  if (remaining === 0) return `${currentTask.task_id} · ${phase}已到 ${deadline}，等待服务确认`
+  return `${currentTask.task_id} · ${phase}剩余 ${Math.ceil(remaining / 1000)} 秒 · 截止 ${deadline}`
+})
 watch(() => props.state, ({ connection, trucks }) => {
   if (connection !== 'online') return
   for (const truck of trucks) {
@@ -101,9 +140,15 @@ async function run(action: () => Promise<string>, buzzerAction?: { truckId: Truc
 
 function dispatch(type: 'HAUL' | 'INSPECT') {
   const truckId = selected.value
+  const mockDwell = type === 'HAUL' && showMockDwell.value ? mockDwellSeconds.value : undefined
   void run(async () => {
-    const created = await props.api.dispatchTask({ truck_id: truckId, task_type: type })
-    return `已派发 ${taskTypeLabel(type)} · ${created.task_id}`
+    const created = await props.api.dispatchTask({
+      truck_id: truckId,
+      task_type: type,
+      ...(mockDwell === undefined ? {} : { mock_dwell_s: mockDwell }),
+    })
+    const suffix = mockDwell === undefined ? '' : ` · 停留 ${mockDwell} 秒`
+    return `已派发 ${taskTypeLabel(type)} · ${created.task_id}${suffix}`
   })
 }
 
@@ -174,6 +219,12 @@ function simulateHelmetAlert() {
         <button type="button" :disabled="!fleetAvailable || !task || selectedHeld || task.status === 'IDLE'" @click="reset"><MapIcon name="reset" />复位任务</button>
         <button type="button" :disabled="!canRelease" :aria-expanded="confirmingRelease" @click="confirmingRelease = !confirmingRelease"><MapIcon name="shield" />安全解除</button>
       </div>
+      <div v-if="showMockDwell" class="dispatch-actions" role="group" aria-label="Mock 装卸停留时长">
+        <button type="button" :aria-pressed="mockDwellSeconds === 3" :disabled="busy" @click="mockDwellSeconds = 3">3 秒 · 普通轮</button>
+        <button type="button" :aria-pressed="mockDwellSeconds === 15" :disabled="busy" @click="mockDwellSeconds = 15">15 秒 · 异常轮</button>
+      </div>
+      <p v-if="showMockDwell" class="keyboard">仅 Mock 的 DEMO-01 运石任务；两轮都记录 task_id、截止时刻和状态广播。</p>
+      <p v-if="dwellLabel" class="keyboard" role="timer">{{ dwellLabel }}</p>
       <div v-if="confirmingRelease">
         <p class="keyboard">请确认 {{ selected }} 的现场风险已解除。</p>
         <div class="dispatch-actions">

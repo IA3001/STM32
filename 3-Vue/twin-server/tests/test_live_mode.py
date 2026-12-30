@@ -126,6 +126,21 @@ def test_mock_events_are_rejected_by_live_before_processing(live_factory, route,
     assert service.list_events("DEMO-01", 10)["events"] == []
 
 
+def test_mock_dwell_dispatch_is_rejected_in_live_without_device_commands(live_factory):
+    client, _, iotda = live_factory(lambda op, req: _shadow_response())
+    with client:
+        for headers in ({}, {"X-SmartMine-Expected-Mode": "mock"}):
+            response = client.post(
+                "/api/v1/tasks",
+                json={"truck_id": "DEMO-01", "task_type": "HAUL", "mock_dwell_s": 15},
+                headers=headers,
+            )
+            assert response.status_code == 409
+            assert response.json()["error"]["code"] == "CONFLICT"
+            assert client.app.state.service.trucks["DEMO-01"].task is None
+    assert iotda.calls == []
+
+
 def test_live_health_reports_live_and_configured(live_factory):
     client, _, _ = live_factory(lambda op, req: _shadow_response())
     with client:
