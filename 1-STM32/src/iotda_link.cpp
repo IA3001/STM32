@@ -439,9 +439,8 @@ void start(uint32_t now)
     std::snprintf(tlsIdentityCommand, sizeof(tlsIdentityCommand), "AT+CIPSSLCCN=\"%s\"\r\n", DEPLOY_MQTT_HOST);
     std::snprintf(tlsSniCommand, sizeof(tlsSniCommand), "AT+CIPSSLCSNI=\"%s\"\r\n", DEPLOY_MQTT_HOST);
     constexpr const char *protocol = "SSL";
-    // Ordinary bench firmware defaults to plaintext MQTT on 1883. A managed
-    // build must stay on IoTDA's TLS endpoint even when the local header was
-    // copied without changing that default.
+    // Keep the managed-driving build on IoTDA's TLS endpoint even when the
+    // local header was copied without changing its historical 1883 default.
     constexpr uint16_t mqttPort = DEPLOY_MQTT_PORT == 1883 ? 8883 : DEPLOY_MQTT_PORT;
 #else
     constexpr const char *protocol = "TCP";
