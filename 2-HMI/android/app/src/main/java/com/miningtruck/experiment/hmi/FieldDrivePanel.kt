@@ -275,6 +275,15 @@ internal fun FieldDrivePanel(
     val canAct = active && pairingEnabled && !busy
     val canDrive = pairingEnabled && current?.role == "local" && lease != null && !pendingStop && !current.safetyHold
     val request = current?.requestId?.takeIf { current.canConfirm && !pendingStop }
+    val motionHint = when {
+        moving != null -> "${stringResource(moving!!.label)} · 速度已锁存"
+        !pairingEnabled -> "连接孪生服务后可操作"
+        !signedIn -> "输入四位驾驶码后启用控制"
+        pendingStop -> "等待车端确认停车"
+        current?.safetyHold == true -> "安全联锁已触发"
+        current?.motorArmed != true -> "先解锁动力，再按方向持续驾驶"
+        else -> "点击方向锁存速度，点击停车停止"
+    }
 
     ControlSurface(Modifier.fillMaxWidth()) {
         Row(
@@ -411,7 +420,7 @@ internal fun FieldDrivePanel(
                 startMotion(direction)
             }) {
                 Text(
-                    moving?.let { "${stringResource(it.label)} · 速度已锁存" } ?: "点击方向锁存速度，点击停车停止",
+                    motionHint,
                     Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelLarge,
