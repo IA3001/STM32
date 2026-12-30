@@ -11,6 +11,7 @@ import { initialDispatchState, offlineTrucks, taskStatusLabel, timelineFromAlert
 import { createTwinSession } from '../dispatch/session'
 import { GEOFENCE_ZONES, zonesAt } from './geofence'
 import type { SceneStatus } from './fleetScene'
+import type { LiveWheelMotion } from './liveDrive'
 import { createMineDriving, type MineConnection } from './driving'
 import MapIcon from './MapIcon.vue'
 import TruckOverview from './TruckOverview.vue'
@@ -237,9 +238,14 @@ function locateAlert(entry: TimelineEntry) {
 function leave() {
   cancelFenceReports()
   session.stop()
+  viewport?.setLiveMotion(null)
   dispatch.value = { ...dispatch.value, connection: 'connecting' }
   viewport?.setFleet(dispatch.value.trucks, 'connecting')
   viewport?.leave()
+}
+
+function updateLiveMotion(motion: LiveWheelMotion & { armed: boolean; safetyHold: boolean }) {
+  viewport?.setLiveMotion(motion)
 }
 
 function restore(event: PageTransitionEvent) {
@@ -416,6 +422,7 @@ function interact() {
               :visible="panel === 'drive'"
               @login="panel = 'drive'"
               @pinned="fieldPinned = $event"
+              @motion="updateLiveMotion"
               data-drive-ui
             />
             <p v-else class="keyboard" role="status">{{ selected }} · 实车接管不可用</p>

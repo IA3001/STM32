@@ -1,7 +1,8 @@
 import type { GeofenceEventRequest, TimelineEntry, Truck, TruckId, ZoneId } from '../contracts'
 import { createTruckAgent } from './agent'
 import { approachPose, CRUISE_BASE_SPEED, CruiseController, instructionForTask, type CruisePose } from './cruise'
-import type { DriveSource } from './driving'
+import type { DriveSource, MineConnection } from './driving'
+import { stepLivePose, type LiveWheelMotion } from './liveDrive'
 import { zoneSpeedLimitPct, zonesAt } from './geofence'
 import type { createMine } from './mine'
 import { createAlertMarker } from './sceneOverlay'
@@ -35,10 +36,11 @@ export function createFleetScene(
   let demoData: Truck | undefined
   let simData: Truck | undefined
   let held = false
-  let connected = false
+  let connection: MineConnection = 'connecting'
   let secondaryAutomatic = false
   let lastStatus = ''
   let selectedAlert: string | null = null
+  let liveMotion: (LiveWheelMotion & { armed: boolean; safetyHold: boolean }) | null = null
   const markers = new Map<string, ReturnType<typeof createAlertMarker>>()
 
   function speedLimitPct(id: TruckId) {
@@ -48,24 +50,42 @@ export function createFleetScene(
   }
 
   return {
-    setFleet(trucks: Truck[], online: boolean) {
-      connected = online
+    setFleet(trucks: Truck[], next: MineConnection) {
+      connection = next
       demoData = trucks.find((entry) => entry.truck_id === 'DEMO-01')
       simData = trucks.find((entry) => entry.truck_id === 'SIM-02')
-      if (online && demoData) held = demoData.task?.status === 'SAFETY_HOLD' || demoData.telemetry.SafetyHold === true
+      if (next !== 'live') liveMotion = null
+      if (next === 'live' && !demoData) liveMotion = null
+      if ((next === 'mock' || next === 'live') && demoData) {
+        held = demoData.task?.status === 'SAFETY_HOLD' || demoData.telemetry.SafetyHold === true
+        if (next === 'live' && !demoData.online) liveMotion = null
+      }
+    },
+    setLiveMotion(next: (LiveWheelMotion & { armed: boolean; safetyHold: boolean }) | null) {
+      liveMotion = connection === 'live' ? next : null
     },
     position() { return { ...readPose(), y: truck.position.y } },
     speedLimitPct,
     step(dt: number, now: number, source: (id: TruckId) => DriveSource, selected: TruckId) {
-      const task = connected ? demoData?.task ?? null : null
       const before = readPose()
-      const automatic = source('DEMO-01') === 'automatic' && !held && (!connected || !!task)
-      agent.setCruising(automatic)
-      agent.setTask(task)
-      if (!automatic) agent.setManualPose(before)
-      const pose = agent.step(dt, { serverLimitPct: demoData?.policy.speed_limit_pct ?? 100 })
-      const moving = automatic && instructionForTask(task).kind !== 'hold'
-      if (moving) place(demo, pose)
+      const task = connection === 'mock' ? demoData?.task ?? null : null
+      const liveMoving = connection === 'live' && demoData?.online === true && !held &&
+        liveMotion?.armed === true && liveMotion.safetyHold === false &&
+        (liveMotion.left !== 0 || liveMotion.right !== 0)
+      let pose: CruisePose
+      if (liveMoving && liveMotion) {
+        pose = stepLivePose(before, liveMotion, dt)
+        agent.setManualPose(pose)
+        place(demo, pose)
+      } else {
+        const automatic = source('DEMO-01') === 'automatic' && !held && (connection !== 'mock' || !!task)
+        agent.setCruising(automatic)
+        agent.setTask(task)
+        if (!automatic) agent.setManualPose(before)
+        pose = agent.step(dt, { serverLimitPct: demoData?.policy.speed_limit_pct ?? 100 })
+        const moving = automatic && instructionForTask(task).kind !== 'hold'
+        if (moving) place(demo, pose)
+      }
       const zones = agent.activeZones
 
       // The second truck retains its independent lane and service task context.
@@ -102,7 +122,8 @@ export function createFleetScene(
       demo.updateLamps((demoData?.telemetry.LampMask ?? 0) | (sceneHeadlight ? 1 : 0), held, demoData?.telemetry.AmbientOn ?? false, now)
       secondary.updateLamps(simData?.telemetry.LampMask ?? 0, !!simHeld, simData?.telemetry.AmbientOn ?? false, now)
       for (const [id, marker] of markers) marker.pulse(now, id === selectedAlert)
-      if (source(selected) !== 'automatic') return null
+      const selectedLive = selected === 'DEMO-01' && connection === 'live'
+      if (source(selected) !== 'automatic' && !selectedLive) return null
       const from = selected === 'DEMO-01' ? before : secondaryBefore
       const to = selected === 'DEMO-01' ? readPose() : secondaryPose
       return dt > 0 ? Math.round(3.6 * Math.hypot(to.x - from.x, to.z - from.z) / dt) : 0

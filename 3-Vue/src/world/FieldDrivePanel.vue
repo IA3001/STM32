@@ -18,7 +18,11 @@ type DriveState = {
 }
 type Action = Record<string, number | string>
 
-const emit = defineEmits<{ pinned: [active: boolean]; login: [] }>()
+const emit = defineEmits<{
+  pinned: [active: boolean]
+  login: []
+  motion: [{ left: number; right: number; armed: boolean; safetyHold: boolean }]
+}>()
 const passwordInput = ref<HTMLInputElement>()
 
 async function openLogin() {
@@ -56,6 +60,8 @@ let refreshInFlight: Promise<void> | undefined
 let generation = 0
 let visible = !document.hidden && document.hasFocus()
 let disposed = false
+let motionTimer: ReturnType<typeof setInterval> | undefined
+let activeMotion: { throttle: number; steer: number } | undefined
 
 function endpoint(resource = 'drive-control') {
   return `/api/v1/trucks/${encodeURIComponent(props.truckId)}/${resource}`
@@ -88,6 +94,40 @@ function schedule() {
     const interval = state.value?.lease_id ? state.value.renew_after_ms ?? 250 : 650
     timer = setTimeout(refresh, interval)
   }
+}
+
+function publishMotion(next: DriveState) {
+  emit('motion', {
+    left: next.left,
+    right: next.right,
+    armed: next.MotorArmed,
+    safetyHold: next.SafetyHold,
+  })
+}
+
+function clearMotionTimer() {
+  if (motionTimer !== undefined) {
+    clearInterval(motionTimer)
+    motionTimer = undefined
+  }
+  activeMotion = undefined
+}
+
+function startMotion(direction: { throttle: number; steer: number }) {
+  if (!canDrive.value || busy.value || stopping.value) return
+  clearMotionTimer()
+  activeMotion = direction
+  driveAction('motion', { throttle: direction.throttle, steer: direction.steer, duration_ms: 500 })
+  motionTimer = setInterval(() => {
+    if (!activeMotion || !canDrive.value || busy.value || stopping.value) return
+    driveAction('motion', { throttle: activeMotion.throttle, steer: activeMotion.steer, duration_ms: 500 })
+  }, 220)
+}
+
+function stopMotion() {
+  if (!activeMotion) return
+  clearMotionTimer()
+  if (canDrive.value) driveAction('motion', { throttle: 0, steer: 0, duration_ms: 300 })
 }
 
 function refresh() {
@@ -139,6 +179,7 @@ async function update(body?: Action) {
     if (next.role === 'local') throw new Error('现场驾驶员请在车机登录')
     state.value = next
     disconnected.value = false
+    publishMotion(next)
     if (next.status === 'parking_unconfirmed') message.value = '停车待确认'
     else if (body?.action === 'release') message.value = '已交还，车端已停车锁定'
     else if (message.value === '停车待确认' || body && body.action !== 'renew') message.value = ''
@@ -154,6 +195,7 @@ async function update(body?: Action) {
     const pending = state.value?.request_id
     if (pending && body?.action !== 'cancel_request') withdrawOnExit(pending, panel)
     state.value = undefined
+    emit('motion', { left: 0, right: 0, armed: false, safetyHold: false })
     if (panelId) panelId = crypto.randomUUID()
     loggedIn.value = error !== '请登录驾控'
     disconnected.value = loggedIn.value
@@ -190,6 +232,7 @@ async function changeSession(login: boolean) {
     loggedIn.value = login
     disconnected.value = false
     message.value = ''
+    emit('motion', { left: 0, right: 0, armed: false, safetyHold: false })
   } catch (cause) {
     message.value = cause instanceof Error ? cause.message : '登录服务不可用'
   } finally {
@@ -209,6 +252,8 @@ function driveAction(action: string, extra: Action = {}) {
 }
 
 async function stop() {
+  clearMotionTimer()
+  emit('motion', { left: 0, right: 0, armed: false, safetyHold: false })
   if (stopping.value) return
   stopping.value = true
   clearTimeout(timer)
@@ -235,6 +280,8 @@ async function stop() {
 function loseFocus() {
   if (!visible) return
   visible = false
+  clearMotionTimer()
+  emit('motion', { left: 0, right: 0, armed: false, safetyHold: false })
   clearTimeout(timer)
   if (state.value?.lease_id) void stop()
   else {
@@ -270,6 +317,7 @@ onUnmounted(() => {
   loseFocus()
   disposed = true
   emit('pinned', false)
+  clearMotionTimer()
   clearTimeout(timer)
   window.removeEventListener('blur', loseFocus)
   window.removeEventListener('focus', regainFocus)
@@ -306,6 +354,7 @@ onUnmounted(() => {
       </p>
       <p>{{ state.SafetyHold ? '安全联锁' : state.MotorArmed ? '动力已解锁' : '动力已锁定' }}
         · 左轮 {{ state.left }}% / 右轮 {{ state.right }}%</p>
+      <p class="keyboard">孪生位置按左右轮回读估算，仅用于动作同步</p>
       <p v-if="state.owner === 'none' && !state.SafetyHold && state.status === 'none'">
         现场人员在平板取得驾驶权后，调度员可申请交接。
       </p>
@@ -324,8 +373,9 @@ onUnmounted(() => {
       </div>
       <div v-if="canDrive && state.MotorArmed" class="view-buttons">
         <button v-for="direction in directions" :key="direction.label" type="button" :disabled="busy"
-          @click="driveAction('motion', { throttle: direction.throttle, steer: direction.steer, duration_ms: 300 })">
-          {{ direction.label }} 300 ms
+          @pointerdown="startMotion(direction)" @pointerup="stopMotion" @pointercancel="stopMotion"
+          @pointerleave="stopMotion" @keydown.space.prevent="startMotion(direction)" @keyup.space.prevent="stopMotion">
+          按住{{ direction.label }}
         </button>
       </div>
     </template>
