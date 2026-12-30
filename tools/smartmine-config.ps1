@@ -7,6 +7,7 @@ param(
     [string]$DomainName,
     [string]$IamUsername,
     [string]$OutputFile,
+    [switch]$FromEnvironment,
     [switch]$NoPush,
     [switch]$NoBrowser
 )
@@ -92,7 +93,11 @@ function Get-SubjectToken {
     if (!$Username) { $Username = Read-Host 'IAM username (from IAM users page)' }
     if (!$Domain -or !$Username) { throw 'Huawei Cloud account name and IAM username are required.' }
 
-    $password = Read-Secret 'IAM password (for the IAM user)'
+    if ($FromEnvironment -and $env:HUAWEI_IAM_PASSWORD) {
+        $password = $env:HUAWEI_IAM_PASSWORD
+    } else {
+        $password = Read-Secret 'IAM password (for the IAM user)'
+    }
     $body = @{
         auth = @{
             identity = @{

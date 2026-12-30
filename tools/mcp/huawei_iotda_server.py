@@ -184,4 +184,4 @@ def call_api(api: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    mcp.run(transport="stdio")\n
+    mcp.run(transport="stdio")
