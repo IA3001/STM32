@@ -246,6 +246,10 @@ function requestHandoff() {
   void submit({ action: 'request', request_id: crypto.randomUUID() })
 }
 
+function claimDispatcher() {
+  void submit({ action: 'claim_dispatcher' })
+}
+
 function driveAction(action: string, extra: Action = {}) {
   const lease = state.value?.lease_id
   if (!lease) return
@@ -333,7 +337,7 @@ onUnmounted(() => {
     <div v-if="pairing && visible" class="tablet-pin-panel" aria-label="平板驾驶码">
       <DrivePin :truck-id="truckId" :panel-id="panelId" />
     </div>
-    <p>自动驾驶不可用 · 仅支持人工交接</p>
+    <p>自动驾驶不可用 · 支持现场驾驶或大屏遥控</p>
     <p v-if="stopping" role="status">正在核对车端停车状态</p>
     <form v-else-if="!loggedIn && !pairing" class="driver-login" @submit.prevent="changeSession(true)">
       <label for="driver-token">驾控凭据</label>
@@ -360,12 +364,14 @@ onUnmounted(() => {
         · 左轮 {{ state.left }}% / 右轮 {{ state.right }}%</p>
       <p class="keyboard">孪生位置按左右轮回读估算，仅用于动作同步</p>
       <p v-if="state.owner === 'none' && !state.SafetyHold && state.status === 'none'">
-        现场人员在平板取得驾驶权后，调度员可申请交接。
+        {{ state.role === 'dispatcher' ? '车辆已停车锁定，调度员可直接取得远程控制权。' : '现场人员可在平板取得驾驶权。' }}
       </p>
       <p v-if="state.request_id && !canDrive">已请求，等待现场驾驶员确认</p>
       <div class="view-buttons">
         <button v-if="state.request_id" type="button" :disabled="busy"
           @click="submit({ action: 'cancel_request', request_id: state.request_id })">撤回申请</button>
+        <button v-else-if="state.role === 'dispatcher' && state.owner === 'none' && state.status === 'none'"
+          type="button" :disabled="busy || state.SafetyHold" @click="claimDispatcher">取得远程控制权</button>
         <button v-else-if="state.role === 'dispatcher' && state.owner === 'local'" type="button"
           :disabled="busy || state.status !== 'local' || state.SafetyHold" @click="requestHandoff">请求接管</button>
         <button v-if="canDrive" type="button" :disabled="busy || state.MotorArmed"

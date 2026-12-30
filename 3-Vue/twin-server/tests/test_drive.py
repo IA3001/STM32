@@ -136,6 +136,30 @@ def test_handoff_follows_park_then_grant_and_only_lease_holder_can_drive(tmp_pat
     assert TOKENS["local"] not in audit.read_text(encoding="utf-8")
 
 
+def test_dispatcher_can_claim_an_unowned_stopped_vehicle(tmp_path):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+
+    claim = send(client, "dispatcher", "claim_dispatcher")
+    assert claim.status_code == 200
+    assert claim.json()["owner"] == "dispatcher"
+    assert claim.json()["MotorArmed"] is False
+    lease = claim.json()["lease_id"]
+    assert lease
+
+    assert send(client, "dispatcher", "arm", lease_id=lease).status_code == 200
+    assert send(client, "dispatcher", "motion", lease_id=lease, throttle=30, steer=0,
+                duration_ms=300).status_code == 200
+    assert send(client, "local", "claim_local").status_code == 409
+
+
+def test_dispatcher_cannot_claim_a_local_owned_vehicle(tmp_path):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    assert send(client, "local", "claim_local").status_code == 200
+    assert send(client, "dispatcher", "claim_dispatcher").status_code == 409
+
+
 def test_live_drive_and_legacy_motion_have_no_actuation_in_mock(tmp_path):
     board = BoardFixture()
     audit = tmp_path / "audit.jsonl"

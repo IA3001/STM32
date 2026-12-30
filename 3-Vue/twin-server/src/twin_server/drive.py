@@ -452,9 +452,11 @@ class DriveController:
                 return self.release(lease, reply)
             return reply
 
-        if action == "claim_local":
-            if operator.role != "local":
-                raise ApiError("FORBIDDEN", "只有现场驾驶员可以请领现场控制权")
+        if action in ("claim_local", "claim_dispatcher"):
+            expected_role = "local" if action == "claim_local" else "dispatcher"
+            if operator.role != expected_role:
+                message = "只有现场驾驶员可以请领现场控制权" if expected_role == "local" else "只有调度员可以取得远程控制权"
+                raise ApiError("FORBIDDEN", message)
             return self.grant(operator.holder, operator.role, reply, starting)
 
         if action == "approve" and pending:
@@ -500,7 +502,7 @@ def validate_action(body: dict[str, Any]) -> str:
         expected.add("lease_id")
         if action == "motion":
             expected.update(("throttle", "steer"))
-    elif action not in ("claim_local", "stop", "reclaim_local", "clear_hold"):
+    elif action not in ("claim_local", "claim_dispatcher", "stop", "reclaim_local", "clear_hold"):
         raise validation_error("action", "未知驾控动作")
     allowed = expected | ({"duration_ms"} if action == "motion" else set())
     if not set(body) <= allowed or not expected <= set(body):
