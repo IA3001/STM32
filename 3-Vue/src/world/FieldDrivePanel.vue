@@ -363,15 +363,17 @@ onUnmounted(() => {
       <p>{{ state.SafetyHold ? '安全联锁' : state.MotorArmed ? '动力已解锁' : '动力已锁定' }}
         · 左轮 {{ state.left }}% / 右轮 {{ state.right }}%</p>
       <p class="keyboard">孪生位置按左右轮回读估算，仅用于动作同步</p>
-      <p v-if="state.owner === 'none' && !state.SafetyHold && state.status === 'none'">
-        {{ state.role === 'dispatcher' ? '车辆已停车锁定，调度员可直接取得远程控制权。' : '现场人员可在平板取得驾驶权。' }}
+      <p v-if="state.owner === 'none' && !state.SafetyHold && (state.status === 'none' || state.status === 'parking_unconfirmed')">
+        {{ state.status === 'parking_unconfirmed' ? '车辆停车回读尚未确认，确认后才能取得控制权。' : state.role === 'dispatcher' ? '车辆已停车锁定，调度员可直接取得远程控制权。' : '现场人员可在平板取得驾驶权。' }}
       </p>
       <p v-if="state.request_id && !canDrive">已请求，等待现场驾驶员确认</p>
       <div class="view-buttons">
         <button v-if="state.request_id" type="button" :disabled="busy"
           @click="submit({ action: 'cancel_request', request_id: state.request_id })">撤回申请</button>
-        <button v-else-if="state.role === 'dispatcher' && state.owner === 'none' && state.status === 'none'"
-          type="button" :disabled="busy || state.SafetyHold" @click="claimDispatcher">取得远程控制权</button>
+        <button v-else-if="state.role === 'dispatcher' && state.owner === 'none' && (state.status === 'none' || state.status === 'parking_unconfirmed')"
+          type="button" :disabled="busy || state.SafetyHold || state.status === 'parking_unconfirmed'"
+          :title="state.status === 'parking_unconfirmed' ? '等待车辆确认已停车' : undefined"
+          @click="claimDispatcher">{{ state.status === 'parking_unconfirmed' ? '取得远程控制权（等待停车确认）' : '取得远程控制权' }}</button>
         <button v-else-if="state.role === 'dispatcher' && state.owner === 'local'" type="button"
           :disabled="busy || state.status !== 'local' || state.SafetyHold" @click="requestHandoff">请求接管</button>
         <button v-if="canDrive" type="button" :disabled="busy || state.MotorArmed"
