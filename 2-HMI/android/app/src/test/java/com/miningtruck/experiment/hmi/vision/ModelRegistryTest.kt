@@ -17,4 +17,15 @@ class ModelRegistryTest {
         assertEquals("dms6_best.onnx", profile.assetFor(VisionScenario.DMS))
         assertTrue(UnifiedModelRegistry.validateScenarioAssets().isEmpty())
     }
+
+    @Test
+    fun `team two profile exposes trained helmet road user road hazard and fatigue assets`() {
+        val profile = UnifiedModelRegistry.teamTwo
+        assertEquals("helmet11.onnx", profile.modelsFor(VisionScenario.HELMET).single().asset)
+        assertEquals(
+            listOf("road_user11.onnx", "road_hazard11.onnx"),
+            profile.modelsFor(VisionScenario.ADAS).map { it.asset },
+        )
+        assertEquals("fatigue_yolo11_baseline_best.onnx", profile.modelsFor(VisionScenario.DMS).single().asset)
+    }
 }
