@@ -1,7 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$BuildDir,
-    [switch]$ManagedDrive
+    [string]$BuildDir
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,9 +13,7 @@ $configure = @(
     '-DCMAKE_BUILD_TYPE=MinSizeRel'
 )
 
-if ($ManagedDrive) {
-    $configure += '-DSMARTMINE_MANAGED_DRIVE=ON'
-}
+$configure += '-DSMARTMINE_MANAGED_DRIVE=ON'
 
 <# 已配置的构建目录会记录所用的生成器和编译器。 #>
 if (!(Test-Path -LiteralPath (Join-Path $paths.Build 'CMakeCache.txt'))) {

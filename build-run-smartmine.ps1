@@ -6,7 +6,6 @@ param(
     [string]$AndroidSdkDir,
     [ValidateSet('auto', 'mock', 'live')]
     [string]$TwinMode = 'auto',
-    [switch]$ManagedDrive,
     [switch]$SkipFlash,
     [switch]$NoCameraPermission,
     [switch]$NoPause
@@ -92,7 +91,6 @@ try {
     $resolvedBuildPath = Resolve-Path -LiteralPath $stm32BuildPath -ErrorAction SilentlyContinue
     if ($resolvedBuildPath) { $stm32BuildPath = $resolvedBuildPath.Path }
     $stm32BuildParameters = @{ BuildDir = $stm32BuildPath }
-    if ($ManagedDrive) { $stm32BuildParameters.ManagedDrive = $true }
     Invoke-CheckedScript -Label "构建 1-STM32（$stm32BuildPath）" -ScriptPath (Join-Path $stm32Root 'build.ps1') -Parameters $stm32BuildParameters
 
     if (!$SkipFlash) {

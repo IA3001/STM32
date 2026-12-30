@@ -80,9 +80,9 @@ notepad .\include\deployment_config.local.h
 
 ## 5. 构建要烧录的固件
 
-### 默认固件
+### 默认受控驾驶固件
 
-固件的 CAN 使用 500 kbit/s 正常模式，可直接应答 USB-CAN。产物在 `build/`。
+固件的 CAN 使用 500 kbit/s 正常模式，可直接应答 USB-CAN。构建入口强制启用受控驾驶、TLS MQTT 和驾驶租约，普通台架固件不再生成。产物在 `build/`。
 
 ```powershell
 .\build.ps1
