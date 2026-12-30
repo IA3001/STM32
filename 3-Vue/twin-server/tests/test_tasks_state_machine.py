@@ -28,6 +28,8 @@ def test_dispatch_haul_task_starts_in_to_load(twin):
     assert task["status"] == "TO_LOAD"
     assert task["held_from"] is None
     assert task["duration_s"] is None
+    assert task["dwell_s"] == 3
+    assert task["dwell_until"] is None
     assert task["created_at"] == task["updated_at"]
     assert task["history"] == [
         {"status": "TO_LOAD", "at": task["created_at"], "event": "dispatch"}
@@ -387,3 +389,212 @@ def test_release_without_safety_hold_is_conflict_and_reset_while_hold_is_conflic
     blocked = twin.post(f"/api/v1/tasks/{task_id}/reset", json={})
     assert blocked.status_code == 409
     assert blocked.json()["error"]["code"] == "CONFLICT"
+
+
+def _record_backend_commands(twin, monkeypatch):
+    backend = twin.app.state.service.backend
+    calls = []
+    original = backend.send_command
+
+    def spy(truck_id, command_name, paras, now):
+        calls.append((truck_id, command_name, dict(paras)))
+        return original(truck_id, command_name, paras, now)
+
+    monkeypatch.setattr(backend, "send_command", spy)
+    return calls
+
+
+def _idle_commands(calls, truck_id="DEMO-01"):
+    return [
+        call for call in calls
+        if call[0] == truck_id and call[1] == "ActuatorAction"
+        and call[2] == {"mode": "IDLE", "alarm": False}
+    ]
+
+
+def test_mock_dwell_validation_accepts_only_supported_combinations(twin):
+    for value in (True, False, 0, 5, 16, "15", 15.0):
+        response = _dispatch(twin, mock_dwell_s=value)
+        assert response.status_code == 400, value
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    for truck_id, task_type in (
+        ("SIM-02", "HAUL"),
+        ("DEMO-01", "INSPECT"),
+        ("SIM-02", "INSPECT"),
+    ):
+        response = _dispatch(twin, truck_id=truck_id, task_type=task_type, mock_dwell_s=15)
+        assert response.status_code == 400, (truck_id, task_type)
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    assert twin.get("/api/v1/tasks").json()["tasks"] == []
+
+
+def test_mock_dwell_dispatch_fields_and_expected_mode_header(twin):
+    first = _dispatch(twin, mock_dwell_s=15).json()
+    assert first["dwell_s"] == 15
+    assert first["dwell_until"] is None
+    twin.post(f"/api/v1/tasks/{first['task_id']}/reset", json={})
+
+    second = _dispatch(twin, mock_dwell_s=3).json()
+    assert second["dwell_s"] == 3
+    assert second["dwell_until"] is None
+    twin.post(f"/api/v1/tasks/{second['task_id']}/reset", json={})
+
+    mismatch = twin.post(
+        "/api/v1/tasks",
+        json={"truck_id": "DEMO-01", "task_type": "HAUL", "mock_dwell_s": 15},
+        headers={"X-SmartMine-Expected-Mode": "live"},
+    )
+    assert mismatch.status_code == 409
+    assert mismatch.json()["error"]["code"] == "CONFLICT"
+    assert mismatch.json()["error"]["details"] == {"expected_mode": "live", "actual_mode": "mock"}
+
+    omitted = _dispatch(twin).json()
+    assert omitted["dwell_s"] == 3
+    assert omitted["dwell_until"] is None
+
+
+def test_mock_dwell_15s_uses_server_time_and_single_idle_at_deadline(twin, monkeypatch):
+    task = _dispatch(twin, mock_dwell_s=15).json()
+    calls = _record_backend_commands(twin, monkeypatch)
+    twin.clock.advance(5.0)
+
+    entered = twin.post(
+        "/api/v1/trucks/DEMO-01/geofence-events",
+        json={"zone": "LOAD_ZONE", "event": "enter", "at": "2026-12-26T12:00:30.000Z"},
+    )
+    assert entered.status_code == 200
+    loading = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    assert loading["status"] == "LOADING"
+    assert loading["dwell_s"] == 15
+    # 服务收到 enter 时是 12:00:05；客户端场景时间 12:00:30 不参与联演计时。
+    assert loading["dwell_until"] == "2026-12-26T12:00:20.000Z"
+
+    again = twin.post(
+        "/api/v1/trucks/DEMO-01/geofence-events",
+        json={"zone": "LOAD_ZONE", "event": "enter", "at": "2026-12-26T12:00:31.000Z"},
+    )
+    assert again.status_code == 200
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["dwell_until"] == "2026-12-26T12:00:20.000Z"
+
+    twin.clock.advance(14.999)
+    twin.app.state.service.tick()
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["status"] == "LOADING"
+
+    twin.clock.advance(0.001)
+    twin.app.state.service.tick()
+    done = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    assert done["status"] == "HAULING"
+    assert done["dwell_until"] is None
+    assert done["history"][-1] == {
+        "status": "HAULING",
+        "at": "2026-12-26T12:00:20.000Z",
+        "event": "loading done",
+    }
+
+    twin.app.state.service.tick()
+    assert len(_idle_commands(calls)) == 1
+
+
+def test_default_3s_dwell_keeps_scene_time_and_single_idle(twin, monkeypatch):
+    task = _dispatch(twin).json()
+    calls = _record_backend_commands(twin, monkeypatch)
+
+    _geofence(twin, "LOAD_ZONE", "enter", "2026-12-26T12:00:30.000Z")
+    loading = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    assert loading["status"] == "LOADING"
+    assert loading["dwell_s"] == 3
+    assert loading["dwell_until"] == "2026-12-26T12:00:33.000Z"
+
+    twin.clock.advance(2.999)
+    twin.app.state.service.tick()
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["status"] == "LOADING"
+
+    twin.clock.advance(0.001)
+    twin.app.state.service.tick()
+    done = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    assert done["status"] == "HAULING"
+    assert done["dwell_until"] is None
+    twin.app.state.service.tick()
+    assert len(_idle_commands(calls)) == 1
+
+
+def test_mock_dwell_expiry_and_geofence_exit_at_same_instant_emit_one_idle(twin, monkeypatch):
+    task = _dispatch(twin, mock_dwell_s=15).json()
+    calls = _record_backend_commands(twin, monkeypatch)
+    _geofence(twin, "LOAD_ZONE", "enter", "2026-12-26T12:00:00.000Z")
+
+    twin.clock.advance(15.0)
+    exited = _geofence(twin, "LOAD_ZONE", "exit", "2026-12-26T12:00:15.000Z")
+    assert exited.status_code == 200
+    assert exited.json()["task_status"] == "HAULING"
+    assert exited.json()["commands"] == []
+    twin.app.state.service.tick()
+
+    done = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    assert done["status"] == "HAULING"
+    assert done["dwell_until"] is None
+    assert len(_idle_commands(calls)) == 1
+
+
+def test_mock_dwell_early_exit_and_reset_clear_deadline_without_late_idle(twin, monkeypatch):
+    task = _dispatch(twin, mock_dwell_s=15).json()
+    calls = _record_backend_commands(twin, monkeypatch)
+    twin.clock.advance(1.0)
+    twin.post(
+        "/api/v1/trucks/DEMO-01/geofence-events",
+        json={"zone": "LOAD_ZONE", "event": "enter", "at": "2026-12-26T12:00:01.000Z"},
+    )
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["dwell_until"] == "2026-12-26T12:00:16.000Z"
+
+    twin.clock.advance(5.0)
+    twin.post(
+        "/api/v1/trucks/DEMO-01/geofence-events",
+        json={"zone": "LOAD_ZONE", "event": "exit", "at": "2026-12-26T12:00:06.000Z"},
+    )
+    left = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    assert left["status"] == "TO_LOAD"
+    assert left["dwell_until"] is None
+    assert len(_idle_commands(calls)) == 1
+
+    twin.clock.advance(20.0)
+    twin.app.state.service.tick()
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["status"] == "TO_LOAD"
+    assert len(_idle_commands(calls)) == 1
+
+    twin.post(
+        "/api/v1/trucks/DEMO-01/geofence-events",
+        json={"zone": "LOAD_ZONE", "event": "enter", "at": "2026-12-26T12:00:26.000Z"},
+    )
+    twin.clock.advance(2.0)
+    twin.app.state.service.tick()
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["status"] == "LOADING"
+    reset = twin.post(f"/api/v1/tasks/{task['task_id']}/reset", json={})
+    assert reset.status_code == 200
+    assert reset.json()["status"] == "IDLE"
+    assert reset.json()["dwell_until"] is None
+    assert len(_idle_commands(calls)) == 2
+
+    twin.clock.advance(20.0)
+    twin.app.state.service.tick()
+    assert twin.get(f"/api/v1/tasks/{task['task_id']}").json()["status"] == "IDLE"
+    assert len(_idle_commands(calls)) == 2
+
+
+def test_mock_dwell_fields_are_shared_by_task_list_fleet_and_heartbeat(twin):
+    task = _dispatch(twin, mock_dwell_s=15).json()
+    _geofence(twin, "LOAD_ZONE", "enter", "2026-12-26T12:00:00.000Z")
+    expected = "2026-12-26T12:00:15.000Z"
+
+    fetched = twin.get(f"/api/v1/tasks/{task['task_id']}").json()
+    listed = twin.get("/api/v1/tasks", params={"truck_id": "DEMO-01"}).json()["tasks"][0]
+    fleet_task = twin.get("/api/v1/fleet").json()["trucks"][0]["task"]
+    heartbeat = twin.post("/api/v1/trucks/DEMO-01/heartbeat", json={})
+    assert heartbeat.status_code == 200
+    heartbeat_task = heartbeat.json()["task"]
+
+    for body in (fetched, listed, fleet_task, heartbeat_task):
+        assert body["task_id"] == task["task_id"]
+        assert body["dwell_s"] == 15
+        assert body["dwell_until"] == expected

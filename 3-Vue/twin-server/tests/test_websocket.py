@@ -70,6 +70,30 @@ def test_dispatch_and_geofence_emit_task_update_with_monotonic_seq(ws_twin):
         assert loading["seq"] > dispatched["seq"]
 
 
+def test_task_update_carries_mock_dwell_deadline(ws_twin):
+    client, _, _ = ws_twin
+    with client.websocket_connect("/api/v1/ws") as ws:
+        ws.receive_json()
+        created = client.post(
+            "/api/v1/tasks",
+            json={"truck_id": "DEMO-01", "task_type": "HAUL", "mock_dwell_s": 15},
+        ).json()
+        dispatched = _recv_type(ws, "task.update")
+        task = dispatched["data"]["task"]
+        assert task["task_id"] == created["task_id"]
+        assert task["dwell_s"] == 15
+        assert task["dwell_until"] is None
+
+        client.post(
+            "/api/v1/trucks/DEMO-01/geofence-events",
+            json={"zone": "LOAD_ZONE", "event": "enter", "at": "2026-12-26T12:00:00.000Z"},
+        )
+        loading = _recv_type(ws, "task.update")
+        assert loading["data"]["task"]["status"] == "LOADING"
+        assert loading["data"]["task"]["dwell_s"] == 15
+        assert loading["data"]["task"]["dwell_until"] == "2026-12-26T12:00:15.000Z"
+
+
 def test_detection_event_emits_alert_and_task_update(ws_twin):
     client, _, _ = ws_twin
     event = {

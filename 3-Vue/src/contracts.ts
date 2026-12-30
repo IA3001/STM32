@@ -86,6 +86,8 @@ export interface Task {
   updated_at: string
   held_from: TaskStatus | null
   duration_s: number | null
+  dwell_s?: number | null
+  dwell_until?: string | null
   history: TaskHistoryEntry[]
 }
 

@@ -98,6 +98,9 @@ class Task:
     inspect_deadline: datetime | None = None
     inspect_remaining_s: float | None = None
     seq: int = 0
+    mock_dwell_s: int | None = None
+    dwell_s: int | None = None
+    dwell_until: datetime | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -109,6 +112,8 @@ class Task:
             "updated_at": format_iso(self.updated_at),
             "held_from": self.held_from,
             "duration_s": self.duration_s,
+            "dwell_s": self.dwell_s,
+            "dwell_until": format_iso(self.dwell_until) if self.dwell_until is not None else None,
             "history": [
                 {"status": entry["status"], "at": format_iso(entry["at"]), "event": entry["event"]}
                 for entry in self.history
@@ -214,16 +219,57 @@ class Service:
         task.updated_at = at
         task.history.append({"status": status, "at": at, "event": event})
 
+    @staticmethod
+    def _set_dwell(truck: TruckState, zone: str, deadline: datetime) -> None:
+        truck.dwell_zone = zone
+        truck.dwell_deadline = deadline
+        if truck.task is not None:
+            truck.task.dwell_until = deadline
+
+    @staticmethod
+    def _clear_dwell(truck: TruckState) -> None:
+        truck.dwell_zone = None
+        truck.dwell_deadline = None
+        if truck.task is not None:
+            truck.task.dwell_until = None
+
     def dispatch(
-        self, truck_id: str, task_type: str, duration_s: int | None, *, event: str = "dispatch"
+        self,
+        truck_id: str,
+        task_type: str,
+        duration_s: int | None,
+        *,
+        event: str = "dispatch",
+        mock_dwell_s: int | None = None,
     ) -> dict[str, Any]:
         with self.lock:
             now = self.clock.now()
-            return self._dispatch_locked(truck_id, task_type, duration_s, event=event, now=now)
+            return self._dispatch_locked(
+                truck_id,
+                task_type,
+                duration_s,
+                event=event,
+                now=now,
+                mock_dwell_s=mock_dwell_s,
+            )
 
     def _dispatch_locked(
-        self, truck_id: str, task_type: str, duration_s: int | None, *, event: str, now: datetime
+        self,
+        truck_id: str,
+        task_type: str,
+        duration_s: int | None,
+        *,
+        event: str,
+        now: datetime,
+        mock_dwell_s: int | None = None,
     ) -> dict[str, Any]:
+        if mock_dwell_s is not None:
+            if self.mode != "mock":
+                raise ApiError("CONFLICT", "mock_dwell_s 仅 Mock 模式可用", {"actual_mode": self.mode})
+            if type(mock_dwell_s) is not int or mock_dwell_s not in (3, 15):
+                raise validation_error("mock_dwell_s", "必须是整数 3 或 15")
+            if truck_id != "DEMO-01" or task_type != "HAUL":
+                raise validation_error("mock_dwell_s", "仅 DEMO-01 的 HAUL 任务可用")
         truck = self.trucks[truck_id]
         if truck.task is not None and truck.task.status in RUNNING_STATES + ("SAFETY_HOLD",):
             raise ApiError(
@@ -240,15 +286,18 @@ class Service:
             created_at=now,
             updated_at=now,
             duration_s=duration_s if task_type == "INSPECT" else None,
+            dwell_s=(mock_dwell_s if mock_dwell_s is not None else int(DWELL_S))
+            if task_type == "HAUL"
+            else None,
             history=[{"status": status, "at": now, "event": event}],
             inspect_deadline=now + timedelta(seconds=duration_s)
             if task_type == "INSPECT" and duration_s is not None
             else None,
             seq=self._task_seq,
+            mock_dwell_s=mock_dwell_s,
         )
         truck.task = task
-        truck.dwell_zone = None
-        truck.dwell_deadline = None
+        self._clear_dwell(truck)
         self._tasks.append(task)
         self.emit_task_update(task)
         return task.to_dict()
@@ -290,8 +339,7 @@ class Service:
                 self._append_status(task, "IDLE", "reset", now, held_from=None)
                 task.inspect_deadline = None
                 task.inspect_remaining_s = None
-                truck.dwell_zone = None
-                truck.dwell_deadline = None
+                self._clear_dwell(truck)
                 self.emit_task_update(task)
             self._run_command(truck, "ActuatorAction", {"mode": "IDLE", "alarm": False}, now)
             return task.to_dict()
@@ -327,11 +375,13 @@ class Service:
                 target = "IDLE"
             self._append_status(task, target, "release", now, held_from=None)
             if restart_dwell is not None:
-                truck.dwell_zone = restart_dwell
-                truck.dwell_deadline = now + timedelta(seconds=DWELL_S)
+                self._set_dwell(
+                    truck,
+                    restart_dwell,
+                    now + timedelta(seconds=task.dwell_s if task.dwell_s is not None else int(DWELL_S)),
+                )
             else:
-                truck.dwell_zone = None
-                truck.dwell_deadline = None
+                self._clear_dwell(truck)
             if task.task_type == "INSPECT" and target == "HAULING":
                 remaining = task.inspect_remaining_s if task.inspect_remaining_s is not None else 0.0
                 task.inspect_deadline = now + timedelta(seconds=remaining)
@@ -376,8 +426,7 @@ class Service:
             if task.task_type == "INSPECT" and task.inspect_deadline is not None:
                 task.inspect_remaining_s = max(0.0, (task.inspect_deadline - now).total_seconds())
             self._append_status(task, "SAFETY_HOLD", event, now, held_from=held_from)
-            truck.dwell_zone = None
-            truck.dwell_deadline = None
+            self._clear_dwell(truck)
             self.emit_task_update(task)
             # 进入 SAFETY_HOLD 后先锁死（上一条 CarEnable），再让车端进入告警
             self._run_command(truck, "ActuatorAction", {"mode": "ALARM", "alarm": True}, now)
@@ -405,8 +454,7 @@ class Service:
                     now,
                     held_from=task.status,
                 )
-                truck.dwell_zone = None
-                truck.dwell_deadline = None
+                self._clear_dwell(truck)
                 self.emit_task_update(task)
             commands = []
             for command_name, paras in (
@@ -476,20 +524,18 @@ class Service:
         return outcome
 
     def _settle_dwell(self, truck: TruckState, moment: datetime, timestamp: datetime) -> None:
-        """停留满 3 s 就推进任务；命令在推进时下发，但不随围栏响应返回。"""
+        """停留满任务的 dwell_s 就推进任务；命令在推进时下发，但不随围栏响应返回。"""
         task = truck.task
         if task is None or truck.dwell_deadline is None or moment < truck.dwell_deadline:
             return
         if task.status == "LOADING" and truck.dwell_zone == "LOAD_ZONE" and "LOAD_ZONE" in truck.zones:
-            truck.dwell_zone = None
-            truck.dwell_deadline = None
             self._append_status(task, "HAULING", "loading done", timestamp)
+            self._clear_dwell(truck)
             self.emit_task_update(task)
             self._run_command(truck, "ActuatorAction", {"mode": "IDLE", "alarm": False}, timestamp)
         elif task.status == "DUMPING" and truck.dwell_zone == "DUMP_ZONE" and "DUMP_ZONE" in truck.zones:
-            truck.dwell_zone = None
-            truck.dwell_deadline = None
             self._append_status(task, "COMPLETED", "dumping done", timestamp)
+            self._clear_dwell(truck)
             self.emit_task_update(task)
             self._run_command(truck, "ActuatorAction", {"mode": "IDLE", "alarm": False}, timestamp)
 
@@ -497,8 +543,12 @@ class Service:
         with self.lock:
             now = self.clock.now()
             truck = self.trucks[truck_id]
+            task = truck.task
             if truck.dwell_deadline is not None:
-                self._settle_dwell(truck, at, truck.dwell_deadline)
+                # Explicit mock trial tasks use server receipt time. Normal tasks
+                # keep the original browser scene-time semantics.
+                settle_moment = now if task is not None and task.mock_dwell_s is not None else at
+                self._settle_dwell(truck, settle_moment, truck.dwell_deadline)
             task = truck.task
             commands: list[dict[str, Any]] = []
             is_enter = action == "enter"
@@ -555,11 +605,11 @@ class Service:
                     new_status, history_event, mode, dwell_zone = transition
                     self._append_status(task, new_status, history_event, at)
                     if dwell_zone is not None:
-                        truck.dwell_zone = dwell_zone
-                        truck.dwell_deadline = at + timedelta(seconds=DWELL_S)
+                        start = now if task.mock_dwell_s is not None else at
+                        duration_s = task.dwell_s if task.dwell_s is not None else int(DWELL_S)
+                        self._set_dwell(truck, dwell_zone, start + timedelta(seconds=duration_s))
                     else:
-                        truck.dwell_zone = None
-                        truck.dwell_deadline = None
+                        self._clear_dwell(truck)
                     self.emit_task_update(task)
                     paras = {"mode": mode, "alarm": False}
                     outcome = self._run_command(truck, "ActuatorAction", paras, now)
@@ -764,8 +814,7 @@ class Service:
                 due = task.updated_at + timedelta(seconds=wait)
                 if now >= due:
                     self._append_status(task, next_status, event, due)
-                    truck.dwell_zone = None
-                    truck.dwell_deadline = None
+                    self._clear_dwell(truck)
                     self.emit_task_update(task)
                     self._run_command(truck, "ActuatorAction", {"mode": mode, "alarm": False}, due)
                 return

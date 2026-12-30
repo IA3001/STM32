@@ -738,7 +738,7 @@ STM32 只对已进入命令执行入口的结果和本地安全状态发声。�
 - mock 和 live 两种模式的端点、字段和状态码完全相同，差别只在遥测从哪来、命令是否真的到达实车。`mode` 字段出现在 `health` 和 `fleet` 的响应里。
 - 普通接口仅在本机或可信局域网内使用，401 和 403 来自 IoTDA 上游。实车驾控接口另行校验 HTTPS 和操作员身份，见 [11](#11-错误码表)。
 
-Vue 开放矿区的模拟告警和场景围栏请求在 [6.5](#65-ai-检测事件上报-post-apiv1truckstruck_idevents) 和 [6.6](#66-围栏事件上报-post-apiv1truckstruck_idgeofence-events) 附带请求头 `X-SmartMine-Expected-Mode: mock`。孪生服务校验其值等于当前模式，模式不匹配时在记录事件或下发命令前返回 `409 CONFLICT`，`error.details` 包含 `expected_mode` 和 `actual_mode`。请求头可选，现有车机和现场事件客户端可继续使用原请求。
+Vue 开放矿区的模拟告警、场景围栏请求，以及携带 `mock_dwell_s` 的 Mock 联演派单，附带请求头 `X-SmartMine-Expected-Mode: mock`。孪生服务校验其值等于当前模式，模式不匹配时在记录事件、派单或下发命令前返回 `409 CONFLICT`，`error.details` 包含 `expected_mode` 和 `actual_mode`。请求头可选；携带 `mock_dwell_s` 时，只有 Mock 模式的 DEMO-01 HAUL 任务接受该字段，live 模式或参数不符时不会创建任务。现有车机、现场事件和普通派单客户端可继续使用原请求。
 
 ### 6.2 端点清单
 
@@ -787,6 +787,8 @@ Android 每 5 s 上报一次，服务端超过 15 s 没收到就把该车标记�
 ```json
 {"server_time":"2026-12-26T12:00:00.120Z","truck_id":"DEMO-01","task":{"task_id":"t-20261226-0007","truck_id":"DEMO-01","task_type":"HAUL","status":"LOADING","created_at":"2026-12-26T11:58:00.000Z","updated_at":"2026-12-26T12:00:00.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T11:58:00.000Z","event":"dispatch"},{"status":"LOADING","at":"2026-12-26T12:00:00.000Z","event":"enter LOAD_ZONE"}]}}
 ```
+
+响应中的 `task` 与 [7.1](#71-任务对象) 的任务对象一致，包含可选字段 `dwell_s` 和 `dwell_until`；上面的历史样例为便于阅读只保留了原有字段。
 
 没有任务时 `task` 为 `null`：
 
@@ -838,7 +840,7 @@ Android 每 5 s 上报一次，服务端超过 15 s 没收到就把该车标记�
 
 Vue 判定车辆进入或离开围栏后上报，服务端按 [8](#8-电子围栏与命中策略) 处理。`zones` 是服务端记录的该车当前所在的全部围栏，按进入的先后排列：`enter` 把围栏加进去，`exit` 移出去。重复的 `enter` 或没有对应 `enter` 的 `exit` 被忽略，返回 200，`commands` 为空数组。`position` 是矿区场景的米制坐标，可省略。
 
-`commands` 按先策略、后执行器的顺序排列：进出矿洞暗区、坡道限速区时，服务端按 [8](#8-电子围栏与命中策略) 改写该车当前策略里的一项，和上一次下发的不同才下发一条 `EdgePolicy`；任务状态因这次进出而变化时，再下发对应的 `ActuatorAction`。停留计时由服务端执行：进入装卸位起满 3 s 且车仍在里面，任务就推进并下发 `ActuatorAction{mode:"IDLE",alarm:false}`，这一条不随围栏响应返回，大屏通过 WebSocket 的 `task.update` 得知。
+`commands` 按先策略、后执行器的顺序排列：进出矿洞暗区、坡道限速区时，服务端按 [8](#8-电子围栏与命中策略) 改写该车当前策略里的一项，和上一次下发的不同才下发一条 `EdgePolicy`；任务状态因这次进出而变化时，再下发对应的 `ActuatorAction`。停留计时由服务端执行：进入装卸位后，车仍在里面且停留满该任务的 `dwell_s`，任务就推进并下发 `ActuatorAction{mode:"IDLE",alarm:false}`，这一条不随围栏响应返回，大屏通过 WebSocket 的 `task.update` 得知。默认任务 `dwell_s=3`，期限从上报的 `at` 起算；显式 `mock_dwell_s` 的 Mock 联演任务 `dwell_s` 为 3 或 15，期限从服务收到 enter 的服务器时刻起算，客户端 `at` 仍保留在 history 中供对照。进入时写入 `dwell_until`，重复 enter 不改变期限；提前离开、联锁、复位或完成时清空。
 
 下面是 `DEMO-01` 一次运石任务的连续上报，起点是任务刚派发（`TO_LOAD`），车不在任何围栏里。车辆的基础策略默认全开、限速 100（见 [4.2](#42-边缘自治默认参数)），自动前照灯本来就是开的。为了看出矿洞暗区进出时的恢复，这段样例假设调度员事先通过 [6.14](#614-控制代理-post-apiv1control-proxy) 下发过下面这条命令，把自动前照灯关掉了：
 
@@ -995,15 +997,16 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 | `truck_id` | string | 是 | `DEMO-01` 或 `SIM-02` |
 | `task_type` | enum | 是 | `HAUL` 运石，走完整循环；`INSPECT` 巡检，直接进入巡航 |
 | `duration_s` | int | 否 | 仅 `INSPECT` 使用，巡检时长，10..3600，默认 60 |
+| `mock_dwell_s` | int | 否 | 仅 Mock、`DEMO-01`、`HAUL` 使用，只能是整数 3 或 15；显式传入时停留下限从服务收到 enter 的时刻计时 |
 
-派车不会解锁动力，也不会向车端下发命令。该车已有未结束的任务（含 `SAFETY_HOLD`）时返回 409 `CONFLICT`。
+派车不会解锁动力，也不会向车端下发命令。该车已有未结束的任务（含 `SAFETY_HOLD`）时返回 409 `CONFLICT`。`mock_dwell_s` 省略时保持原有 3 s 和场景时间语义；显式传入时必须同时携带 `X-SmartMine-Expected-Mode: mock`，否则返回 409。布尔值、3/15 之外的值、巡检任务、非 DEMO-01 车辆返回 400 `VALIDATION_ERROR`；live 模式误传该字段或车辆已有活跃任务返回 409 `CONFLICT`，且不会创建任务或下发设备命令。
 
 ```json
 {"truck_id":"DEMO-01","task_type":"HAUL"}
 ```
 
 ```json
-{"task_id":"t-20261226-0007","truck_id":"DEMO-01","task_type":"HAUL","status":"TO_LOAD","created_at":"2026-12-26T11:58:00.000Z","updated_at":"2026-12-26T11:58:00.000Z","held_from":null,"duration_s":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T11:58:00.000Z","event":"dispatch"}]}
+{"task_id":"t-20261226-0007","truck_id":"DEMO-01","task_type":"HAUL","status":"TO_LOAD","created_at":"2026-12-26T11:58:00.000Z","updated_at":"2026-12-26T11:58:00.000Z","held_from":null,"duration_s":null,"dwell_s":3,"dwell_until":null,"history":[{"status":"TO_LOAD","at":"2026-12-26T11:58:00.000Z","event":"dispatch"}]}
 ```
 
 ```json
@@ -1011,10 +1014,12 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 ```
 
 ```json
-{"task_id":"t-20261226-0009","truck_id":"DEMO-01","task_type":"INSPECT","status":"HAULING","created_at":"2026-12-26T12:10:00.000Z","updated_at":"2026-12-26T12:10:00.000Z","held_from":null,"duration_s":60,"history":[{"status":"HAULING","at":"2026-12-26T12:10:00.000Z","event":"dispatch"}]}
+{"task_id":"t-20261226-0009","truck_id":"DEMO-01","task_type":"INSPECT","status":"HAULING","created_at":"2026-12-26T12:10:00.000Z","updated_at":"2026-12-26T12:10:00.000Z","held_from":null,"duration_s":60,"dwell_s":null,"dwell_until":null,"history":[{"status":"HAULING","at":"2026-12-26T12:10:00.000Z","event":"dispatch"}]}
 ```
 
 巡检任务不响应装料位和卸料位的进出，`duration_s` 到时进入 `COMPLETED`。
+
+派发时 `dwell_s` 为停留时长（HAUL 普通任务为 3，显式 Mock 联演为 3 或 15；INSPECT 为 `null`），`dwell_until` 为 `null`。进入装卸位开始计时后，`dwell_until` 为该次停留的 UTC 毫秒截止时刻；离开、联锁、复位或完成后恢复 `null`。例如显式 15 秒任务在 `12:00:00.000Z` 收到 enter 时，`dwell_until` 为 `12:00:15.000Z`。
 
 ### 6.11 任务列表与查询 `GET /api/v1/tasks`、`GET /api/v1/tasks/{task_id}`
 
@@ -1091,7 +1096,11 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 | `created_at`、`updated_at` | string | 创建时间、最近一次状态变化时间 |
 | `held_from` | string 或 null | 处于 `SAFETY_HOLD` 时记录要恢复的阶段 |
 | `duration_s` | int 或 null | 仅巡检任务 |
+| `dwell_s` | int 或 null | HAUL 装卸停留时长：普通任务为 3，显式 Mock 联演为 3 或 15；INSPECT 为 null |
+| `dwell_until` | string 或 null | 装卸停留的 UTC 毫秒截止时刻；仅在 LOADING/DUMPING 的停留计时中非 null |
 | `history` | array | 按时间排列的 `{"status","at","event"}`，每次状态变化追加一项 |
+
+任务列表、心跳 `task`、`GET /api/v1/fleet` 的 `trucks[].task` 和 WebSocket `task.update` 共用这里的完整任务对象，包含 `dwell_s` 与 `dwell_until`。显式 `mock_dwell_s` 的 Mock 联演任务按服务器收到 enter 的时刻开始计时；省略该字段的普通任务仍按客户端上报的 `at` 计时，保持原场景时间兼容性。重复 enter 不改变已经写入的 `dwell_until`。
 
 `TO_LOAD`、`LOADING`、`HAULING`、`DUMPING` 合称运行态。
 
@@ -1102,11 +1111,11 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 | IDLE、COMPLETED | dispatch（HAUL） | TO_LOAD | 派发运石任务 |
 | IDLE、COMPLETED | dispatch（INSPECT） | HAULING | 巡检直接进入巡航 |
 | TO_LOAD | 进入 LOAD_ZONE | LOADING | 装料开始，下发 `ActuatorAction{mode:"LOAD"}` |
-| LOADING | 装料完成：在 LOAD_ZONE 停留满 3 s | HAULING | 满 3 s 的那一刻下发 `ActuatorAction{mode:"IDLE",alarm:false}` |
-| LOADING | 未满 3 s 就离开 LOAD_ZONE | TO_LOAD | 需要重新进入装料位，下发 `ActuatorAction{mode:"IDLE",alarm:false}` 停止装料 |
+| LOADING | 装料完成：在 LOAD_ZONE 停留满该任务 `dwell_s`（默认 3 s，Mock 联演可显式 15 s） | HAULING | 满 `dwell_s` 的那一刻下发 `ActuatorAction{mode:"IDLE",alarm:false}` |
+| LOADING | 未满 `dwell_s` 就离开 LOAD_ZONE | TO_LOAD | 需要重新进入装料位，下发 `ActuatorAction{mode:"IDLE",alarm:false}` 停止装料 |
 | HAULING | 进入 DUMP_ZONE（运石任务） | DUMPING | 卸料开始，下发 `ActuatorAction{mode:"DUMP"}` |
-| DUMPING | 卸料完成：在 DUMP_ZONE 停留满 3 s | COMPLETED | 满 3 s 的那一刻下发 `ActuatorAction{mode:"IDLE",alarm:false}` |
-| DUMPING | 未满 3 s 就离开 DUMP_ZONE | HAULING | 需要重新进入卸料位，下发 `ActuatorAction{mode:"IDLE",alarm:false}` 停止卸料 |
+| DUMPING | 卸料完成：在 DUMP_ZONE 停留满该任务 `dwell_s`（默认 3 s，Mock 联演可显式 15 s） | COMPLETED | 满 `dwell_s` 的那一刻下发 `ActuatorAction{mode:"IDLE",alarm:false}` |
+| DUMPING | 未满 `dwell_s` 就离开 DUMP_ZONE | HAULING | 需要重新进入卸料位，下发 `ActuatorAction{mode:"IDLE",alarm:false}` 停止卸料 |
 | HAULING | 巡检任务的 `duration_s` 到时 | COMPLETED | 只适用于巡检 |
 | TO_LOAD、LOADING、HAULING、DUMPING | 收到 HIGH 或 CRITICAL 的 DetectionEvent | SAFETY_HOLD | 记录 `held_from`，下发锁死与告警 |
 | TO_LOAD、LOADING、HAULING、DUMPING | 控制代理下发 `CarEnable{armed:false}`（急停） | SAFETY_HOLD | 同上 |
@@ -1128,7 +1137,7 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 [{"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"IDLE","alarm":false}}]
 ```
 
-`held_from` 是 `LOADING` 或 `DUMPING`、而车已经不在对应装卸位时，解除后回到前一步（`TO_LOAD` 或 `HAULING`）；仍留在装卸位时回到装卸中，停留时间从解除时刻重新计 3 s。
+`held_from` 是 `LOADING` 或 `DUMPING`、而车已经不在对应装卸位时，解除后回到前一步（`TO_LOAD` 或 `HAULING`）；仍留在装卸位时回到装卸中，停留时间从解除时刻按该任务的 `dwell_s` 重新计满。联锁和复位立即取消当前截止点；解除或离位后旧期限不能补触发完成。
 
 车在 `SAFETY_HOLD` 期间，围栏命中只更新 `zones`，不推进任务，也不下发任何车端命令，避免 `ActuatorAction` 的 `LOAD` 把车端联锁清掉。服务端保存的基础策略同样不动；安全解除时按最新 `zones` 恢复或重算并确认生效策略，再发送清除联锁命令。策略失败时不发送清除命令；若策略已确认但清除失败，已确认策略保持生效，任务仍联锁。例如 6.11 里处于 `SAFETY_HOLD` 的任务 `t-20261226-0008`，车在 12:03:40 驶入矿洞暗区：
 
@@ -1140,7 +1149,7 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 {"accepted":true,"truck_id":"DEMO-01","zones":["DARK_ZONE"],"task_status":"SAFETY_HOLD","commands":[]}
 ```
 
-mock 模式下 `SIM-02` 由服务端自动循环作业：派发后在 `TO_LOAD` 停 2 s、`LOADING` 停 3 s、`HAULING` 停 5 s、`DUMPING` 停 3 s，进入 `COMPLETED` 后 5 s 自动复位并重新派车。Vue 也可以对 `SIM-02` 派车或复位。
+mock 模式下 `SIM-02` 由服务端自动循环作业：派发后在 `TO_LOAD` 停 2 s、`LOADING` 停 3 s、`HAULING` 停 5 s、`DUMPING` 停 3 s，进入 `COMPLETED` 后 5 s 自动复位并重新派车。`mock_dwell_s` 只影响显式传入该字段的 DEMO-01 任务，不改变 `SIM-02` 的自动周期和默认 3 s 任务的规则。Vue 也可以对 `SIM-02` 派车或复位。
 
 ## 8. 电子围栏与命中策略
 
@@ -1149,8 +1158,8 @@ mock 模式下 `SIM-02` 由服务端自动循环作业：派发后在 `TO_LOAD` 
 | 围栏 | 含义 | 进入时 | 离开时 |
 | --- | --- | --- | --- |
 | `DARK_ZONE` | 矿洞暗区 | 把 `auto_headlight` 改成 `true` 并下发 `EdgePolicy`，保证自动前照灯已开启。前照灯是否点亮仍由车端按 `LightPct` 判定，平台不直接驱动灯位 | 把 `auto_headlight` 恢复成进入前的值，下发 `EdgePolicy` |
-| `LOAD_ZONE` | 装卸区的装料位 | 任务在 `TO_LOAD` 时进入 `LOADING`，下发 `ActuatorAction{mode:"LOAD",alarm:false}` | 任务在 `LOADING` 且未满 3 s 时退回 `TO_LOAD`，下发 `ActuatorAction{mode:"IDLE",alarm:false}` 停止装料 |
-| `DUMP_ZONE` | 装卸区的卸料位 | 运石任务在 `HAULING` 时进入 `DUMPING`，下发 `ActuatorAction{mode:"DUMP",alarm:false}` | 任务在 `DUMPING` 且未满 3 s 时退回 `HAULING`，下发 `ActuatorAction{mode:"IDLE",alarm:false}` 停止卸料 |
+| `LOAD_ZONE` | 装卸区的装料位 | 任务在 `TO_LOAD` 时进入 `LOADING`，下发 `ActuatorAction{mode:"LOAD",alarm:false}` | 任务在 `LOADING` 且未满该任务 `dwell_s` 时退回 `TO_LOAD`，下发 `ActuatorAction{mode:"IDLE",alarm:false}` 停止装料 |
+| `DUMP_ZONE` | 装卸区的卸料位 | 运石任务在 `HAULING` 时进入 `DUMPING`，下发 `ActuatorAction{mode:"DUMP",alarm:false}` | 任务在 `DUMPING` 且未满该任务 `dwell_s` 时退回 `HAULING`，下发 `ActuatorAction{mode:"IDLE",alarm:false}` 停止卸料 |
 | `RAMP_ZONE` | 坡道限速区 | 把 `speed_limit_pct` 改成 40（当前值更小时保持不变），另外两项不动 | 把 `speed_limit_pct` 恢复成进入前的值，下发 `EdgePolicy` |
 
 | 枚举 | 取值 |
@@ -1269,7 +1278,7 @@ Android 的风险判定器满足防抖条件后上报，一条事件对应一次
 | --- | --- | --- |
 | `hello` | 连接建立后立即发送 | 与 `GET /api/v1/fleet` 相同的 `mode` 和 `trucks` |
 | `fleet.update` | 周期广播，mock 2 Hz，live 不低于 1 Hz（读取缓存，不等待影子查询） | 只有 `trucks` |
-| `task.update` | 任务状态变化时 | 变化后的 `task` |
+| `task.update` | 任务状态变化时 | 变化后的 `task`（完整任务对象，见 [7.1](#71-任务对象)；包含 `dwell_s`、`dwell_until`） |
 | `alert` | 收到检测事件时 | `truck_id`、事件 `event`、`received_at`、`task_status`、下发的 `commands` |
 | `camera.link` | 收到镜头关联时 | 与 [6.7](#67-双路虚拟镜头关联占位-post-apiv1truckstruck_idcamera-links) 响应相同的字段 |
 
