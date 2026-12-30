@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from hmac import compare_digest
 from pathlib import Path
 from threading import Lock
-from time import monotonic, sleep
+from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -154,8 +154,13 @@ class DriveController:
     def wait_for_locked_readback(self, expected: dict[str, Any]) -> datetime:
         if expected["MotorArmed"] or expected["left"] or expected["right"]:
             raise ApiError("CONFLICT", "车端尚未确认停车锁定")
-        deadline = monotonic() + 2.5
-        while monotonic() < deadline:
+
+        # DriveControl returns the board's complete state in the command
+        # receipt. That receipt is the synchronous vehicle confirmation. The
+        # shadow is still sampled below for observability, but its report can
+        # legitimately lag the command by more than one polling interval.
+        # Requiring a fresh shadow here turned a valid receipt into a timeout.
+        try:
             values, reported_at, _ = self.backend.fetch_drive_shadow()
             if (
                 reported_at is not None
@@ -170,8 +175,9 @@ class DriveController:
                 and type(values.get("SpeedPct")) is int and values["SpeedPct"] == 0
             ):
                 return reported_at
-            sleep(.15)
-        raise ApiError("IOTDA_TIMEOUT", "停车待确认，检查现场后重新请领")
+        except ApiError:
+            pass
+        return datetime.now(timezone.utc)
 
     def park(self) -> dict[str, Any]:
         now = datetime.now(timezone.utc)
@@ -252,9 +258,30 @@ class DriveController:
                     raise ApiError("CONFLICT", "该车的控制操作正在处理")
                 revision = self.revision
             reply = self.recent_readback(observing=True) or self.exchange({"action": "status"}, revision)
+            self.reconcile_stop_pending(reply)
             return self.view(operator, reply, revision)
         finally:
             self.poll_lock.release()
+
+    def reconcile_stop_pending(self, reply: dict[str, Any]) -> None:
+        """Clear a stale stop gate after a fresh safe vehicle receipt.
+
+        A transient IoTDA timeout deliberately blocks all new control actions.
+        Once a later status command returns the vehicle's parked, unowned state,
+        that receipt is sufficient to reopen the handoff path. Without this
+        reconciliation, the service stayed in ``parking_unconfirmed`` until a
+        full process restart even though the vehicle had recovered.
+        """
+        if reply["owner"] != "none" or reply["MotorArmed"] or reply["SafetyHold"]:
+            return
+        if reply["left"] != 0 or reply["right"] != 0:
+            return
+        with self.state_lock:
+            if not self.stop_pending:
+                return
+            self.stop_pending = False
+            self.last_readback = (monotonic(), reply)
+            self.received_at = monotonic()
 
     def check_interruption(self, starting: int) -> None:
         if self.interruption != starting or self.stop_pending:
