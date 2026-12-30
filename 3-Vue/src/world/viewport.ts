@@ -5,6 +5,7 @@ import { disposeMeshes } from './assets'
 import { bindLensZoom, createTrackingCamera } from './cameras'
 import { createMineDriving, type DrivingView, type MineConnection } from './driving'
 import { createFleetScene, type SceneStatus } from './fleetScene'
+import type { LiveWheelMotion } from './liveDrive'
 import { bindMap, type MapItem } from './mapInteraction'
 import { createMine } from './mine'
 import { createSimulation, type MotionKey, type SimulationStatus } from './simulation'
@@ -228,8 +229,11 @@ export function mountViewport(
     },
     setFleet(trucks: Truck[], connection: MineConnection) {
       driving.setFleet(connection, trucks)
-      fleet.setFleet(trucks, connection === 'mock' || connection === 'live')
+      fleet.setFleet(trucks, connection)
       publishDriving()
+    },
+    setLiveMotion(motion: (LiveWheelMotion & { armed: boolean; safetyHold: boolean }) | null) {
+      fleet.setLiveMotion(motion)
     },
     selectTruck(id: TruckId) {
       if (id === selected) return
