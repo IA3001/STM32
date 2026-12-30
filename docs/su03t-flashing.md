@@ -1,6 +1,6 @@
 # SU-03T 语音板串口升级
 
-仓库中的 `tools/flash_su03t.ps1` 是官方 `UniOneUpdateTool.exe` 的安全包装脚本。它负责检查固件类型、计算 SHA-256、明确选择串口、复制临时工具目录、自动选择端口、点击官方工具的“烧录”，并保存升级日志。升级握手仍由官方工具执行。
+仓库中的 `1-STM32/flash_su03t.ps1` 是官方 `UniOneUpdateTool.exe` 的安全包装脚本。它负责检查固件类型、计算 SHA-256、明确选择串口、复制临时工具目录、自动选择端口、点击官方工具的“烧录”，并保存升级日志。升级握手仍由官方工具执行。
 
 ## 使用
 
@@ -10,14 +10,14 @@
 
 ```powershell
 Set-Location D:\path\to\固件目录
-C:\Users\N\.codex\worktrees\abd1\STM32\tools\flash_su03t.ps1 `
+D:\Code\STM32\1-STM32\flash_su03t.ps1 `
   -WhatIf
 ```
 
 预检查通过后运行：
 
 ```powershell
-C:\Users\N\.codex\worktrees\abd1\STM32\tools\flash_su03t.ps1
+D:\Code\STM32\1-STM32\flash_su03t.ps1
 ```
 
 脚本先选择当前目录的 `.bin` 文件，再列出当前串口。只有一个串口时自动使用它，有多个串口时输入连接 SU-03T 的端口编号。选择成功后按提示确认语音板未上电，再按 Enter。此时给语音板上电，官方工具会自动开始升级。
@@ -100,7 +100,7 @@ Set-Location D:\Code\STM32\1-STM32
 编译产物可以直接交给烧录脚本：
 
 ```powershell
-.\tools\flash_su03t.ps1 `
+.\1-STM32\flash_su03t.ps1 `
   -Firmware 'D:\Code\STM32\1-STM32\local\uni_hb_m_solution\unione_lite_app_hb_m\output\uni_app_release_update.bin' `
   -WhatIf
 ```
@@ -116,7 +116,7 @@ D:\Code\STM32\1-STM32\local\uni_hb_m_solution\image_demo\Hummingbird-M-Update-To
 路径不同的机器可以显式传入：
 
 ```powershell
-.\tools\flash_su03t.ps1 `
+.\1-STM32\flash_su03t.ps1 `
   -Firmware 'D:\path\to\platform-generated-voice-firmware_update.bin' `
   -ToolDirectory 'D:\path\to\Hummingbird-M-Update-Tool'
 ```

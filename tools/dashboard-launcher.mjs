@@ -141,13 +141,13 @@ function buildServices() {
     },
     {
       id: 'su03t', label: 'SU-03T 语音板', category: 'embedded', port: null,
-      requiredPaths: [join(ROOT, 'tools', 'build_su03t_local.ps1'), join(ROOT, 'tools', 'flash_su03t.ps1'), join(su03tSdk, 'build.sh'), join(su03tSdk, 'tools', 'scripts', 'custom_config.json'), join(su03tRoot, 'image_demo', 'Hummingbird-M-Update-Tool', 'UniOneUpdateTool.exe')], requiredCommands: [powershell, 'wsl.exe'], capabilities: [],
+      requiredPaths: [join(ROOT, 'tools', 'build_su03t_local.ps1'), join(ROOT, '1-STM32', 'flash_su03t.ps1'), join(su03tSdk, 'build.sh'), join(su03tSdk, 'tools', 'scripts', 'custom_config.json'), join(su03tRoot, 'image_demo', 'Hummingbird-M-Update-Tool', 'UniOneUpdateTool.exe')], requiredCommands: [powershell, 'wsl.exe'], capabilities: [],
       artifactPaths: [join(su03tSdk, 'output', 'uni_app_release_update.bin'), join(su03tSdk, 'output', 'uni_app_debug_update.bin')],
       mode: 'local-build', modeLabel: '本地构建', sourceLabel: 'WSL 中的 SU-03T SDK 和交叉编译器', verificationLabel: '只证明升级文件已生成，不证明语音板已烧录',
       actions: [
         action('build-release', '构建 Release', powershellScript(join(ROOT, 'tools', 'build_su03t_local.ps1'), '-Configuration', 'Release'), { timeoutMs: 900_000 }),
         action('build-debug', '构建 Debug', powershellScript(join(ROOT, 'tools', 'build_su03t_local.ps1'), '-Configuration', 'Debug'), { timeoutMs: 900_000 }),
-        action('flash-whatif', '烧录预检查', powershellScript(join(ROOT, 'tools', 'flash_su03t.ps1'), '-Firmware', join(su03tSdk, 'output', 'uni_app_release_update.bin'), '-WhatIf'), { timeoutMs: 120_000 }),
+        action('flash-whatif', '烧录预检查', powershellScript(join(ROOT, '1-STM32', 'flash_su03t.ps1'), '-Firmware', join(su03tSdk, 'output', 'uni_app_release_update.bin'), '-WhatIf'), { timeoutMs: 120_000 }),
       ],
     },
     {
