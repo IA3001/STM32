@@ -131,11 +131,11 @@ function buildServices() {
     },
     {
       id: 'can', label: 'CAN 模拟器', category: 'embedded', port: 8765, workingDir: can, detachedStart: true,
-      requiredPaths: [join(can, 'start.ps1'), join(can, 'stop.ps1')], requiredCommands: [powershell, 'uv'], capabilities: ['start', 'stop'],
+      requiredPaths: [join(can, 'START.ps1'), join(can, 'STOP.ps1')], requiredCommands: [powershell, 'uv'], capabilities: ['start', 'stop'],
       mode: 'can-bench', modeLabel: 'CAN 测试工具', sourceLabel: '由 config.local.toml 决定虚拟或真机', verificationLabel: '以卡片中的模式和回读说明为准',
       actions: [
-        action('start', '启动', powershellScript(join(can, 'start.ps1'), '-Port', '8765'), { timeoutMs: 300_000 }),
-        action('stop', '停止', powershellScript(join(can, 'stop.ps1'), '-Port', '8765'), { timeoutMs: 60_000 }),
+        action('start', '启动', powershellScript(join(can, 'START.ps1'), '-Port', '8765'), { timeoutMs: 300_000 }),
+        action('stop', '停止', powershellScript(join(can, 'STOP.ps1'), '-Port', '8765'), { timeoutMs: 60_000 }),
         action('restart', '重启', [], { timeoutMs: 300_000 }),
       ],
     },
@@ -152,23 +152,23 @@ function buildServices() {
     },
     {
       id: 'android', label: 'Android 车机', category: 'mobile', port: null, workingDir: android,
-      requiredPaths: [join(ROOT, 'tools', 'build_android.ps1'), join(android, 'run.ps1'), join(android, 'gradlew.bat')], requiredCommands: [powershell], capabilities: ['start'],
+      requiredPaths: [join(ROOT, 'tools', 'build_android.ps1'), join(android, 'START.ps1'), join(android, 'gradlew.bat')], requiredCommands: [powershell], capabilities: ['start'],
       mode: 'android-device', modeLabel: 'Android 真机', sourceLabel: 'adb 连接的平板或车机', verificationLabel: '启动动作需要设备安装并运行 APK',
       actions: [
-        action('start', '启动', powershellScript(join(android, 'run.ps1')), { timeoutMs: 1_200_000 }),
+        action('start', '启动', powershellScript(join(android, 'START.ps1')), { timeoutMs: 1_200_000 }),
         action('build-debug', '构建 Debug APK', powershellScript(join(ROOT, 'tools', 'build_android.ps1')), { timeoutMs: 1_200_000 }),
-        action('debug-logcat', '调试日志', powershellScript(join(android, 'run.ps1'), '-Logcat'), { timeoutMs: 0, background: true }),
-        action('stop-app', '停止车机应用', powershellScript(join(android, 'run.ps1'), '-Stop'), { timeoutMs: 120_000 }),
+        action('debug-logcat', '调试日志', powershellScript(join(android, 'START.ps1'), '-Logcat'), { timeoutMs: 0, background: true }),
+        action('stop-app', '停止车机应用', powershellScript(join(android, 'STOP.ps1')), { timeoutMs: 120_000 }),
         action('stop-logcat', '停止调试', [], { stopBackground: true }),
       ],
     },
     {
       id: 'vue', label: 'Vue 大屏', category: 'web', port: 5173, workingDir: VUE_ROOT, detachedStart: true,
-      requiredPaths: [join(VUE_ROOT, 'start.ps1'), join(VUE_ROOT, 'stop.ps1')], requiredCommands: [powershell], capabilities: ['start', 'stop'],
+      requiredPaths: [join(VUE_ROOT, 'START.ps1'), join(VUE_ROOT, 'STOP.ps1')], requiredCommands: [powershell], capabilities: ['start', 'stop'],
       mode: 'local-web', modeLabel: '本地网页', sourceLabel: 'Vite 开发服务器', verificationLabel: '只证明网页进程可访问',
       actions: [
-        action('start', '启动', powershellScript(join(VUE_ROOT, 'start.ps1'), '-Port', '5173', '-BypassLock'), { timeoutMs: 120_000 }),
-        action('stop', '停止', powershellScript(join(VUE_ROOT, 'stop.ps1'), '-Port', '5173'), { timeoutMs: 60_000 }),
+        action('start', '启动', powershellScript(join(VUE_ROOT, 'START.ps1'), '-Port', '5173', '-BypassLock'), { timeoutMs: 120_000 }),
+        action('stop', '停止', powershellScript(join(VUE_ROOT, 'STOP.ps1'), '-Port', '5173'), { timeoutMs: 60_000 }),
       ],
     },
     {
@@ -337,10 +337,10 @@ async function syncTwinStatus() {
 
 function commandFor(service, spec, actionId) {
   if (service.id !== 'can') return spec.command
-  if (actionId === 'start') return powershellScript(join(service.workingDir, 'start.ps1'), '-Port', '8765', ...canStartArguments())
+  if (actionId === 'start') return powershellScript(join(service.workingDir, 'START.ps1'), '-Port', '8765', ...canStartArguments())
   if (actionId !== 'restart') return spec.command
-  const stop = powershellFileCommand(powershellScript(join(service.workingDir, 'stop.ps1'), '-Port', '8765'))
-  const start = powershellFileCommand(powershellScript(join(service.workingDir, 'start.ps1'), '-Port', '8765', ...canStartArguments()))
+  const stop = powershellFileCommand(powershellScript(join(service.workingDir, 'STOP.ps1'), '-Port', '8765'))
+  const start = powershellFileCommand(powershellScript(join(service.workingDir, 'START.ps1'), '-Port', '8765', ...canStartArguments()))
   return [powershell, '-Command', stop + '; if ($LASTEXITCODE -eq 0) { ' + start + ' }']
 }
 

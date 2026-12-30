@@ -142,8 +142,8 @@ test('streams both PowerShell outputs, runs queued stop and resumes logs by sequ
   await Promise.all([mkdir(dirname(entry)), mkdir(vue)])
   await Promise.all([
     copyFile(launcher, entry),
-    writeFile(join(vue, 'start.ps1'), '\uFEFF[Console]::WriteLine("开始")\nStart-Sleep -Milliseconds 200\n[Console]::Error.Write("诊断")\nexit 7'),
-    writeFile(join(vue, 'stop.ps1'), '[Console]::WriteLine("stop output")\nexit 0'),
+    writeFile(join(vue, 'START.ps1'), '\uFEFF[Console]::WriteLine("开始")\nStart-Sleep -Milliseconds 200\n[Console]::Error.Write("诊断")\nexit 7'),
+    writeFile(join(vue, 'STOP.ps1'), '[Console]::WriteLine("stop output")\nexit 0'),
   ])
   const { child, url } = startLauncher(entry)
   t.after(async () => {
@@ -214,7 +214,7 @@ test('streams Android logcat after ADB daemon startup and reports real ADB failu
   await Promise.all([dirname(entry), android, platformTools].map(path => mkdir(path, { recursive: true })))
   await Promise.all([
     copyFile(launcher, entry),
-    copyFile(join(dirname(launcher), '..', '2-HMI', 'android', 'run.ps1'), join(android, 'run.ps1')),
+    copyFile(join(dirname(launcher), '..', '2-HMI', 'android', 'START.ps1'), join(android, 'START.ps1')),
     writeFile(join(android, 'local.properties'), `sdk.dir=${sdk}\n`),
     writeFile(join(android, 'gradlew.bat'), ''),
     writeFile(join(dirname(entry), 'build_android.ps1'), ''),

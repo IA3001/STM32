@@ -3,7 +3,9 @@ param(
     [ValidateRange(1, 65535)]
     [int]$Port = 5173,
 
-    [switch]$BypassLock
+    [switch]$BypassLock,
+
+    [switch]$SkipBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,10 +27,16 @@ if ($listener) {
 }
 
 $node = (Get-Command node.exe -CommandType Application -TotalCount 1).Source
+$npm = (Get-Command npm.cmd -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue).Source
+if (!$npm) { $npm = (Get-Command npm -CommandType Application -TotalCount 1 -ErrorAction Stop).Source }
 if (!(Test-Path -LiteralPath $viteScript -PathType Leaf)) {
-    $npm = (Get-Command npm.cmd -CommandType Application -TotalCount 1).Source
     & $npm --prefix $vueRoot ci
     if ($LASTEXITCODE -ne 0) { throw "Installing Vue dependencies failed (exit $LASTEXITCODE)." }
+}
+if (!$SkipBuild) {
+    Write-Host 'Building Vue before start...'
+    & $npm --prefix $vueRoot run build
+    if ($LASTEXITCODE -ne 0) { throw "Building Vue failed (exit $LASTEXITCODE)." }
 }
 
 $logDir = Join-Path $vueRoot '.runtime'

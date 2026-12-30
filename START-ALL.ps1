@@ -80,7 +80,7 @@ try {
     Write-Host "主工作树：$repoRoot"
     Write-Host '固定端口：孪生服务 8000，大屏 5173。'
 
-    Invoke-CheckedScript -Label '关闭旧项目进程和端口' -ScriptPath (Join-Path $repoRoot 'stop-smartmine.ps1') -Parameters @{ FailOnForeignListener = $true }
+    Invoke-CheckedScript -Label '关闭旧项目进程和端口' -ScriptPath (Join-Path $repoRoot 'STOP-ALL.ps1') -Parameters @{ FailOnForeignListener = $true }
 
     $stm32Root = Join-Path $repoRoot '1-STM32'
     $stm32BuildPath = if ([System.IO.Path]::IsPathRooted($Stm32BuildDir)) {
@@ -106,7 +106,7 @@ try {
     if ($AndroidSerial) { $androidParameters.Serial = $AndroidSerial }
     if ($AndroidSdkDir) { $androidParameters.SdkDir = $AndroidSdkDir }
     if ($NoCameraPermission) { $androidParameters.NoCameraPermission = $true }
-    Invoke-CheckedScript -Label '构建、安装并启动 2-HMI' -ScriptPath (Join-Path $androidRoot 'run.ps1') -Parameters $androidParameters
+    Invoke-CheckedScript -Label '构建、安装并启动 2-HMI' -ScriptPath (Join-Path $androidRoot 'START.ps1') -Parameters $androidParameters
 
     $vueRoot = Join-Path $repoRoot '3-Vue'
     $npm = Find-NpmCommand
@@ -158,17 +158,18 @@ try {
     Wait-HttpHealth -Uri 'http://127.0.0.1:8000/api/v1/health' -Process $twinProcess
     Write-Host "孪生服务已启动（PID $($twinProcess.Id)），日志：$twinLog"
 
-    Invoke-CheckedScript -Label '启动 3-Vue 大屏' -ScriptPath (Join-Path $vueRoot 'start.ps1') -Parameters @{ Port = 5173 }
+    Invoke-CheckedScript -Label '启动 3-Vue 大屏' -ScriptPath (Join-Path $vueRoot 'START.ps1') -Parameters @{ Port = 5173; SkipBuild = $true }
 
     Write-Host ''
     Write-Host '==== 全链路已启动 ===='
-    Write-Host '1-STM32：已构建并烧录。'
+    $stm32Result = if ($SkipFlash) { '已构建，烧录已跳过。' } else { '已构建并烧录。' }
+    Write-Host "1-STM32：$stm32Result"
     Write-Host '2-HMI：已构建、安装并启动。'
     $vueCert = Join-Path $vueRoot 'local-certs/localhost-cert.pem'
     $vueKey = Join-Path $vueRoot 'local-certs/localhost-key.pem'
     $vueScheme = if ((Test-Path -LiteralPath $vueCert -PathType Leaf) -and (Test-Path -LiteralPath $vueKey -PathType Leaf)) { 'https' } else { 'http' }
     Write-Host "3-Vue：孪生服务 http://127.0.0.1:8000，大屏 ${vueScheme}://127.0.0.1:5173。"
-    Write-Host '服务会继续运行，检查完成后可执行 .\stop-smartmine.ps1。'
+    Write-Host '服务会继续运行，检查完成后可执行 .\STOP-ALL.ps1。'
 
     if (!$NoPause) {
         [void](Read-Host '链路已停在检查点，按 Enter 结束脚本并保留服务运行')
@@ -176,7 +177,7 @@ try {
 } catch {
     Write-Error $_
     try {
-        & (Join-Path $repoRoot 'stop-smartmine.ps1')
+        & (Join-Path $repoRoot 'STOP-ALL.ps1')
     } catch {
         Write-Warning "失败后的清理未完全成功：$($_.Exception.Message)"
     }

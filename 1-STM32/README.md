@@ -51,7 +51,7 @@ CAN 收帧只提供 ID、帧类型、长度和载荷，灯怎么动作取决于�
 .\build.ps1
 ```
 
-也可以用 `.\build.bat`，参数相同。固件以 500 kbit/s 正常模式参与 CAN 总线并提供 ACK，产物位于 `build/`。可用 `-BuildDir` 指定构建目录。脚本会输出 ELF、HEX 和 MAP 的实际路径。
+也可以用 `.\START.ps1`，参数相同。固件以 500 kbit/s 正常模式参与 CAN 总线并提供 ACK，产物位于 `build/`。可用 `-BuildDir` 指定构建目录。脚本会输出 ELF、HEX 和 MAP 的实际路径。
 
 手动运行 CMake 时，把 Arm 工具链的 `bin` 加到当前终端的 `PATH`，在 `1-STM32/` 执行。
 
@@ -118,7 +118,7 @@ Set-Location 1-STM32
 
 ## 宿主测试
 
-在 `1-STM32/` 用本机 C++17 编译器运行 `test.bat` 或 `test.ps1`，无需 Arm 工具链、下载依赖、真实串口或云配置。MinGW 手动命令：
+在 `1-STM32/` 用本机 C++17 编译器运行 `test.ps1`，无需 Arm 工具链、下载依赖、真实串口或云配置。MinGW 手动命令：
 
 ```powershell
 cmake -S tests -B build-host -G "MinGW Makefiles"
@@ -145,7 +145,7 @@ cmake -S tests -B build-host -G "MinGW Makefiles" -DSMARTMINE_TEST_PAHO_SOURCE_D
 .\flash.ps1
 ```
 
-`-WhatIf` 会检查固件路径和 OpenOCD 能否找到。执行 `flash.ps1` 或 `flash.bat` 后，OpenOCD 才通过 ST-Link/SWD 烧录、校验并复位。使用自定义构建目录时，烧录传入与构建相同的 `-BuildDir`。电脑接了多只 ST-Link 时，用 `-ProbeSerial` 指定目标探针。
+`-WhatIf` 会检查固件路径和 OpenOCD 能否找到。执行 `flash.ps1` 后，OpenOCD 才通过 ST-Link/SWD 烧录、校验并复位。使用自定义构建目录时，烧录传入与构建相同的 `-BuildDir`。电脑接了多只 ST-Link 时，用 `-ProbeSerial` 指定目标探针。
 
 ## 配置 IoTDA
 
