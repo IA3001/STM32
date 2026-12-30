@@ -131,7 +131,7 @@ void TruckCore::applyEdgeRules()
 
 void TruckCore::runTimers()
 {
-    if (motionActive_ && reached(now_, motionDeadline_)) {
+    if (motionActive_ && motionDeadline_ != 0 && reached(now_, motionDeadline_)) {
         motionActive_ = false;  // 看门狗到期：油门和转向归零，MotorArmed 不变
     }
     if (driveOwner_ != DriveOwner::None && reached(now_, driveDeadline_)) {
@@ -183,7 +183,11 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
         ++ambientCommands_;
         lastAmbient_ = frame;
         command.on = ambient->on;
-        applyCommand(command, nowMs);
+        if (applyCommand(command, nowMs) != ResultCode::Executed) {
+            return false;
+        }
+        port_.publishVoiceFeedback(command.on ? VoiceFeedbackMessage::AmbientEnabled
+                                              : VoiceFeedbackMessage::AmbientDisabled);
     } else if (const auto motor = decodeMotorCan(frame); motor && (!safetyHold_ || (managedDrive_ && motor->action == MotorCanAction::Lock))) {
         if (motor->action != MotorCanAction::MotionOnly) {
             command.kind = CommandKind::CarEnable;
@@ -517,9 +521,14 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs, bool 
         }
         throttle_ = command.throttle;
         steer_ = command.steer;
-        // 实际生效时长受看门狗约束：min(duration_ms, 500)。
-        const uint32_t duration = static_cast<uint32_t>(command.durationMs);
-        motionDeadline_ = nowMs + (duration < kMotionWatchdogMs ? duration : kMotionWatchdogMs);
+        // duration_ms is an old compatibility mode. A tablet command omits it,
+        // which keeps the requested velocity latched until a new value or stop.
+        if (command.durationMs == 0) {
+            motionDeadline_ = 0;
+        } else {
+            const uint32_t duration = static_cast<uint32_t>(command.durationMs);
+            motionDeadline_ = nowMs + (duration < kMotionWatchdogMs ? duration : kMotionWatchdogMs);
+        }
         motionActive_ = true;
         return ResultCode::Executed;
     }

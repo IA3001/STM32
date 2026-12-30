@@ -167,8 +167,13 @@ void MotorDrive::setOutputs(const smartmine::WheelOutput &left, const smartmine:
     }
     const IrqGuard guard;
     const uint32_t nowMs = HAL_GetTick();
-    cutoffMs_ = deadlineMs - kWatchdogMarginMs;
-    watchdogArmed_ = left.powerPct != 0 || right.powerPct != 0;
+    // deadlineMs == 0 is the latched-motion mode.  It deliberately has no
+    // watchdog deadline, so subtracting the margin here would underflow and
+    // immediately cut power on the first tick.
+    watchdogArmed_ = deadlineMs != 0 && (left.powerPct != 0 || right.powerPct != 0);
+    if (watchdogArmed_) {
+        cutoffMs_ = deadlineMs - kWatchdogMarginMs;
+    }
     if (watchdogArmed_ && reached(nowMs, cutoffMs_)) {
         watchdogTick(nowMs);
         return;

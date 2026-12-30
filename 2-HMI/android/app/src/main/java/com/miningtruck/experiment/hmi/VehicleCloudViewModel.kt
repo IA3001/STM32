@@ -76,6 +76,8 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
 
     var busy by mutableStateOf(false)
         private set
+    var continuousMotionActive by mutableStateOf(false)
+        private set
     private var configurationStatus by mutableStateOf<Int?>(null)
     @get:StringRes val status: Int get() = configurationStatus ?: shadow.status
     val httpStatus: Int? get() = shadow.httpStatus.takeIf { configurationStatus == null }
@@ -125,6 +127,8 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
 
     private var lampCheck by mutableStateOf<LampReadback?>(null)
     private var commandReadbackJob: Job? = null
+    private var continuousMotionJob: Job? = null
+    private var continuousMotionGeneration = 0
     private var soundCommandAt by mutableStateOf<Instant?>(null)
     val soundReading: VehicleTelemetry?
         get() {
@@ -292,6 +296,86 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
             } finally {
                 if (requestGeneration == generation) busy = false
             }
+        }
+    }
+
+    fun startContinuousMotion(command: VehicleCommand.VehicleMotion, @StringRes label: Int) {
+        continuousMotionGeneration++
+        val requestGeneration = continuousMotionGeneration
+        continuousMotionJob?.cancel()
+        continuousMotionActive = true
+        continuousMotionJob = viewModelScope.launch {
+            try {
+                // VehicleMotion without duration_ms is a latched velocity
+                // update. Send once per state change instead of point-shooting
+                // the same command every 150 ms.
+                if (requestGeneration == continuousMotionGeneration) sendMotionRenewal(command, label)
+            } finally {
+                if (requestGeneration == continuousMotionGeneration) continuousMotionActive = false
+            }
+        }
+    }
+
+    fun stopContinuousMotion() {
+        continuousMotionGeneration++
+        continuousMotionActive = false
+        val previous = continuousMotionJob
+        continuousMotionJob = null
+        previous?.cancel()
+        viewModelScope.launch {
+            previous?.join()
+            sendCommand(VehicleCommand.VehicleMotion(0, 0), R.string.motion_stop)
+        }
+    }
+
+    private suspend fun sendMotionRenewal(
+        command: VehicleCommand.VehicleMotion,
+        @StringRes label: Int,
+    ): Boolean {
+        withTimeoutOrNull(MOTION_BUSY_WAIT_TIMEOUT_MS) {
+            while (busy) delay(MOTION_BUSY_POLL_MS)
+        } ?: return false
+        commandReadbackJob?.cancel()
+        commandLabelRes = label
+        commandResultCode = null
+        commandHttpStatus = null
+        if (!cloudMode) {
+            val result = sampleVehicle.sendPanelCommand(command).receipt as? GatewayResult.Success ?: return false
+            sampleReading = sampleVehicle.telemetry
+            applyReceipt(command, result.value)
+            commandReadbackStatus = R.string.command_readback_simulated
+            return result.value == CommandReceipt.Confirmed
+        }
+        val activeGateway = gateway ?: return false
+        busy = true
+        commandStatus = R.string.command_waiting
+        commandReadbackStatus = R.string.command_readback_pending
+        val requestGeneration = generation
+        return try {
+            val control = withContext(Dispatchers.IO) { activeGateway.sendPanelCommand(command) }
+            when (val receipt = control.receipt) {
+                is GatewayResult.Success -> {
+                    if (requestGeneration != generation) return false
+                    applyReceipt(command, receipt.value)
+                    receipt.value == CommandReceipt.Confirmed
+                }
+                is GatewayResult.HttpError -> {
+                    commandHttpStatus = receipt.httpStatus
+                    commandStatus = when (receipt.httpStatus) {
+                        401 -> R.string.cloud_auth_error
+                        403 -> R.string.command_forbidden
+                        404 -> R.string.cloud_device_not_found
+                        else -> R.string.cloud_request_error
+                    }
+                    false
+                }
+                is GatewayResult.TransportError -> {
+                    commandStatus = R.string.command_unconfirmed
+                    false
+                }
+            }
+        } finally {
+            if (requestGeneration == generation) busy = false
         }
     }
 
@@ -603,5 +687,8 @@ internal class VehicleCloudViewModel(application: Application) : AndroidViewMode
         const val HEARTBEAT_INTERVAL_MS = 5_000L
         const val COMMAND_READBACK_TIMEOUT_MS = 4_000L
         const val COMMAND_READBACK_INTERVAL_MS = 500L
+        const val MOTION_RENEW_INTERVAL_MS = 150L
+        const val MOTION_BUSY_POLL_MS = 20L
+        const val MOTION_BUSY_WAIT_TIMEOUT_MS = 3_000L
     }
 }

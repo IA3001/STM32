@@ -478,8 +478,14 @@ class DriveController:
         if action == "release":
             return self.release(lease, reply)
         if action == "motion":
-            return self.send(reply, action, lease_id=lease.lease_id, throttle=body["throttle"],
-                             steer=body["steer"], duration_ms=body["duration_ms"])
+            fields = {
+                "lease_id": lease.lease_id,
+                "throttle": body["throttle"],
+                "steer": body["steer"],
+            }
+            if "duration_ms" in body:
+                fields["duration_ms"] = body["duration_ms"]
+            return self.send(reply, action, **fields)
         return self.send(reply, action, lease_id=lease.lease_id)
 
 
@@ -493,10 +499,11 @@ def validate_action(body: dict[str, Any]) -> str:
     elif action in ("arm", "renew", "release", "motion"):
         expected.add("lease_id")
         if action == "motion":
-            expected.update(("throttle", "steer", "duration_ms"))
+            expected.update(("throttle", "steer"))
     elif action not in ("claim_local", "stop", "reclaim_local", "clear_hold"):
         raise validation_error("action", "未知驾控动作")
-    if set(body) != expected:
+    allowed = expected | ({"duration_ms"} if action == "motion" else set())
+    if not set(body) <= allowed or not expected <= set(body):
         raise validation_error(None, "驾控动作参数缺失或多余")
     for key in ("request_id", "lease_id"):
         if key not in expected:
@@ -508,7 +515,9 @@ def validate_action(body: dict[str, Any]) -> str:
         except ValueError:
             raise validation_error(key, "必须为小写 UUID") from None
     if action == "motion":
-        for key, low, high in (("throttle", -100, 100), ("steer", -100, 100), ("duration_ms", 100, 500)):
+        for key, low, high in (("throttle", -100, 100), ("steer", -100, 100)):
             if type(body[key]) is not int or not low <= body[key] <= high:
                 raise validation_error(key, f"取值须为 {low} 至 {high} 的整数")
+        if "duration_ms" in body and (type(body["duration_ms"]) is not int or not 100 <= body["duration_ms"] <= 500):
+            raise validation_error("duration_ms", "取值须为 100 至 500 的整数")
     return action

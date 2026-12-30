@@ -31,6 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="本机 TOML 配置文件路径；默认读取 twin-server/config.local.toml（不存在时用默认值）",
     )
+    parser.add_argument("--ssl-certfile", default=None, help="本机 HTTPS 证书 PEM 路径")
+    parser.add_argument("--ssl-keyfile", default=None, help="本机 HTTPS 私钥 PEM 路径")
     return parser
 
 
@@ -62,6 +64,12 @@ def main(argv: list[str] | None = None) -> int:
                     "audit_file": config.drive.audit_file,
                     "operators": [{"name": entry.name, "role": entry.role, "token": entry.token}
                                   for entry in config.drive.operators],
+                    **({"bench": {
+                        "dispatcher": config.drive.bench.dispatcher.name,
+                        "local": config.drive.bench.driver.name,
+                        "password": config.drive.bench.password,
+                        "pin": config.drive.bench.pin,
+                    }} if config.drive.bench else {}),
                 },
                 "iotda": {
                     "region": config.iotda.region if config.iotda else "",
@@ -80,7 +88,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     app = create_app(config=config)
-    base_url = f"http://{config.server.host}:{config.server.port}"
+    scheme = "https" if args.ssl_certfile and args.ssl_keyfile else "http"
+    base_url = f"{scheme}://{config.server.host}:{config.server.port}"
     print(f"SmartMine 孪生服务端 v{app.version} · 模式 {config.mode} · {base_url}")
     print(f"健康检查 {base_url}/api/v1/health · REST 前缀 /api/v1 · WebSocket /api/v1/ws")
     if config.mode == "mock":
@@ -94,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
         ws_ping_interval=10.0,
         ws_ping_timeout=20.0,
         log_level="info",
+        ssl_certfile=args.ssl_certfile,
+        ssl_keyfile=args.ssl_keyfile,
     )
     return 0
 

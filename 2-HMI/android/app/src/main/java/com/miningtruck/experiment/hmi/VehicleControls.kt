@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -102,7 +103,7 @@ internal fun ControlsPanel(cloud: VehicleCloudViewModel) {
             }
             if (managedDrive == null) {
                 CommandReadings(cloud, readback)
-                ControlColumns(sideBySide, spacing, { DriveControls(cloud, driveHeight, it) }, secondary)
+                ControlColumns(sideBySide, spacing, { TwinRequiredDriveGate(it) }, secondary)
             } else {
                 key(managedDrive) {
                     FieldDrivePanel(
@@ -138,6 +139,18 @@ internal fun ControlColumns(
             drive(Modifier.fillMaxWidth())
             secondary(Modifier.fillMaxWidth().weight(1f, fill = false))
         }
+    }
+}
+
+@Composable
+private fun TwinRequiredDriveGate(modifier: Modifier) {
+    ControlSurface(modifier) {
+        SectionTitle(R.string.controls_drive)
+        Text(
+            "未连接完整孪生服务，驾驶已锁定。请先导入配置并连接 8000 端口的 Twin Server。",
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -232,6 +245,11 @@ private fun DriveControls(cloud: VehicleCloudViewModel, actionHeight: Dp, modifi
         null -> R.string.overview_power_unknown
     }
 
+    DisposableEffect(cloud) {
+        onDispose { cloud.stopContinuousMotion() }
+    }
+    val motionEnabled = cloud.canCommand || cloud.continuousMotionActive
+
     ControlSurface(modifier) {
         SectionTitle(R.string.controls_drive)
         Row(
@@ -264,11 +282,27 @@ private fun DriveControls(cloud: VehicleCloudViewModel, actionHeight: Dp, modifi
                 )
             }
         }
+        if (cloud.continuousMotionActive) {
+            Text(
+                stringResource(R.string.controls_motion_running),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
 
-        DirectionPad(actionHeight, cloud.canCommand, onDirection = { direction ->
-            cloud.sendCommand(direction.motion(40, 60), direction.label)
+        DirectionPad(actionHeight, motionEnabled, onDirection = { direction ->
+            cloud.startContinuousMotion(direction.motion(40, 60), direction.label)
         }) {
-            CommandButton(cloud, stop, actionHeight, Modifier.weight(1f), tone = CommandTone.Stop)
+            ControlButton(
+                stop.buttonLabel,
+                stop.icon,
+                actionHeight,
+                Modifier.weight(1f),
+                motionEnabled,
+                tone = CommandTone.Stop,
+            ) {
+                cloud.stopContinuousMotion()
+            }
         }
         HorizontalDivider(Modifier.padding(vertical = 2.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -611,10 +645,10 @@ internal enum class DriveDirection(
     Left(R.string.motion_left, R.drawable.control_left, 0, -1),
     Right(R.string.motion_right, R.drawable.control_right, 0, 1);
 
-    fun motion(throttle: Int, steer: Int) = VehicleCommand.VehicleMotion(longitudinal * throttle, lateral * steer, 300)
+    fun motion(throttle: Int, steer: Int) = VehicleCommand.VehicleMotion(longitudinal * throttle, lateral * steer)
 }
 
-private val stop = ControlAction(VehicleCommand.VehicleMotion(0, 0, 100), R.string.motion_stop, R.drawable.control_stop)
+private val stop = ControlAction(VehicleCommand.VehicleMotion(0, 0), R.string.motion_stop, R.drawable.control_stop)
 private val parkAndLock = ControlAction(VehicleCommand.CarEnable(false), R.string.power_estop, R.drawable.control_lock)
 private val unlock = ControlAction(VehicleCommand.CarEnable(true), R.string.power_arm, R.drawable.control_unlock)
 private val ambient = listOf(

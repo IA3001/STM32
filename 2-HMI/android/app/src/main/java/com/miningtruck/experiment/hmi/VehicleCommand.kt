@@ -35,19 +35,19 @@ internal sealed interface VehicleCommand {
     data class VehicleMotion(
         val throttle: Int,
         val steer: Int,
-        val durationMs: Int,
+        val durationMs: Int? = null,
     ) : VehicleCommand {
         override val kind = VehicleCommandKind.VehicleMotion
-        override val paras: Map<String, Any> = mapOf(
-            "throttle" to throttle,
-            "steer" to steer,
-            "duration_ms" to durationMs,
-        )
+        override val paras: Map<String, Any> = buildMap {
+            put("throttle", throttle)
+            put("steer", steer)
+            durationMs?.let { put("duration_ms", it) }
+        }
 
         init {
             require(throttle in -100..100) { "throttle 超出 -100..100" }
             require(steer in -100..100) { "steer 超出 -100..100" }
-            require(durationMs in 100..2000) { "duration_ms 超出 100..2000" }
+            require(durationMs == null || durationMs in 100..2000) { "duration_ms 超出 100..2000" }
         }
     }
 

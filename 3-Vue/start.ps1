@@ -9,7 +9,11 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'src/vite-service.ps1')
 if (!$PSBoundParameters.ContainsKey('Port')) { $Port = Get-VitePort }
-$url = "http://127.0.0.1:$Port/"
+$certPath = Join-Path $PSScriptRoot 'local-certs\localhost-cert.pem'
+$keyPath = Join-Path $PSScriptRoot 'local-certs\localhost-key.pem'
+$httpsEnabled = (Test-Path -LiteralPath $certPath -PathType Leaf) -and (Test-Path -LiteralPath $keyPath -PathType Leaf)
+$scheme = if ($httpsEnabled) { 'https' } else { 'http' }
+$url = "${scheme}://127.0.0.1:$Port/"
 
 $listener = Get-ViteListener -Port $Port
 if ($listener) {
@@ -45,6 +49,10 @@ $launch = @{
 $previousDevPort = $env:VUE_DEV_PORT
 try {
     $env:VUE_DEV_PORT = "$Port"
+    if ($httpsEnabled) {
+        $env:VITE_DEV_HTTPS_CERT = $certPath
+        $env:VITE_DEV_HTTPS_KEY = $keyPath
+    }
     $server = Start-Process @launch
 } finally {
     $env:VUE_DEV_PORT = $previousDevPort
@@ -53,7 +61,9 @@ try {
 $deadline = (Get-Date).AddSeconds(15)
 while ((Get-Date) -lt $deadline -and !$server.HasExited) {
     try {
-        $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 1
+        $request = @{ Uri = $url; UseBasicParsing = $true; TimeoutSec = 1 }
+        if ($httpsEnabled) { $request.SkipCertificateCheck = $true }
+        $response = Invoke-WebRequest @request
         $listener = Get-ViteListener -Port $Port
         $service = if ($listener) { Get-ViteServiceProcess -Listener $listener } else { $null }
         if ($response.StatusCode -eq 200 -and $service) {

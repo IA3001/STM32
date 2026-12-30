@@ -13,7 +13,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +40,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,7 +59,6 @@ internal fun FieldDrivePanel(
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
-    var usePin by remember(client, pairingEnabled) { mutableStateOf(pairingEnabled) }
     var input by remember(client, pairingEnabled) { mutableStateOf("") }
     var token by remember(client) { mutableStateOf(client.fieldLoginCode) }
     var panelId by remember(client) { mutableStateOf(UUID.randomUUID().toString()) }
@@ -68,6 +67,7 @@ internal fun FieldDrivePanel(
     var active by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     var busy by remember(client) { mutableStateOf(false) }
     var moving by remember(client) { mutableStateOf<DriveDirection?>(null) }
+    var motionJob by remember(client) { mutableStateOf<Job?>(null) }
     val sync = remember(client) { Mutex() }
     var takingLease by remember(client) { mutableStateOf(false) }
     var message by remember(client) { mutableStateOf("") }
@@ -75,6 +75,8 @@ internal fun FieldDrivePanel(
 
     fun leave() {
         input = ""
+        motionJob?.cancel()
+        motionJob = null
         moving = null
         epoch++
         if (state?.leaseId != null || takingLease) stopOnExit(client, token, panelId)
@@ -98,7 +100,7 @@ internal fun FieldDrivePanel(
                     token = ""
                     leave()
                     busy = false
-                    message = "请使用现场驾驶员或安全员的台架访问码"
+                    message = "请使用大屏显示的四位驾驶码"
                 } else {
                     client.fieldLoginCode = token
                     connected = true
@@ -106,8 +108,16 @@ internal fun FieldDrivePanel(
             }
             is TwinResult.Failure -> if (generation == epoch) {
                 if (result.httpStatus == 409 && result.message == "该车的控制操作正在处理") {
-                    if (action == "motion") message = "另一项驾驶操作尚未完成，本次点动已取消"
-                    else if (action != null && action != "renew") message = result.message
+                    if (action == "motion") {
+                        message = "另一项驾驶操作尚未完成，本次速度更新稍后重试"
+                    } else if (action != "renew") {
+                        message = result.message
+                    }
+                    // A renewal can briefly overlap the twin server's read or
+                    // another serialized command. Keep the current lease and
+                    // latched velocity alive, then let the next renewal retry.
+                    // Parking here turns a transient conflict into point-shoot
+                    // motion on the tablet.
                     return
                 }
                 val needsStop = state?.leaseId != null || takingLease
@@ -115,7 +125,7 @@ internal fun FieldDrivePanel(
                 panelId = UUID.randomUUID().toString()
                 state = null
                 connected = false
-                if (result.httpStatus == 401 && result.message == "缺少有效的驾控登录凭据") {
+                if (result.httpStatus == 401 && (result.message == "缺少有效的驾控登录凭据" || result.message == "缺少有效的驾控凭据")) {
                     client.fieldLoginCode = ""
                 }
                 token = client.fieldLoginCode
@@ -158,12 +168,43 @@ internal fun FieldDrivePanel(
                 exchange(action, fields)
             }
         } finally {
-            if (generation == epoch) {
+            if (generation == epoch && action != "motion") {
                 takingLease = false
                 moving = null
                 busy = false
             }
+            if (generation == epoch && action == "motion") {
+                takingLease = false
+                busy = false
+            }
         }
+    }
+
+    fun startMotion(direction: DriveDirection) {
+        if (state?.leaseId == null) return
+        if (moving == direction) return
+        motionJob?.cancel()
+        moving = direction
+        motionJob = scope.launch {
+            // A motion command without duration_ms is a latched velocity
+            // update. Send only when the requested direction changes. The
+            // separate lease renewal loop keeps control ownership alive.
+            snapshotFlow { busy }.first { !it }
+            if (!active || !connected || moving != direction) return@launch
+            val lease = state?.leaseId ?: return@launch
+            send(
+                "motion",
+                direction.motion(30, 30).paras + mapOf("lease_id" to lease),
+                direction,
+            )
+        }
+    }
+
+    fun stopMotion() {
+        motionJob?.cancel()
+        motionJob = null
+        moving = null
+        scope.launch { send("stop") }
     }
 
     DisposableEffect(lifecycle, client) {
@@ -187,24 +228,20 @@ internal fun FieldDrivePanel(
             leave()
         }
     }
-    LaunchedEffect(connected, active, client, epoch) {
+    LaunchedEffect(connected, active, client) {
         if (connected && active && token.isEmpty()) {
             val generation = epoch
             val code = input
             input = ""
-            if (usePin) {
-                val result = client.pairDrive(code)
-                if (generation != epoch) return@LaunchedEffect
-                when (result) {
-                    is TwinResult.Success -> token = result.value
-                    is TwinResult.Failure -> {
-                        message = result.message
-                        connected = false
-                        return@LaunchedEffect
-                    }
+            val result = client.pairDrive(code)
+            if (generation != epoch) return@LaunchedEffect
+            when (result) {
+                is TwinResult.Success -> token = result.value
+                is TwinResult.Failure -> {
+                    message = result.message
+                    connected = false
+                    return@LaunchedEffect
                 }
-            } else {
-                token = code
             }
         }
         var initialRead = state == null
@@ -235,8 +272,8 @@ internal fun FieldDrivePanel(
     val parking = busy && current == null
     val pendingStop = current?.status == "parking_unconfirmed"
     val lease = current?.leaseId
-    val canAct = active && !busy
-    val canDrive = current?.role == "local" && lease != null && !pendingStop && !current.safetyHold
+    val canAct = active && pairingEnabled && !busy
+    val canDrive = pairingEnabled && current?.role == "local" && lease != null && !pendingStop && !current.safetyHold
     val request = current?.requestId?.takeIf { current.canConfirm && !pendingStop }
 
     ControlSurface(Modifier.fillMaxWidth()) {
@@ -253,7 +290,7 @@ internal fun FieldDrivePanel(
                 )
                 Text(
                     if (parking) "等待车端确认" else message.ifBlank {
-                        if (!signedIn && !connected && usePin) "在大屏点选本车，点眼睛查看四位码"
+                        if (!signedIn && !connected && pairingEnabled) "在大屏点选本车，点眼睛查看四位驾驶码"
                         else driveHint(current, connected, signedIn, alarmTestActive)
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -263,36 +300,34 @@ internal fun FieldDrivePanel(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (!signedIn && current == null) {
+            if (!pairingEnabled) {
+                Text(
+                    "未连接孪生服务，驾驶已锁定",
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else if (!signedIn && current == null) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { value ->
                         val trimmed = value.trim()
-                        if (!usePin || (trimmed.length <= 4 && trimmed.all { it in '0'..'9' })) {
+                        if (trimmed.length <= 4 && trimmed.all { it in '0'..'9' }) {
                             input = trimmed
                             message = ""
                         }
                     },
-                    label = { Text(if (usePin) "4 位登录码" else "台架访问码") },
+                    label = { Text("4 位驾驶码") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
-                        keyboardType = if (usePin) KeyboardType.NumberPassword else KeyboardType.Password,
+                        keyboardType = KeyboardType.NumberPassword,
                     ),
                     visualTransformation = PasswordVisualTransformation(),
                     enabled = !connected,
-                    modifier = Modifier.widthIn(max = if (usePin) 136.dp else if (sideBySide) 240.dp else 156.dp),
+                    modifier = Modifier.widthIn(max = 136.dp),
                 )
                 Button(
                     onClick = { message = ""; connected = true },
-                    enabled = active && !connected && (if (usePin) input.length == 4 else input.isNotBlank()),
-                ) { Text("登录") }
-                if (pairingEnabled) {
-                    TextButton(onClick = {
-                        usePin = !usePin
-                        input = ""
-                        message = ""
-                    }, enabled = !connected) { Text(if (usePin) "用长码" else "用四位码") }
-                }
+                    enabled = active && !connected && input.length == 4,
+                ) { Text("确认驾驶码") }
             } else {
                 if (lease == null && request == null && !parking && (current != null || !connected)) {
                     OutlinedButton(onClick = {
@@ -300,7 +335,7 @@ internal fun FieldDrivePanel(
                         token = ""
                         leave()
                         message = ""
-                    }, enabled = canAct) { Text("退出登录") }
+                    }, enabled = canAct) { Text("退出驾控") }
                 }
                 when {
                     current == null && !connected && !parking -> Button(
@@ -341,7 +376,7 @@ internal fun FieldDrivePanel(
     ControlColumns(sideBySide, spacing, drive = { modifier ->
         ControlSurface(modifier) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("现场点动", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text("连续驾驶", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Text(
                     when {
                         pendingStop -> "停车待确认"
@@ -372,14 +407,11 @@ internal fun FieldDrivePanel(
                 )
             }
             HorizontalDivider()
-            DirectionPad(driveHeight, canAct && canDrive && current.motorArmed, onDirection = { direction ->
-                if (lease != null) {
-                    val fields = direction.motion(30, 30).paras + ("lease_id" to lease)
-                    scope.launch { send("motion", fields, direction) }
-                }
+            DirectionPad(driveHeight, active && canDrive && current.motorArmed, onDirection = { direction ->
+                startMotion(direction)
             }) {
                 Text(
-                    moving?.let { "${stringResource(it.label)} · 等待回执" } ?: "每次 300 ms",
+                    moving?.let { "${stringResource(it.label)} · 速度已锁存" } ?: "点击方向锁存速度，点击停车停止",
                     Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelLarge,
@@ -389,7 +421,7 @@ internal fun FieldDrivePanel(
             ControlButton(
                 R.string.power_estop, R.drawable.control_lock, driveHeight, Modifier.fillMaxWidth(),
                 enabled = signedIn && active, tone = CommandTone.Lock,
-            ) { scope.launch { send("stop") } }
+            ) { stopMotion() }
         }
     }, secondary = secondary)
 }
@@ -397,7 +429,7 @@ internal fun FieldDrivePanel(
 private fun driveOwner(state: DriveReadback?, connected: Boolean, signedIn: Boolean): String = when {
     state == null && connected -> "正在同步车况"
     state == null && signedIn -> "驾控连接中断"
-    state == null -> "登录现场驾驶"
+    state == null -> "输入驾驶码"
     state.status == "parking_unconfirmed" -> "停车待确认"
     state.owner == "dispatcher" -> "大屏正在控制"
     state.leaseId != null -> "本平板正在控制"
@@ -408,7 +440,7 @@ private fun driveOwner(state: DriveReadback?, connected: Boolean, signedIn: Bool
 private fun driveHint(state: DriveReadback?, connected: Boolean, signedIn: Boolean, alarmTestActive: Boolean): String = when {
     state == null && connected -> "正在核对驾驶权和动力状态"
     state == null && signedIn -> "重新读取车况，确认车辆已停稳"
-    state == null -> "请使用现场驾驶员或安全员的台架访问码"
+    state == null -> "请输入大屏显示的四位驾驶码"
     state.status == "parking_unconfirmed" -> "请核对车辆是否停稳，再点停车并锁定"
     state.safetyHold -> "安全联锁已触发，需由安全员解除"
     alarmTestActive -> "声光测试中，点「解除告警」停止鸣响后再解锁"
@@ -418,5 +450,5 @@ private fun driveHint(state: DriveReadback?, connected: Boolean, signedIn: Boole
     state.owner == "none" -> "点「开始现场驾驶」取得控制权，再解锁动力"
     state.leaseId == null -> "请等待对方交还，紧急时可停车并锁定"
     !state.motorArmed -> "点「解锁动力」启用方向键。结束时点「停车并锁定」交还控制权"
-    else -> "点方向键短距离移车，完成后请停车并锁定"
+    else -> "点方向键更新锁存速度，车辆持续运行，点击停车并锁定后停止"
 }

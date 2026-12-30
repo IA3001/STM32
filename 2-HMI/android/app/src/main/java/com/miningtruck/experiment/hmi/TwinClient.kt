@@ -141,8 +141,8 @@ internal class TwinClient(
     var fieldLoginCode: String = ""
 
     suspend fun pairDrive(pin: String): TwinResult<String> = withContext(Dispatchers.IO) {
-        if (!baseUrl.startsWith("https://", ignoreCase = true) || !pin.matches(Regex("[0-9]{4}"))) {
-            return@withContext TwinResult.Failure(null, "FORBIDDEN", "请通过 HTTPS 输入四位数字登录码")
+        if (!isLocalTwinUrl() && !baseUrl.startsWith("https://", ignoreCase = true) || !pin.matches(Regex("[0-9]{4}"))) {
+            return@withContext TwinResult.Failure(null, "FORBIDDEN", "请通过本机孪生服务输入四位数字驾驶码")
         }
         request("POST", "/api/v1/trucks/$truckId/drive-pair", driveToken = pin).map { json ->
             json.path("token").textValue()?.takeIf {
@@ -157,8 +157,8 @@ internal class TwinClient(
         fields: Map<String, Any> = emptyMap(),
         panelId: String? = null,
     ): TwinResult<DriveReadback> = withContext(Dispatchers.IO) {
-        if (!baseUrl.startsWith("https://", ignoreCase = true) || !token.matches(Regex("[A-Za-z0-9]{32,256}"))) {
-            return@withContext TwinResult.Failure(null, "FORBIDDEN", "实车控制需要 HTTPS 和有效凭据")
+        if (!isLocalTwinUrl() && !baseUrl.startsWith("https://", ignoreCase = true) || !token.matches(Regex("[A-Za-z0-9]{32,256}"))) {
+            return@withContext TwinResult.Failure(null, "FORBIDDEN", "实车控制需要本机孪生服务和有效凭据")
         }
         val body = action?.let { mapper.writeValueAsString(fields + ("action" to it)) }
         val method = if (body == null) "GET" else "POST"
@@ -242,6 +242,8 @@ internal class TwinClient(
                 )
             }
         }
+
+    private fun isLocalTwinUrl(): Boolean = baseUrl == "http://127.0.0.1:8000" || baseUrl == "http://localhost:8000"
 
     private fun request(
         method: String,
