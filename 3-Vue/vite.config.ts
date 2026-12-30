@@ -3,9 +3,20 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
+function twinProxy(mode: string) {
+  const root = fileURLToPath(new URL('.', import.meta.url))
+  const configured = loadEnv(mode, root, 'TWIN_SERVER_URL').TWIN_SERVER_URL?.trim()
+  const url = new URL(configured || 'http://127.0.0.1:8000')
+  if (!['http:', 'https:'].includes(url.protocol) || url.pathname !== '/' ||
+      url.username || url.password || url.search || url.hash) {
+    throw new Error('TWIN_SERVER_URL must be an HTTP(S) origin without credentials or path.')
+  }
+  return { '/api/v1': { target: url.origin, ws: true, changeOrigin: true } }
+}
+
 function developmentServer(mode: string) {
   const root = fileURLToPath(new URL('.', import.meta.url))
-  const proxy = { '/api/v1': { target: 'http://127.0.0.1:8000', ws: true } }
+  const proxy = twinProxy(mode)
   const configuredPort = loadEnv(mode, root, 'VUE_DEV_PORT').VUE_DEV_PORT?.trim()
   if (!configuredPort) return { proxy }
   const port = Number(configuredPort)
@@ -16,10 +27,11 @@ function developmentServer(mode: string) {
 export default defineConfig(({ command, isPreview, mode }) => ({
   plugins: [vue()],
   server: command === 'serve' && !isPreview ? developmentServer(mode) : undefined,
-  preview: { proxy: { '/api/v1': { target: 'http://127.0.0.1:8000', ws: true } } },
+  preview: { proxy: twinProxy(mode) },
   build: {
     rolldownOptions: {
       input: {
+        fleet: fileURLToPath(new URL('./fleet.html', import.meta.url)),
         world: fileURLToPath(new URL('./index.html', import.meta.url)),
         telemetry: fileURLToPath(new URL('./telemetry.html', import.meta.url)),
         can: fileURLToPath(new URL('./can.html', import.meta.url)),

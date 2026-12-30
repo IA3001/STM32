@@ -1011,3 +1011,15 @@ def test_live_geofence_ramp_policy_sends_confirmed_edge_policy(live_factory):
     sent = [request for op, request in fake.calls if op == "CreateCommand"]
     assert sent[0].body.command_name == "EdgePolicy"
     assert sent[0].body.paras["speed_limit_pct"] == 40
+
+def test_mock_controls_never_reach_live_device(live_factory):
+    client, _, iotda = live_factory(lambda op, req: _shadow_response())
+    response = client.post(
+        "/api/v1/control-proxy",
+        json={"service_id": "SmartCockpit", "truck_id": "DEMO-01",
+              "command_name": "CarEnable", "paras": {"armed": True}},
+        headers={"X-SmartMine-Expected-Mode": "mock"},
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "CONFLICT"
+    assert iotda.calls == []

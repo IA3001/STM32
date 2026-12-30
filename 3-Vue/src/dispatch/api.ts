@@ -131,7 +131,7 @@ export function createTwinApi(options: TwinApiOptions = {}) {
   }
 
   function post<T>(path: string, body: unknown, options: {
-    expectedMode?: 'mock'
+    expectedMode?: 'mock' | 'live'
     signal?: AbortSignal
   } = {}): Promise<T> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -186,13 +186,14 @@ export function createTwinApi(options: TwinApiOptions = {}) {
       truckId: TruckId,
       commandName: CommandName,
       paras: Record<string, unknown>,
+      expectedMode?: 'mock' | 'live',
     ): Promise<ControlProxyResponse> {
       return post<ControlProxyResponse>('/control-proxy', {
         truck_id: truckId,
         service_id: 'SmartCockpit',
         command_name: commandName,
         paras,
-      }, { signal: AbortSignal.timeout(25_000) })
+      }, { expectedMode, signal: AbortSignal.timeout(25_000) })
     },
 
     simulateHelmetAlert(): Promise<unknown> {

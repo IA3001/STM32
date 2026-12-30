@@ -99,7 +99,7 @@ const panels = [
   { id: 'drive', label: '驾控', icon: 'cabin' },
   { id: 'alerts', label: '告警', icon: 'bell' },
 ] as const
-const panel = ref<typeof panels[number]['id']>('overview')
+const panel = ref<typeof panels[number]['id']>(location.hash === '#drive' ? 'drive' : 'overview')
 const details = useTemplateRef('details')
 const labels = new Map<MapItem, HTMLElement>()
 const items = [
@@ -213,7 +213,7 @@ const session = createTwinSession({
     dispatch.value = next
     const isMock = canReportFence(next)
     if (wasMock !== isMock) cancelFenceReports()
-    viewport?.setFleet(next.trucks, connection(next))
+    viewport?.setFleet(next.trucks, connection(next), next.serverTime)
     if (isMock && !wasMock) {
       const position = viewport?.position()
       const remote = demo.value?.zones ?? []
@@ -307,6 +307,7 @@ function interact() {
     <a class="brand" href="./" aria-label="智慧矿卡首页"><MapIcon name="mine" />智慧矿卡</a>
     <nav aria-label="项目模块">
       <a href="./" aria-current="page"><MapIcon name="map" />开放矿区</a>
+      <a href="./fleet.html"><MapIcon name="cabin" />矿卡孪生</a>
       <a href="./telemetry.html"><MapIcon name="pulse" />实时车况</a>
       <a v-if="canBenchUrl" :href="canBenchUrl">CAN 测试工具</a>
     </nav>

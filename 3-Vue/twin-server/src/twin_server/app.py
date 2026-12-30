@@ -382,6 +382,7 @@ def create_app(
 
     @app.post("/api/v1/control-proxy")
     async def control_proxy(request: Request):
+        require_expected_mode(request)
         body = await _read_object(request)
         truck_id = require_truck(body.get("truck_id"))
         normalized = validate_command(
