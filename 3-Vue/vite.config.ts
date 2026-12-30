@@ -1,22 +1,28 @@
 import { fileURLToPath, URL } from 'node:url'
+import { readFileSync } from 'node:fs'
 
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 function developmentServer(mode: string) {
   const root = fileURLToPath(new URL('.', import.meta.url))
-  const proxy = { '/api/v1': { target: 'http://127.0.0.1:8000', ws: true } }
-  const configuredPort = loadEnv(mode, root, 'VUE_DEV_PORT').VUE_DEV_PORT?.trim()
-  if (!configuredPort) return { proxy }
+  const env = loadEnv(mode, root, '')
+  const target = env.VITE_TWIN_SERVER_URL?.trim() || 'http://127.0.0.1:8000'
+  const proxy = { '/api/v1': { target, ws: true, secure: false } }
+  const configuredPort = env.VUE_DEV_PORT?.trim()
+  const cert = env.VITE_DEV_HTTPS_CERT?.trim()
+  const key = env.VITE_DEV_HTTPS_KEY?.trim()
+  const https = cert && key ? { cert: readFileSync(cert), key: readFileSync(key) } : undefined
+  if (!configuredPort) return { proxy, https }
   const port = Number(configuredPort)
   if (!/^\d+$/.test(configuredPort) || port < 1 || port > 65535) throw new Error('VUE_DEV_PORT must be a whole number from 1 to 65535.')
-  return { proxy, port, strictPort: true }
+  return { proxy, port, strictPort: true, https }
 }
 
 export default defineConfig(({ command, isPreview, mode }) => ({
   plugins: [vue()],
   server: command === 'serve' && !isPreview ? developmentServer(mode) : undefined,
-  preview: { proxy: { '/api/v1': { target: 'http://127.0.0.1:8000', ws: true } } },
+  preview: { proxy: { '/api/v1': { target: 'http://127.0.0.1:8000', ws: true, secure: false } } },
   build: {
     rolldownOptions: {
       input: {

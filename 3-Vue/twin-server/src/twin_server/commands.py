@@ -62,12 +62,13 @@ def validate_command(
         _require_exact_keys(paras, {"enabled"}, field)
         normalized = {"enabled": _require_bool(paras, "enabled", field + ".enabled")}
     elif command_name == "VehicleMotion":
-        _require_exact_keys(paras, {"throttle", "steer", "duration_ms"}, field)
+        _require_exact_keys(paras, {"throttle", "steer"} | ({"duration_ms"} if "duration_ms" in paras else set()), field)
         normalized = {
             "throttle": _require_int(paras, "throttle", field + ".throttle", -100, 100),
             "steer": _require_int(paras, "steer", field + ".steer", -100, 100),
-            "duration_ms": _require_int(paras, "duration_ms", field + ".duration_ms", 100, 2000),
         }
+        if "duration_ms" in paras:
+            normalized["duration_ms"] = _require_int(paras, "duration_ms", field + ".duration_ms", 100, 2000)
     elif command_name == "ActuatorAction":
         _require_exact_keys(paras, {"mode", "alarm"}, field)
         mode = paras.get("mode")

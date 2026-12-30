@@ -177,8 +177,11 @@ class SimVehicle:
                 return 2
             self.throttle_target = int(paras["throttle"])
             self.steer_target = int(paras["steer"])
-            ttl_ms = min(int(paras["duration_ms"]), 500)
-            self.watchdog_deadline = now + timedelta(milliseconds=ttl_ms)
+            if "duration_ms" in paras:
+                ttl_ms = min(int(paras["duration_ms"]), 500)
+                self.watchdog_deadline = now + timedelta(milliseconds=ttl_ms)
+            else:
+                self.watchdog_deadline = None
             self.refresh(now)
             return 0
         if command_name == "ActuatorAction":

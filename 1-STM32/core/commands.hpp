@@ -34,7 +34,7 @@ struct Command {
     bool armed = false;      // CarEnable
     int throttle = 0;        // VehicleMotion，-100..100
     int steer = 0;           // VehicleMotion，-100..100
-    int durationMs = 0;      // VehicleMotion，100..2000
+    int durationMs = 0;      // VehicleMotion，兼容短时模式；0 表示锁存速度直到下一条命令
     ActuatorMode mode = ActuatorMode::Idle;  // ActuatorAction
     bool alarm = false;      // ActuatorAction
     EdgePolicy policy;       // EdgePolicy

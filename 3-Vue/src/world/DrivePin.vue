@@ -35,12 +35,12 @@ async function toggle() {
     const data = await response.json()
     if (pending !== request) return
     if (!response.ok || typeof data.pin !== 'string' || !/^[0-9]{4}$/.test(data.pin)) {
-      error.value = data.error?.message ?? '暂时无法读取登录码'
+      error.value = data.error?.message ?? '暂时无法读取驾驶码'
       return
     }
     pin.value = data.pin
   } catch {
-    if (pending === request) error.value = '读取失败，请重试'
+    if (pending === request) error.value = '读取驾驶码失败，请重试'
   } finally {
     if (pending === request) {
       pending = undefined
@@ -67,10 +67,10 @@ onUnmounted(() => {
 
 <template>
   <div class="tablet-pin">
-    <span>平板登录码</span>
+    <span>平板驾驶码</span>
     <strong>{{ pin || (busy ? '…' : '••••') }}</strong>
-    <button type="button" :aria-label="pin ? '隐藏平板登录码' : '查看平板登录码'"
-      :title="pin ? '隐藏登录码' : '显示 15 秒'" :aria-pressed="!!pin" @click="toggle">
+    <button type="button" :aria-label="pin ? '隐藏平板驾驶码' : '查看平板驾驶码'"
+      :title="pin ? '隐藏驾驶码' : '显示 15 秒'" :aria-pressed="!!pin" @click="toggle">
       <MapIcon :name="pin ? 'eyeOff' : 'eye'" />
     </button>
   </div>

@@ -43,5 +43,4 @@ audit_file = ""
 # [drive.bench]
 # dispatcher = ""  # 同名 dispatcher 操作员
 # local = ""       # 同名 local 操作员
-# password = ""    # 大屏密码，4–31 位字母数字
-# pin = ""         # 平板登录码，四位数字字符串
+# pin = ""         # 平板驾驶码，四位数字字符串。大屏本机直接显示，不再设置第二层密码。

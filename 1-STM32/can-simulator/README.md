@@ -56,11 +56,11 @@ agent 可同时判断进程退出码和 JSON 的 `status`。本次执行成功�
 网页使用 `3-Vue/dist/can.html`。首次在本机生成产物时，先准备[Vue 所需的 Node.js 和 npm](../../3-Vue/README.md#启动与停止)。
 
 ```powershell
-.\start.ps1
-.\stop.ps1
+.\START.ps1
+.\STOP.ps1
 ```
 
-也可以用同目录下的 `start.bat` 和 `stop.bat`。新服务默认启动虚拟模式。在浏览器打开脚本输出的 URL，默认入口为 `http://127.0.0.1:8765/can.html`。缺少网页产物时会先构建，修改 Vue 后可用 `-Rebuild` 重新构建。使用 `-Port` 时，启动和停止传同一个值。运行日志在本目录的 `.runtime/`。
+新服务默认启动虚拟模式，并在启动前构建 Vue 产物。在浏览器打开脚本输出的 URL，默认入口为 `http://127.0.0.1:8765/can.html`。临时复用已有产物时可追加 `-SkipBuild`。使用 `-Port` 时，启动和停止传同一个值。运行日志在本目录的 `.runtime/`。
 
 接入实物时用 `-Hardware -VerifyPort auto` 启动。启动脚本按 STM32 心跳自动识别串口，DLL 路径由 `-Dll` 或本机环境变量 `CAN_CONTROL_DLL` 提供。停止脚本按端口识别 CAN 模拟器进程。
 

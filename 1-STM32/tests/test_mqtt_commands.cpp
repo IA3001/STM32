@@ -157,7 +157,6 @@ TEST(rule_3_paras_holds_exactly_the_defined_parameters)
     CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"armed":true,"x":1}})");
     CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"on":true}})");
     CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"armed":true,"armed":false}})");
-    CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":40,"steer":0}})");
     CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":40,"steer":0,"duration_ms":300,"boost":false}})");
     CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"mode":"LOAD"}})");
     CHECK_INVALID(R"({"service_id":"SmartCockpit","command_name":"ActuatorAction","paras":{"alarm":false}})");
@@ -229,6 +228,35 @@ TEST(the_boundaries_of_every_range_are_accepted)
         R"({"service_id":"SmartCockpit","command_name":"EdgePolicy","paras":{"auto_headlight":false,"auto_fan":false,"speed_limit_pct":20}})");
     CHECK_EQ(limit.outcome.code, ResultCode::Executed);
     CHECK_EQ(limit.receipt, R"({"result_code":0,"paras":{"auto_headlight":false,"auto_fan":false,"speed_limit_pct":20}})");
+}
+
+TEST(vehicle_motion_without_duration_is_a_latched_velocity_update)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0);
+    CHECK_EQ(core.onCommand("arm", R"({"service_id":"SmartCockpit","command_name":"CarEnable","paras":{"armed":true}})", 10).code,
+             ResultCode::Executed);
+    const auto moving = core.onCommand(
+        "move", R"({"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":40,"steer":0}})", 20);
+    CHECK_EQ(moving.code, ResultCode::Executed);
+    CHECK_EQ(port.lastReceipt(), R"({"result_code":0,"paras":{"throttle":40,"steer":0}})");
+    const auto movingOutputs = port.outputs();
+    core.tick(5000);
+    CHECK_EQ(port.outputs(), movingOutputs);
+    CHECK(movingOutputs.leftWheel.powerPct != 0);
+
+    const auto changed = core.onCommand(
+        "turn", R"({"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":40,"steer":20}})", 5010);
+    CHECK_EQ(changed.code, ResultCode::Executed);
+    CHECK(port.outputs().leftWheel.powerPct != movingOutputs.leftWheel.powerPct ||
+          port.outputs().rightWheel.powerPct != movingOutputs.rightWheel.powerPct);
+
+    CHECK_EQ(core.onCommand(
+        "stop", R"({"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":0,"steer":0}})", 5020).code,
+             ResultCode::Executed);
+    CHECK_EQ(port.outputs().leftWheel.powerPct, 0);
+    CHECK_EQ(port.outputs().rightWheel.powerPct, 0);
 }
 
 TEST(the_receipt_is_published_under_the_same_request_id_as_the_request)

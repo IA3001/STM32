@@ -6,7 +6,7 @@ param(
     [string]$Dll,
     [ValidatePattern('^(?i:COM[0-9]+|auto)')]
     [string]$VerifyPort,
-    [switch]$Rebuild
+    [switch]$SkipBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,7 +24,7 @@ if ($listener -and !(Get-CanServiceProcess -Listener $listener)) {
 }
 
 $vueDir = Join-Path $repo '3-Vue'
-if ($Rebuild -or !(Test-Path -LiteralPath (Join-Path $vueDir 'dist/can.html') -PathType Leaf)) {
+if (!$SkipBuild) {
     $npm = (Get-Command npm -CommandType Application -TotalCount 1).Source
     if (!(Test-Path -LiteralPath (Join-Path $vueDir 'node_modules/.bin/vite.cmd') -PathType Leaf)) {
         & $npm --prefix $vueDir ci

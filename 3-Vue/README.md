@@ -6,11 +6,11 @@
 
 ## 启动与停止
 
-进入 `3-Vue/`，使用 Node.js 22.18+ 的 22 系列或 Node.js 24.12+，并准备支持 WebGL 2 的浏览器。Windows 可以双击 `start.bat` 和 `stop.bat`，也可以在 PowerShell 运行：
+进入 `3-Vue/`，使用 Node.js 22.18+ 的 22 系列或 Node.js 24.12+，并准备支持 WebGL 2 的浏览器。在 PowerShell 运行：
 
 ```powershell
-.\start.ps1
-.\stop.ps1
+.\START.ps1
+.\STOP.ps1
 ```
 
 启动后打开脚本输出的地址，默认是 `http://127.0.0.1:5173/`。本机缺少 Vite 时，脚本会执行 `npm ci`。切换分支后若已有 `node_modules` 但构建报告缺少依赖，先在 `3-Vue/` 运行 `npm.cmd ci` 按当前锁文件重装。临时指定端口时，启动和停止都传入同一个 `-Port`。日志在 `.runtime/`。统一管理大屏已经占用 Vite 时，管理页会给第二个开发实例传入 `-BypassLock`，仍使用 `5173` 提供 Vue 页面。
@@ -54,10 +54,10 @@ Copy-Item .env.example .env.local
 
 | 配置项 | 填写内容 |
 | --- | --- |
-| `VUE_DEV_PORT` | Vite 独立开发端口，默认 `5173`。仅影响独立 `start.ps1`/`npm run dev`；项目部署管理入口使用动态回环端口。 |
+| `VUE_DEV_PORT` | Vite 独立开发端口，默认 `5173`。仅影响独立 `START.ps1`/`npm run dev`；项目部署管理入口使用动态回环端口。 |
 | `VITE_CAN_BENCH_URL` | 首页导航的 CAN 测试工具地址，例如 `http://127.0.0.1:8765/can.html`。留空隐藏入口。CAN 测试工具使用自己的[启动脚本](../1-STM32/can-simulator/README.md#网页)。 |
 
-Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `stop.ps1 -Port <旧端口>` 停止，再按新配置启动。静态部署需重新构建才能更新导航链接。`VITE_*` 是浏览器可见的配置，只填写可公开的信息。IoTDA 凭据仅在孪生服务的本机配置中填写。 [华为云控制台取值指南](../docs/iotda-console-guide.md) · [Vite 环境变量文档](https://vite.dev/guide/env-and-mode)
+Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `STOP.ps1 -Port <旧端口>` 停止，再按新配置启动。静态部署需重新构建才能更新导航链接。`VITE_*` 是浏览器可见的配置，只填写可公开的信息。IoTDA 凭据仅在孪生服务的本机配置中填写。 [华为云控制台取值指南](../docs/iotda-console-guide.md) · [Vite 环境变量文档](https://vite.dev/guide/env-and-mode)
 
 ## 孪生与调度服务端
 
@@ -78,7 +78,7 @@ Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `stop.ps1 -Por
 
 本机配置模板 [`twin-server/config.example.toml`](twin-server/config.example.toml) 随仓库提交；仅在需要 `live` 的现场环境中复制为同目录 `config.local.toml` 后填写，真实凭据只留本机。普通接口依赖可信网络，实车驾控另行鉴权（见契约 13.1），只在可信局域网内开放 `--host`。`live` 模式缺少凭据时，依赖影子的接口返回 `401 UNAUTHORIZED`；上游 IoTDA 的 401/403 则分别映射为 `UNAUTHORIZED`/`FORBIDDEN`。上游错误（鉴权、权限、离线、超时、设备拒绝）统一按[契约错误包络](../docs/smartmine-contract.md#11-错误码表)返回。
 
-指定车辆的[实车接管](../docs/issue-80-drive-handoff.md)需要启用专用固件、孪生鉴权和 HTTPS 网关。本机启用四位码后，点选 DEMO-01，点击「登录查看平板码」，输入大屏登录密码，再点「平板登录码」旁的眼睛。15 秒后自动遮住。调度员和安全员也可用原台架访问码登录。浏览器刷新后仍可查看状态。驾驶权只授予发起接管的窗口。当前人工台架交还后停车锁定。
+指定车辆的[实车接管](../docs/issue-80-drive-handoff.md)需要启用专用固件、孪生鉴权和 HTTPS 网关。本机启用四位驾驶码后，点选 DEMO-01，直接点击「平板驾驶码」旁的眼睛查看本车四位码。驾驶员只在平板输入这一个驾驶码，调度员不再输入第二层密码。浏览器刷新后仍可查看状态。驾驶权只授予发起接管的窗口。当前人工台架交还后停车锁定。
 
 Vite 开发和预览服务器把 `/api/v1`（含 `/api/v1/ws`）代理到 `http://127.0.0.1:8000`。单独托管 `dist/` 时，在线模式需要在同源网关配置相同的 HTTP 和 WebSocket 代理。`VITE_*` 只放可公开配置，不写 IoTDA 凭据。**当前已验证范围**：`mock` 模式全链路、`live` 模式下经注入的 fake IoTDA 客户端验证的影子查询、命令下发与各类上游错误映射；未使用真实华为云凭据或实车验证。
 

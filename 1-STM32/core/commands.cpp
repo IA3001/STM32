@@ -40,47 +40,35 @@ bool parseBuzzerControl(std::string_view paras, Command &command)
     return parseBoolParas(paras, "enabled", command.buzzerEnabled);
 }
 
-struct IntParam {
-    std::string_view key;
-    int min;
-    int max;
-    int Command::*field;
-};
-
-// paras 里恰好是给定的几个 int 参数，不缺、不多，各自在取值范围内。
-bool parseIntParas(std::string_view paras, const IntParam *params, size_t count, Command &command)
-{
-    Object object(paras);
-    Member member;
-    unsigned found = 0;
-    while (object.next(member)) {
-        size_t index = count;
-        for (size_t n = 0; n < count; ++n) {
-            if (member.key == params[n].key && (found & (1u << n)) == 0) {
-                index = n;
-                break;
-            }
-        }
-        int value = 0;
-        if (index == count || member.type != Type::Number || !json::parseInt(member.raw, value) ||
-            value < params[index].min || value > params[index].max) {
-            return false;
-        }
-        found |= 1u << index;
-        command.*(params[index].field) = value;
-    }
-    return found == (1u << count) - 1;
-}
-
-constexpr IntParam kMotionParams[] = {
-    {"throttle", -100, 100, &Command::throttle},
-    {"steer", -100, 100, &Command::steer},
-    {"duration_ms", 100, 2000, &Command::durationMs},
-};
-
 bool parseVehicleMotion(std::string_view paras, Command &command)
 {
-    return parseIntParas(paras, kMotionParams, 3, command);
+    // duration_ms is retained for old callers.  Omitting it selects the
+    // stateful mode used by the tablet: throttle and steer stay latched until
+    // another motion command (normally the explicit zero-speed stop) arrives.
+    Object object(paras);
+    Member member;
+    bool haveThrottle = false;
+    bool haveSteer = false;
+    bool haveDuration = false;
+    while (object.next(member)) {
+        int value = 0;
+        if (member.type != Type::Number || !json::parseInt(member.raw, value)) {
+            return false;
+        }
+        if (member.key == "throttle" && !haveThrottle && value >= -100 && value <= 100) {
+            haveThrottle = true;
+            command.throttle = value;
+        } else if (member.key == "steer" && !haveSteer && value >= -100 && value <= 100) {
+            haveSteer = true;
+            command.steer = value;
+        } else if (member.key == "duration_ms" && !haveDuration && value >= 100 && value <= 2000) {
+            haveDuration = true;
+            command.durationMs = value;
+        } else {
+            return false;
+        }
+    }
+    return haveThrottle && haveSteer;
 }
 
 struct ModeName {
@@ -293,9 +281,15 @@ size_t formatReceipt(const Command &command, ResultCode code, char *out, size_t 
                                    command.armed ? "true" : "false");
             break;
         case CommandKind::VehicleMotion:
-            length = std::snprintf(out, capacity,
-                                   "{\"result_code\":0,\"paras\":{\"throttle\":%d,\"steer\":%d,\"duration_ms\":%d}}",
-                                   command.throttle, command.steer, command.durationMs);
+            if (command.durationMs == 0) {
+                length = std::snprintf(out, capacity,
+                                       "{\"result_code\":0,\"paras\":{\"throttle\":%d,\"steer\":%d}}",
+                                       command.throttle, command.steer);
+            } else {
+                length = std::snprintf(out, capacity,
+                                       "{\"result_code\":0,\"paras\":{\"throttle\":%d,\"steer\":%d,\"duration_ms\":%d}}",
+                                       command.throttle, command.steer, command.durationMs);
+            }
             break;
         case CommandKind::BuzzerControl:
             length = std::snprintf(out, capacity, "{\"result_code\":0,\"paras\":{\"enabled\":%s}}",

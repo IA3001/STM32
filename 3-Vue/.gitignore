@@ -47,3 +47,4 @@ __screenshots__/
 /twin-server/.venv/
 /twin-server/.pytest_cache/
 /twin-server/**/__pycache__/
+/local-certs/

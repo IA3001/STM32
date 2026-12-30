@@ -125,12 +125,14 @@ const fieldPinned = ref(false)
 const mapPin = useTemplateRef('mapPin')
 const pairing = ref(false)
 watch(handoff, async (enabled, _, onCleanup) => {
-  pairing.value = false
+  // Keep the login and PIN entry visible as soon as the live handoff is available.
+  // Health is an enhancement check and may briefly fail while twin-server starts.
+  pairing.value = enabled
   if (!enabled) return
   let current = true
   onCleanup(() => { current = false })
   const health = await api.fetchHealth().catch(() => null)
-  if (current) pairing.value = health?.drive_pairing_enabled === true
+  if (current && health?.drive_pairing_enabled === false) pairing.value = false
 }, { immediate: true })
 const zoneVehicles = computed(() => {
   const zone = inspectedZone.value

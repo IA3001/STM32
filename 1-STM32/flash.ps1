@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $paths = Get-Stm32Paths -BuildDir $BuildDir
 $image = Join-Path $paths.Build 'mining_truck.hex'
 if (!(Test-Path -LiteralPath $image -PathType Leaf)) {
-    throw "Firmware not found: $image. Run build.ps1 or build.bat with the same options first."
+    throw "Firmware not found: $image. Run build.ps1 with the same options first."
 }
 if ($ExpectedSha256 -and (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash -ne $ExpectedSha256) {
     throw "Firmware changed after confirmation: $image. Refresh the dashboard and confirm the new artifact."

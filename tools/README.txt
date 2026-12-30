@@ -2,6 +2,32 @@
 
 ## SmartMine 平板配置刷新
 
+### 根目录 `.env` 快捷入口
+
+首次使用时复制根目录模板并填写本机值：
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+之后可以直接使用两个根目录脚本，不再重复输入账号、IAM 用户名和密码：
+
+```powershell
+./LOGIN-MCP.ps1
+./UPDATE-TABLET-CREDENTIALS.ps1
+```
+
+`LOGIN-MCP.ps1` 会调用现有 Codex ROMA MCP 登录入口，并把 IAM Token 继续保存到 Windows DPAPI 文件。`UPDATE-TABLET-CREDENTIALS.ps1` 会自动发现平板、申请 12 小时临时 IoTDA 凭据并上传 `Download/deployment.local.properties`。平板端仍需在「设置与连接 → 导入配置」选择已上传的文件。
+
+可选参数：
+
+- `-Serial <serial>`：指定 Android 平板序列号。
+- `-AdbPath <path>`：指定 `adb.exe`。
+- `-ConfigFile <path>`：从本机已有配置读取非敏感连接参数。
+- `-NoPush`：只生成本机配置，不上传到平板。
+- `-EnvFile <path>`：使用其他 `.env` 文件。
+
 `smartmine-config.ps1` 用于本机刷新 Android 车机的 IoTDA 临时凭据，不把凭据提交到仓库：
 
 ```powershell

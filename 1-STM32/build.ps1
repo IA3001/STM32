@@ -13,6 +13,8 @@ $configure = @(
     '-DCMAKE_BUILD_TYPE=MinSizeRel'
 )
 
+$configure += '-DSMARTMINE_MANAGED_DRIVE=ON'
+
 <# 已配置的构建目录会记录所用的生成器和编译器。 #>
 if (!(Test-Path -LiteralPath (Join-Path $paths.Build 'CMakeCache.txt'))) {
     $configure += "-DCMAKE_TOOLCHAIN_FILE=$(Join-Path $paths.Source 'cmake/arm-none-eabi.cmake')"

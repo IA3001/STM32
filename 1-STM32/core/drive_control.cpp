@@ -150,7 +150,13 @@ bool parseDriveRequest(std::string_view paras, DriveRequest &request)
     switch (request.action) {
     case DriveAction::Status: return fields == 1;
     case DriveAction::Grant: return fields == (kLease | (1u << 6));
-    case DriveAction::Move: return fields == (kLease | (7u << 7));
+    case DriveAction::Move: {
+        // Omitting duration selects the stateful mode. The requested speed
+        // stays latched until the next motion command or an explicit stop.
+        constexpr unsigned kMove = kLease | (3u << 7);
+        constexpr unsigned kMoveTimed = kMove | (1u << 9);
+        return fields == kMove || fields == kMoveTimed;
+    }
     case DriveAction::Arm:
     case DriveAction::Renew: return fields == kLease;
     case DriveAction::Revoke:
