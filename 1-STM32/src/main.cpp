@@ -93,6 +93,11 @@ public:
 
     void publishProperties(std::string_view json) override { Iotda::publishProperties(json); }
 
+    void publishVoiceFeedback(smartmine::VoiceFeedbackMessage message) override
+    {
+        (void)voice_.send(message);
+    }
+
     void log(std::string_view lines) override
     {
         if (lines.size() <= sizeof(consoleTx_) && HAL_UART_GetState(&console) == HAL_UART_STATE_READY) {

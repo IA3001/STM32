@@ -2,11 +2,6 @@
 
 #include "stm32f1xx_hal.h"
 
-uint8_t voiceFrameChecksum(uint8_t type, uint8_t arg)
-{
-    return static_cast<uint8_t>(type ^ arg);
-}
-
 bool VoiceUart::init()
 {
     __HAL_RCC_GPIOA_CLK_ENABLE();
@@ -24,9 +19,9 @@ bool VoiceUart::init()
     pin.Pull = GPIO_PULLUP;
     HAL_GPIO_Init(GPIOA, &pin);
 
-    // USART2 固定 8N1、115200；PA2 同时是 TIM2_CH3，这里只作串口。
-    USART2->BRR = static_cast<uint16_t>(HAL_RCC_GetPCLK1Freq() / 115200u);
-    USART2->CR1 = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE;
+    // 与仓库的 SU-03T UART1 配置一致，使用 9600 8N1；PA2 同时是 TIM2_CH3。
+    USART2->BRR = static_cast<uint16_t>(HAL_RCC_GetPCLK1Freq() / 9600u);
+    USART2->CR1 = USART_CR1_UE | USART_CR1_TE;
     USART2->CR2 = 0;
     USART2->CR3 = 0;
 
@@ -34,84 +29,29 @@ bool VoiceUart::init()
     return true;
 }
 
-bool VoiceUart::send(FrameType type, uint8_t arg)
+bool VoiceUart::send(smartmine::VoiceFeedbackMessage message)
 {
-    if (!initialized_ || txCount_ + 5 > kTxCapacity) {
-        return false;
-    }
-    const uint8_t typeByte = static_cast<uint8_t>(type);
-    const uint8_t frame[5] = {kHead1, kHead2, typeByte, arg, voiceFrameChecksum(typeByte, arg)};
-    for (uint8_t byte : frame) {
-        txBuffer_[txHead_] = byte;
-        txHead_ = (txHead_ + 1) % kTxCapacity;
-        ++txCount_;
-    }
-    return true;
+    return initialized_ && queue_.enqueue(message);
 }
 
 void VoiceUart::pollTransmit()
 {
-    while (txCount_ != 0 && (USART2->SR & USART_SR_TXE) != 0) {
-        USART2->DR = txBuffer_[txTail_];
-        txTail_ = (txTail_ + 1) % kTxCapacity;
-        --txCount_;
+    if (!txActive_) {
+        smartmine::VoiceFeedbackMessage message;
+        if (!queue_.dequeue(message) ||
+            !smartmine::encodeVoiceFeedbackFrame(message, txFrame_, sizeof(txFrame_))) {
+            return;
+        }
+        txOffset_ = 0;
+        txActive_ = true;
     }
-}
 
-void VoiceUart::pollReceive()
-{
-    while ((USART2->SR & USART_SR_RXNE) != 0) {
-        const uint8_t byte = static_cast<uint8_t>(USART2->DR);
-        switch (rxState_) {
-        case State::WaitHead1:
-            if (byte == kHead1) {
-                rxState_ = State::WaitHead2;
-            }
-            break;
-        case State::WaitHead2:
-            rxState_ = byte == kHead2 ? State::WaitType : (byte == kHead1 ? State::WaitHead2 : State::WaitHead1);
-            break;
-        case State::WaitType:
-            rxType_ = byte;
-            rxState_ = State::WaitArg;
-            break;
-        case State::WaitArg:
-            rxArg_ = byte;
-            rxState_ = State::WaitChecksum;
-            break;
-        case State::WaitChecksum:
-            if (byte == voiceFrameChecksum(rxType_, rxArg_)) {
-                if (rxCount_ < kRxQueueCapacity) {
-                    rxQueue_[rxHead_] = {static_cast<FrameType>(rxType_), rxArg_};
-                    rxHead_ = (rxHead_ + 1) % kRxQueueCapacity;
-                    ++rxCount_;
-                    ++rxFrameCount_;
-                } else {
-                    rxOverflow_ = true;
-                }
-            }
-            rxState_ = State::WaitHead1;
-            break;
+    while (txActive_ && txOffset_ < sizeof(txFrame_) && (USART2->SR & USART_SR_TXE) != 0) {
+        USART2->DR = txFrame_[txOffset_++];
+        if (txOffset_ == sizeof(txFrame_)) {
+            txActive_ = false;
         }
     }
-}
-
-bool VoiceUart::receive(FrameType &type, uint8_t &arg)
-{
-    if (rxCount_ == 0) {
-        return false;
-    }
-    const Frame frame = rxQueue_[rxTail_];
-    rxTail_ = (rxTail_ + 1) % kRxQueueCapacity;
-    --rxCount_;
-    type = frame.type;
-    arg = frame.arg;
-    return true;
-}
-
-uint32_t VoiceUart::receivedFrames() const
-{
-    return rxFrameCount_;
 }
 
 void VoiceUart::tick(uint32_t)
@@ -120,5 +60,4 @@ void VoiceUart::tick(uint32_t)
         return;
     }
     pollTransmit();
-    pollReceive();
 }
