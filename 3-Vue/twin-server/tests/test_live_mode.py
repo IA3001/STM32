@@ -3,6 +3,9 @@
 测试注入 fake IoTDA 客户端（与官方 huaweicloudsdkiotda.v5.IoTDAClient 同形），不访问真实华为云。
 """
 
+import json
+from decimal import Decimal
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -198,6 +201,67 @@ def test_live_shadow_tolerates_string_values_from_platform(live_factory):
     assert demo["telemetry"]["AmbientOn"] is True
     assert demo["telemetry"]["MotorArmed"] is False
     assert demo["telemetry"]["LampMask"] == 2
+
+
+def test_parse_property_normalizes_decimal_without_changing_other_types():
+    from twin_server.live import _parse_property
+
+    assert _parse_property(Decimal("23.4")) == 23.4
+    assert type(_parse_property(Decimal("23.4"))) is float
+    assert _parse_property(Decimal("56")) == 56
+    assert type(_parse_property(Decimal("56"))) is int
+    assert _parse_property(Decimal("-0.5")) == -0.5
+    assert _parse_property(Decimal("56.0")) == 56
+    assert _parse_property("23.4") == 23.4
+    assert _parse_property("56") == 56
+    assert _parse_property("true") is True
+    assert _parse_property(True) is True
+    assert _parse_property(None) is None
+
+
+def test_live_decimal_shadow_values_are_json_native_and_websocket_hello_works(live_factory):
+    props = {
+        "Temp": Decimal("23.4"),
+        "Humi": Decimal("56"),
+        "LightPct": Decimal("62"),
+        "AmbientOn": True,
+        "MotorArmed": True,
+        "SpeedPct": Decimal("40"),
+        "FanPct": Decimal("0"),
+        "ActuatorMode": "LOAD",
+        "SafetyHold": False,
+        "LampMask": Decimal("21"),
+    }
+    client, _, _ = live_factory(lambda op, req: _shadow_response(properties=props))
+    with client:
+        fleet = client.get("/api/v1/fleet")
+        assert fleet.status_code == 200
+        telemetry = fleet.json()["trucks"][0]["telemetry"]
+        assert telemetry["Temp"] == 23.4
+        assert type(telemetry["Temp"]) is float
+        assert telemetry["Humi"] == 56
+        assert type(telemetry["Humi"]) is int
+        assert telemetry["LightPct"] == 62
+        assert telemetry["SpeedPct"] == 40
+        assert telemetry["LampMask"] == 21
+
+        service = client.app.state.service
+        queue, hello = service.subscribe()
+        try:
+            # This is the JSON payload the WebSocket endpoint sends. It used to
+            # raise TypeError: Object of type Decimal is not JSON serializable.
+            json.dumps(hello, allow_nan=False)
+        finally:
+            service.hub.unsubscribe(queue)
+        raw = hello["data"]["trucks"][0]["telemetry"]
+        assert raw["Temp"] == 23.4 and type(raw["Temp"]) is float
+        assert raw["Humi"] == 56 and type(raw["Humi"]) is int
+
+        with client.websocket_connect("/api/v1/ws") as ws:
+            ws_hello = ws.receive_json()
+        assert ws_hello["type"] == "hello"
+        assert ws_hello["data"]["trucks"][0]["telemetry"]["Temp"] == 23.4
+        assert ws_hello["data"]["trucks"][0]["telemetry"]["Humi"] == 56
 
 
 @pytest.mark.parametrize(

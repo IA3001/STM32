@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from threading import Lock
 from typing import Any, Protocol
 
@@ -405,6 +406,13 @@ def _failed(error: ApiError) -> CommandOutcome:
 
 
 def _parse_property(value: Any) -> Any:
+    # The official Huawei SDK decodes numeric shadow properties as Decimal.
+    # Convert them at the parsing boundary so HTTP and WebSocket JSON encoders
+    # see native numbers rather than failing with TypeError.
+    if isinstance(value, Decimal):
+        if value == value.to_integral_value():
+            return int(value)
+        return float(value)
     if isinstance(value, str):
         stripped = value.strip()
         lowered = stripped.lower()
