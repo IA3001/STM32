@@ -197,6 +197,7 @@ internal enum class VisionScenario(
             if (detection.label == "motorcycle" || detection.label == "bicycle") {
                 return if (detection.y2 > imageHeight * 2f / 3f) 3 else 2
             }
+            if (detection.label == "roadblock") return 3
             val idx = ADAS_CLASS_INDEX[detection.label] ?: return 0
             var risk = ADAS_RISK[idx]
             if (detection.y2 > imageHeight * 2f / 3f && risk <= 2) risk++

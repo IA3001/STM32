@@ -34,6 +34,7 @@ import com.miningtruck.experiment.hmi.vision.projectOverlayBox
 import com.miningtruck.experiment.hmi.vision.SceneMode
 import androidx.compose.foundation.layout.RowScope
 import com.miningtruck.experiment.hmi.vision.VisionScenario
+import com.miningtruck.experiment.hmi.vision.UnifiedModelRegistry
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -543,6 +544,9 @@ private fun VisionControlRail(
             }
             Text("状态：$modelState", color = if (vision.modelLoadState == ModelLoadState.ERROR) Color(0xFFFF8779) else MaterialTheme.colorScheme.primary)
             vision.modelError?.let { Text(it, color = Color(0xFFFF8779), style = MaterialTheme.typography.bodySmall) }
+            OutlinedButton(onClick = vision::toggleModelProfile) {
+                Text(if (vision.selectedModelProfile.id == UnifiedModelRegistry.production.id) "切换第二组模型" else "切回基线模型")
+            }
         }
         CompactPanel {
             Text(

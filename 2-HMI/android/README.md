@@ -231,7 +231,7 @@ Android 16 模拟器离线样例截图。[横屏](docs/issue-76/emulator-control
 
 ## 驾驶视觉与视觉模型
 
-「驾驶视觉」页在单引擎 [`YoloOnnxEngine`](app/src/main/java/com/miningtruck/experiment/hmi/vision/YoloOnnxEngine.kt) 上使用唯一生产模型注册表 [`UnifiedModelRegistry`](app/src/main/java/com/miningtruck/experiment/hmi/vision/ModelRegistry.kt)。当前 baseline 统一使用 `helmet3_trained.onnx`、`adas9.onnx`、`dms6_best.onnx`，所有能力共用 `320×320` letterbox 灰边 114、`/255`、RGB→CHW、输出 `[1,4+C,2100]` 解码与逐类 NMS；模型版本、输入/输出格式和加载状态在右侧持续显示。旧 YOLO11/双模型路径仍作为兼容资产保留，但不再提供给用户作为生产切换开关，迁移前不能与 baseline 混用。
+「驾驶视觉」页在单引擎 [`YoloOnnxEngine`](app/src/main/java/com/miningtruck/experiment/hmi/vision/YoloOnnxEngine.kt) 上使用 [`UnifiedModelRegistry`](app/src/main/java/com/miningtruck/experiment/hmi/vision/ModelRegistry.kt)。默认基线使用 `helmet3_trained.onnx`、`adas9.onnx`、`dms6_best.onnx`。页面也可切换到第二组模型，使用 `helmet11.onnx`、`road_user11.onnx`、`road_hazard11.onnx` 和 `fatigue_yolo11_baseline_best.onnx`，其中 ADAS 同时合并道路使用者与路面危险两个模型的检测结果。两组模型共用 `320×320` letterbox 灰边 114、`/255`、RGB→CHW、输出 `[1,4+C,N]` 解码与逐类 NMS。模型版本、输入/输出格式和加载状态在右侧持续显示。
 
 | 场景 | 模型资产 | 标签（索引顺序，亦见于模型 `metadata_props.names`） | 阈值 | 判定与事件 |
 | --- | --- | --- | --- | --- |
@@ -249,7 +249,7 @@ Android 16 模拟器离线样例截图。[横屏](docs/issue-76/emulator-control
 
 **历史 API 31 模拟器回放（#7，不是 #10 真机验证）**。模拟器禁用前后相机，访问回环 `mock` 服务。三种首图均在画面中产生检测框和告警，并收到服务器回执。ADAS 检出 `pedestrian`，约 3.8 m，`CRITICAL`。DMS 检出 `Closed Eye`，`HIGH`。HELMET 检出 `head`，`CRITICAL`。模拟派车后，ADAS 将任务从 `TO_LOAD` 置为 `SAFETY_HOLD`，车机收到更新。选相机时界面提示无可用摄像头，心跳发 `null`，离开视觉页后仍为 `null`。
 
-**已验证范围**。JVM 单测覆盖预处理、解码、NMS、三场景规则、帧源切换与过期恢复、防抖冷却、慢上报、本地假 HTTP 与事件报文。APK 校验七份 ONNX 均以 `ZIP_STORED` 存储。合成样本只用于检查演示链路。真机 CameraX、真机蜂鸣和震动、模型现场精度及实车 `SAFETY_HOLD` 仍需现场验收。`adas9` 和 `dms6_best` 为课程包模型，无公开 mAP 记录。
+**已验证范围**。JVM 单测覆盖预处理、解码、NMS、三场景规则、两组模型注册、帧源切换与过期恢复、防抖冷却、慢上报、本地假 HTTP 与事件报文。APK 校验七份 ONNX 均以 `ZIP_STORED` 存储。合成样本只用于检查演示链路。真机 CameraX、真机蜂鸣和震动、模型现场精度及实车 `SAFETY_HOLD` 仍需现场验收。`adas9`、`dms6_best` 与第二组模型暂未完成现场精度对比。
 
 ## 孪生服务联动
 

@@ -102,7 +102,9 @@ internal class VisionController(
         private set
     var modelError by mutableStateOf<String?>(null)
         private set
-    val modelProfile: UnifiedModelProfile get() = UnifiedModelRegistry.production
+    val modelProfile: UnifiedModelProfile get() = selectedModelProfile
+    var selectedModelProfile by mutableStateOf(UnifiedModelRegistry.production)
+        private set
     var sourceStatus by mutableStateOf<String?>(null)
         private set
     var statusText by mutableStateOf<String?>(null)
@@ -128,6 +130,15 @@ internal class VisionController(
     fun toggleCapability(capability: VisionScenario) {
         state = state.toggleCapability(capability)
         cloud.selectScenario(scenario.name)
+        restartLoop()
+    }
+
+    fun toggleModelProfile() {
+        selectedModelProfile = if (selectedModelProfile.id == UnifiedModelRegistry.production.id) {
+            UnifiedModelRegistry.teamTwo
+        } else {
+            UnifiedModelRegistry.production
+        }
         restartLoop()
     }
 
@@ -321,6 +332,7 @@ internal class VisionController(
                     workerScenario = activeScenario
                 }
                 pipeline.selectScenarios(activeCapabilities)
+                pipeline.selectModelProfile(selectedModelProfile)
                 pipeline.selectSource(source)
                 pipeline.resetConfirmation()
                 if (kind == VisionSourceKind.SAMPLE) sampleSource.selectIndex(activeSampleIndex)
