@@ -275,6 +275,7 @@ internal fun FieldDrivePanel(
     val canAct = active && pairingEnabled && !busy
     val canDrive = pairingEnabled && current?.role == "local" && lease != null && !pendingStop && !current.safetyHold
     val request = handoffRequest(current, pendingStop)
+    val handoffPlaceholder = handoffPlaceholder(current, pendingStop)
     val motionHint = when {
         moving != null -> "${stringResource(moving!!.label)} · 速度已锁存"
         !pairingEnabled -> "连接孪生服务后可操作"
@@ -368,6 +369,10 @@ internal fun FieldDrivePanel(
                             )
                         }
                     }
+                    handoffPlaceholder != null -> OutlinedButton(
+                        onClick = {},
+                        enabled = false,
+                    ) { Text(handoffPlaceholder) }
                     current == null || pendingStop -> Unit
                     current.role == "safety" && current.safetyHold -> Button(
                         onClick = { scope.launch { send("clear_hold") } },
@@ -455,6 +460,13 @@ internal fun handoffRequest(state: DriveReadback?, pendingStop: Boolean): Handof
         enabled = !pendingStop,
         label = if (pendingStop) "停车并同意接管（等待停车确认）" else "停车并同意接管",
     )
+}
+
+internal fun handoffPlaceholder(state: DriveReadback?, pendingStop: Boolean): String? = when {
+    state?.role != "local" -> null
+    pendingStop -> "交接入口：等待车端确认停车"
+    state.owner == "local" -> "等待大屏发起接管"
+    else -> null
 }
 
 private fun driveOwner(state: DriveReadback?, connected: Boolean, signedIn: Boolean): String = when {

@@ -52,4 +52,12 @@ class FieldDrivePanelTest {
         assertNull(handoffRequest(state(requestId = null), pendingStop = false))
         assertNull(handoffRequest(state(canConfirm = false), pendingStop = false))
     }
+
+    @Test
+    fun `停车待确认且没有请求时仍显示交接入口原因`() {
+        assertEquals(
+            "交接入口：等待车端确认停车",
+            handoffPlaceholder(state(requestId = null, status = "parking_unconfirmed"), pendingStop = true),
+        )
+    }
 }
