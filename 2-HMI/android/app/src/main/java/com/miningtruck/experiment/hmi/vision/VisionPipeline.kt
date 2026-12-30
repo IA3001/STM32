@@ -55,9 +55,10 @@ internal class VisionPipeline(
     private val clock: () -> Long,
 ) : AutoCloseable {
     private val sessions = mutableMapOf<String, YoloSession>()
-    private val engines = mutableMapOf<VisionScenario, YoloOnnxEngine>()
+    private val engines = mutableMapOf<String, YoloOnnxEngine>()
     private var scenario: VisionScenario? = null
     private var enabledScenarios: Set<VisionScenario> = emptySet()
+    private var modelProfile: UnifiedModelProfile = UnifiedModelRegistry.production
     private var source: FrameSource? = null
     private val debouncers = mutableMapOf<VisionScenario, VisionDebouncer>()
     private val lastLabels = mutableMapOf<VisionScenario, String?>()
@@ -69,6 +70,15 @@ internal class VisionPipeline(
     fun selectScenarios(next: Set<VisionScenario>) {
         enabledScenarios = next.toSet()
         scenario = enabledScenarios.firstOrNull()
+        resetConfirmation()
+    }
+
+    fun selectModelProfile(next: UnifiedModelProfile) {
+        if (modelProfile.id == next.id) return
+        modelProfile = next
+        sessions.values.forEach { runCatching { it.close() } }
+        sessions.clear()
+        engines.clear()
         resetConfirmation()
     }
 
@@ -199,10 +209,19 @@ internal class VisionPipeline(
     )
 
     private fun evaluateScenario(current: VisionScenario, frame: VisionFrame, now: Long): ScenarioFrameResult {
-        val engine = engines.getOrPut(current) {
-            YoloOnnxEngine(current.labels, 320, current.confThreshold, current.iouThreshold)
+        val modelDetections = modelProfile.modelsFor(current).flatMap { spec ->
+            val engine = engines.getOrPut(spec.asset) {
+                YoloOnnxEngine(spec.labels, 320, current.confThreshold, current.iouThreshold)
+            }
+            engine.detect(frame.image, session(spec.asset))
         }
-        val detections = engine.detect(frame.image, session(UnifiedModelRegistry.production.assetFor(current)))
+        val detections = YoloOnnxEngine.nms(
+            modelDetections.map { detection ->
+                val semanticId = current.labels.indexOf(detection.label)
+                detection.copy(classId = if (semanticId >= 0) semanticId else 1_000_000 + detection.label.hashCode())
+            },
+            current.iouThreshold,
+        )
         val width = frame.image.width
         val height = frame.image.height
         var review: String? = null
