@@ -14,11 +14,11 @@ notepad .env
 之后可以直接使用两个根目录脚本，不再重复输入账号、IAM 用户名和密码：
 
 ```powershell
-./login-huawei-mcp.ps1
-./refresh-tablet-credentials.ps1
+./LOGIN-MCP.ps1
+./UPDATE-TABLET-CREDENTIALS.ps1
 ```
 
-`login-huawei-mcp.ps1` 会调用现有 Codex ROMA MCP 登录入口，并把 IAM Token 继续保存到 Windows DPAPI 文件。`refresh-tablet-credentials.ps1` 会自动发现平板、申请 12 小时临时 IoTDA 凭据并上传 `Download/deployment.local.properties`。平板端仍需在「设置与连接 → 导入配置」选择已上传的文件。
+`LOGIN-MCP.ps1` 会调用现有 Codex ROMA MCP 登录入口，并把 IAM Token 继续保存到 Windows DPAPI 文件。`UPDATE-TABLET-CREDENTIALS.ps1` 会自动发现平板、申请 12 小时临时 IoTDA 凭据并上传 `Download/deployment.local.properties`。平板端仍需在「设置与连接 → 导入配置」选择已上传的文件。
 
 可选参数：
 

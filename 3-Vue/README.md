@@ -6,11 +6,11 @@
 
 ## 启动与停止
 
-进入 `3-Vue/`，使用 Node.js 22.18+ 的 22 系列或 Node.js 24.12+，并准备支持 WebGL 2 的浏览器。Windows 可以双击 `start.bat` 和 `stop.bat`，也可以在 PowerShell 运行：
+进入 `3-Vue/`，使用 Node.js 22.18+ 的 22 系列或 Node.js 24.12+，并准备支持 WebGL 2 的浏览器。在 PowerShell 运行：
 
 ```powershell
-.\start.ps1
-.\stop.ps1
+.\START.ps1
+.\STOP.ps1
 ```
 
 启动后打开脚本输出的地址，默认是 `http://127.0.0.1:5173/`。本机缺少 Vite 时，脚本会执行 `npm ci`。切换分支后若已有 `node_modules` 但构建报告缺少依赖，先在 `3-Vue/` 运行 `npm.cmd ci` 按当前锁文件重装。临时指定端口时，启动和停止都传入同一个 `-Port`。日志在 `.runtime/`。统一管理大屏已经占用 Vite 时，管理页会给第二个开发实例传入 `-BypassLock`，仍使用 `5173` 提供 Vue 页面。
@@ -54,10 +54,10 @@ Copy-Item .env.example .env.local
 
 | 配置项 | 填写内容 |
 | --- | --- |
-| `VUE_DEV_PORT` | Vite 独立开发端口，默认 `5173`。仅影响独立 `start.ps1`/`npm run dev`；项目部署管理入口使用动态回环端口。 |
+| `VUE_DEV_PORT` | Vite 独立开发端口，默认 `5173`。仅影响独立 `START.ps1`/`npm run dev`；项目部署管理入口使用动态回环端口。 |
 | `VITE_CAN_BENCH_URL` | 首页导航的 CAN 测试工具地址，例如 `http://127.0.0.1:8765/can.html`。留空隐藏入口。CAN 测试工具使用自己的[启动脚本](../1-STM32/can-simulator/README.md#网页)。 |
 
-Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `stop.ps1 -Port <旧端口>` 停止，再按新配置启动。静态部署需重新构建才能更新导航链接。`VITE_*` 是浏览器可见的配置，只填写可公开的信息。IoTDA 凭据仅在孪生服务的本机配置中填写。 [华为云控制台取值指南](../docs/iotda-console-guide.md) · [Vite 环境变量文档](https://vite.dev/guide/env-and-mode)
+Git 忽略 `.env.local`。改端口前先停止旧服务，或用 `STOP.ps1 -Port <旧端口>` 停止，再按新配置启动。静态部署需重新构建才能更新导航链接。`VITE_*` 是浏览器可见的配置，只填写可公开的信息。IoTDA 凭据仅在孪生服务的本机配置中填写。 [华为云控制台取值指南](../docs/iotda-console-guide.md) · [Vite 环境变量文档](https://vite.dev/guide/env-and-mode)
 
 ## 孪生与调度服务端
 

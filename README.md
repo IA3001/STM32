@@ -6,6 +6,19 @@
 
 已经克隆过仓库且本机尚无 `main` 时，先运行 `git fetch origin`，再运行 `git switch --track origin/main`。
 
+## 本机一键入口
+
+根目录只保留四个日常入口。`START-ALL.ps1` 默认重新构建 1-STM32、2-HMI 和 3-Vue，启动孪生服务与大屏，并按参数烧录 STM32。`STOP-ALL.ps1` 关闭本项目管理的端口和进程。`LOGIN-MCP.ps1` 从根目录 `.env` 登录华为云 MCP，`UPDATE-TABLET-CREDENTIALS.ps1` 刷新并上传平板临时凭据。
+
+```powershell
+.\START-ALL.ps1
+.\STOP-ALL.ps1
+.\LOGIN-MCP.ps1
+.\UPDATE-TABLET-CREDENTIALS.ps1
+```
+
+各子系统只保留 `START.ps1` 和 `STOP.ps1` 作为一键入口。底层 `build.ps1`、`flash.ps1`、`test.ps1` 和 Android 的 `gradlew.bat` 仍由这些入口调用。项目便捷 `.bat` 文件已删除，供应商资料中的历史 `.bat` 文件未改动。
+
 ## 从哪里开始
 
 如果需要区分“本地模拟成功”和“真实设备执行成功”，先看[虚拟和现实链路说明](docs/virtual-real-chain.md)。
