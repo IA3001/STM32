@@ -21,7 +21,7 @@ struct ClimateSample {
     uint8_t humidityPct = 0;
 };
 
-// 运动看门狗（契约 4.2）：自最近一条被接受的运动指令起算，到期归零。
+// 旧版带 duration_ms 的运动命令仍使用此看门狗。省略 duration_ms 的平板命令为锁存速度模式。
 constexpr uint32_t kMotionWatchdogMs = 500;
 // Space for the current heartbeat and both compatibility lines at full counter width.
 constexpr std::size_t kCanHeartbeatCapacity = 608;

@@ -29,7 +29,7 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 
 在 Android Studio 选择设备后运行 `app`，或安装 `app/build/outputs/apk/debug/app-debug.apk`。打开「矿卡车机 · 实验」。
 
-孪生启用 [#80 实车控制权交接](../../docs/issue-80-drive-handoff.md)后，车辆控制页可登录现场驾驶员，接收确认请求、停车交接或收回控制权。车机使用已配置的孪生 HTTPS 地址。本机台架开启四位码后，在大屏点选本车，登录后点眼睛查看四位数字。在「车辆控制」输入四位码，保留开头的零，点「登录」。点「用长码」可用原现场驾驶员或安全员访问码。USB 重新连通后，车机会通过心跳重新检查孪生支持的登录方式。切页后在当前进程和同一配置下可继续查看状态，原驾驶窗口离场时请求停车。
+孪生启用 [#80 实车控制权交接](../../docs/issue-80-drive-handoff.md)后，车辆控制页可登录现场驾驶员，接收确认请求、停车交接或收回控制权。车机使用已配置的孪生 HTTPS 地址。本机台架开启四位驾驶码后，在大屏点选本车，点击眼睛查看四位数字。在「车辆控制」输入这一个驾驶码，保留开头的零，点「登录」。点「用长码」可兼容原现场驾驶员或安全员访问码。USB 重新连通后，车机会通过心跳重新检查孪生支持的登录方式。切页后在当前进程和同一配置下可继续查看状态，原驾驶窗口离场时请求停车。
 
 ## 一键运行脚本（真机）
 
@@ -216,7 +216,7 @@ IAM 用户管理页用于确认 IAM 用户名、密码和 IoTDA 权限；API 凭
 横屏左侧为动力与点动，右侧为车辆功能。竖屏将车辆功能排在动力区下方。「详情」在车辆功能区显示完整设备 ID、错误、采样时间和灯态，内容可独立滚动。展开详情、切换驾驶方或刷新回读时，检查「停车并锁定」始终在动力区底部。[车辆控制图标 SVG 源文件](docs/vehicle-control-icons.svg)
 
 - 离线样例与独立直连模式在顶部显示目标车、数据来源、最近命令、命令回执和属性回读。方向键中心的普通「停车」将输出归零，保留解锁状态。
-- 受控实车台架在顶部显示驾驶方和下一步操作。现场驾驶员登录后，点「开始现场驾驶」取得控制权，确认动力锁定，再按需点「解锁动力」。方向键每次点动 300 ms，按下后中央显示方向和「等待回执」。使用 5 秒驾驶权的台架可在后台续约时直接点动。等待点动回执时方向键暂停，停车键仍可用。「停车并锁定」通过孪生网关停车并撤销驾驶权。车辆功能的回执在功能区上方，轮速输出与动力状态看「现场点动」。
+- 受控实车台架在顶部显示驾驶方和下一步操作。现场驾驶员登录后，点「开始现场驾驶」取得控制权，确认动力锁定，再按需点「解锁动力」。方向键点击后发送无时长的锁存速度，直到点击「停车」发送零速。切换方向只在速度或转向发生变化时发送新命令，页面离开、失联和安全联锁会停车。「停车并锁定」通过孪生网关停车并撤销驾驶权。车辆功能的回执在功能区上方，轮速输出与动力状态看「现场点动」。
 - 大屏申请接管时核对申请人，现场点「拒绝」或「停车并同意接管」。确认上方变为「大屏正在控制」且动力锁定。调度交还或现场「收回并停车」后，应显示无人控制、动力锁定、左右轮为零。失联时先核对现场，再点「重新读取车况」。
 
 | 验收环境 | 操作和记录 |
@@ -231,7 +231,7 @@ Android 16 模拟器离线样例截图。[横屏](docs/issue-76/emulator-control
 
 ## 驾驶视觉与视觉模型
 
-「驾驶视觉」页在单引擎 [`YoloOnnxEngine`](app/src/main/java/com/miningtruck/experiment/hmi/vision/YoloOnnxEngine.kt) 上使用唯一生产模型注册表 [`UnifiedModelRegistry`](app/src/main/java/com/miningtruck/experiment/hmi/vision/ModelRegistry.kt)。当前 baseline 统一使用 `helmet3_trained.onnx`、`adas9.onnx`、`dms6_best.onnx`，所有能力共用 `320×320` letterbox 灰边 114、`/255`、RGB→CHW、输出 `[1,4+C,2100]` 解码与逐类 NMS；模型版本、输入/输出格式和加载状态在右侧持续显示。旧 YOLO11/双模型路径仍作为兼容资产保留，但不再提供给用户作为生产切换开关，迁移前不能与 baseline 混用。
+「驾驶视觉」页在单引擎 [`YoloOnnxEngine`](app/src/main/java/com/miningtruck/experiment/hmi/vision/YoloOnnxEngine.kt) 上使用 [`UnifiedModelRegistry`](app/src/main/java/com/miningtruck/experiment/hmi/vision/ModelRegistry.kt)。默认基线使用 `helmet3_trained.onnx`、`adas9.onnx`、`dms6_best.onnx`。页面也可切换到第二组模型，使用 `helmet11.onnx`、`road_user11.onnx`、`road_hazard11.onnx` 和 `fatigue_yolo11_baseline_best.onnx`，其中 ADAS 同时合并道路使用者与路面危险两个模型的检测结果。两组模型共用 `320×320` letterbox 灰边 114、`/255`、RGB→CHW、输出 `[1,4+C,N]` 解码与逐类 NMS。模型版本、输入/输出格式和加载状态在右侧持续显示。
 
 | 场景 | 模型资产 | 标签（索引顺序，亦见于模型 `metadata_props.names`） | 阈值 | 判定与事件 |
 | --- | --- | --- | --- | --- |
@@ -249,7 +249,7 @@ Android 16 模拟器离线样例截图。[横屏](docs/issue-76/emulator-control
 
 **历史 API 31 模拟器回放（#7，不是 #10 真机验证）**。模拟器禁用前后相机，访问回环 `mock` 服务。三种首图均在画面中产生检测框和告警，并收到服务器回执。ADAS 检出 `pedestrian`，约 3.8 m，`CRITICAL`。DMS 检出 `Closed Eye`，`HIGH`。HELMET 检出 `head`，`CRITICAL`。模拟派车后，ADAS 将任务从 `TO_LOAD` 置为 `SAFETY_HOLD`，车机收到更新。选相机时界面提示无可用摄像头，心跳发 `null`，离开视觉页后仍为 `null`。
 
-**已验证范围**。JVM 单测覆盖预处理、解码、NMS、三场景规则、帧源切换与过期恢复、防抖冷却、慢上报、本地假 HTTP 与事件报文。APK 校验七份 ONNX 均以 `ZIP_STORED` 存储。合成样本只用于检查演示链路。真机 CameraX、真机蜂鸣和震动、模型现场精度及实车 `SAFETY_HOLD` 仍需现场验收。`adas9` 和 `dms6_best` 为课程包模型，无公开 mAP 记录。
+**已验证范围**。JVM 单测覆盖预处理、解码、NMS、三场景规则、两组模型注册、帧源切换与过期恢复、防抖冷却、慢上报、本地假 HTTP 与事件报文。APK 校验七份 ONNX 均以 `ZIP_STORED` 存储。合成样本只用于检查演示链路。真机 CameraX、真机蜂鸣和震动、模型现场精度及实车 `SAFETY_HOLD` 仍需现场验收。`adas9`、`dms6_best` 与第二组模型暂未完成现场精度对比。
 
 ## 孪生服务联动
 

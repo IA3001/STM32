@@ -11,6 +11,7 @@ import { initialDispatchState, offlineTrucks, taskStatusLabel, timelineFromAlert
 import { createTwinSession } from '../dispatch/session'
 import { GEOFENCE_ZONES, zonesAt } from './geofence'
 import type { SceneStatus } from './fleetScene'
+import type { LiveWheelMotion } from './liveDrive'
 import { createMineDriving, type MineConnection } from './driving'
 import MapIcon from './MapIcon.vue'
 import TruckOverview from './TruckOverview.vue'
@@ -124,12 +125,14 @@ const fieldPinned = ref(false)
 const mapPin = useTemplateRef('mapPin')
 const pairing = ref(false)
 watch(handoff, async (enabled, _, onCleanup) => {
-  pairing.value = false
+  // Keep the login and PIN entry visible as soon as the live handoff is available.
+  // Health is an enhancement check and may briefly fail while twin-server starts.
+  pairing.value = enabled
   if (!enabled) return
   let current = true
   onCleanup(() => { current = false })
   const health = await api.fetchHealth().catch(() => null)
-  if (current) pairing.value = health?.drive_pairing_enabled === true
+  if (current && health?.drive_pairing_enabled === false) pairing.value = false
 }, { immediate: true })
 const zoneVehicles = computed(() => {
   const zone = inspectedZone.value
@@ -237,9 +240,14 @@ function locateAlert(entry: TimelineEntry) {
 function leave() {
   cancelFenceReports()
   session.stop()
+  viewport?.setLiveMotion(null)
   dispatch.value = { ...dispatch.value, connection: 'connecting' }
   viewport?.setFleet(dispatch.value.trucks, 'connecting')
   viewport?.leave()
+}
+
+function updateLiveMotion(motion: LiveWheelMotion & { armed: boolean; safetyHold: boolean }) {
+  viewport?.setLiveMotion(motion)
 }
 
 function restore(event: PageTransitionEvent) {
@@ -416,6 +424,7 @@ function interact() {
               :visible="panel === 'drive'"
               @login="panel = 'drive'"
               @pinned="fieldPinned = $event"
+              @motion="updateLiveMotion"
               data-drive-ui
             />
             <p v-else class="keyboard" role="status">{{ selected }} · 实车接管不可用</p>

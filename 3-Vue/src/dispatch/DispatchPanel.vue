@@ -192,8 +192,8 @@ function simulateHelmetAlert() {
         <button type="button" :disabled="!selectedOnline || current?.telemetry.AmbientOn == null" @click="control('AmbientStrip', { on: !current?.telemetry.AmbientOn })"><MapIcon name="sun" />{{ current?.telemetry.AmbientOn ? '关闭氛围灯' : '开启氛围灯' }}</button>
         <template v-if="!handoff">
           <button type="button" :disabled="!selectedOnline || selectedHeld" @click="control('CarEnable', { armed: true }, unlockLabel)">{{ unlockLabel }}</button>
-          <button type="button" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 40, steer: 0, duration_ms: 300 }, forwardLabel)">{{ forwardLabel }}</button>
-          <button type="button" class="danger" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 0, steer: 0, duration_ms: 100 }, parkLabel)">{{ parkLabel }}</button>
+          <button type="button" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 40, steer: 0 }, forwardLabel)">{{ forwardLabel }}</button>
+          <button type="button" class="danger" :disabled="!selectedOnline" @click="control('VehicleMotion', { throttle: 0, steer: 0 }, parkLabel)">{{ parkLabel }}</button>
           <button v-for="[mode, label] in [['LOAD', '装料灯'], ['DUMP', '卸料灯'], ['IDLE', '结束装卸']]" :key="mode" type="button" :disabled="!selectedOnline || selectedHeld" @click="control('ActuatorAction', { mode, alarm: false })">{{ label }}</button>
         </template>
         <button type="button" class="danger" :disabled="!selectedOnline" @click="control('CarEnable', { armed: false }, lockLabel)">

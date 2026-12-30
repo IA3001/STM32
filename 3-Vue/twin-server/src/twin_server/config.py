@@ -77,7 +77,6 @@ class DriveOperator:
 class BenchLogin:
     dispatcher: DriveOperator
     driver: DriveOperator
-    password: str = field(repr=False)
     pin: str = field(repr=False)
 
 
@@ -204,10 +203,7 @@ def _parse_drive(raw: dict[str, Any]) -> DriveConfig:
 def _parse_bench(raw: dict[str, Any], operators: list[DriveOperator]) -> BenchLogin | None:
     if not raw:
         return None
-    password = _text(raw.get("password"), "drive.bench.password")
     pin = _text(raw.get("pin"), "drive.bench.pin")
-    if not (4 <= len(password) < 32 and password.isascii() and password.isalnum() and password != pin):
-        raise ConfigError("台架密码须为 4–31 位字母数字，且与平板码不同")
     if len(pin) != 4 or not pin.isascii() or not pin.isdigit():
         raise ConfigError("平板码须为四位数字字符串")
 
@@ -217,7 +213,7 @@ def _parse_bench(raw: dict[str, Any], operators: list[DriveOperator]) -> BenchLo
                 return operator
         raise ConfigError(f"drive.bench.{role} 必须对应已登记的同角色操作员")
 
-    return BenchLogin(resolve("dispatcher"), resolve("local"), password, pin)
+    return BenchLogin(resolve("dispatcher"), resolve("local"), pin)
 
 
 def load_config(path: str | Path | None = None) -> Config:

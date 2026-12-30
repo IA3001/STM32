@@ -112,6 +112,14 @@ class VehicleCommandTest {
         assertEquals(
             mapOf(
                 "service_id" to "SmartCockpit",
+                "command_name" to "VehicleMotion",
+                "paras" to mapOf("throttle" to 40, "steer" to 0),
+            ),
+            VehicleCommand.VehicleMotion(40, 0).payload(),
+        )
+        assertEquals(
+            mapOf(
+                "service_id" to "SmartCockpit",
                 "command_name" to "ActuatorAction",
                 "paras" to mapOf("mode" to "LOAD", "alarm" to false),
             ),

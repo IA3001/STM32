@@ -38,7 +38,8 @@ set(device_templates "${stm32f1_device_SOURCE_DIR}/Source/Templates")
 set(hal "${stm32f1_hal_SOURCE_DIR}")
 set(mqtt "${paho_packet_SOURCE_DIR}/MQTTPacket/src")
 set(linker_script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stm32f103zet6.ld")
-option(SMARTMINE_MANAGED_DRIVE "Require a vehicle-side driving lease" OFF)
+# 现场项目统一使用受控驾驶固件。普通台架固件不再作为可选构建模式。
+set(SMARTMINE_MANAGED_DRIVE ON CACHE BOOL "Require a vehicle-side driving lease" FORCE)
 
 add_executable(mining_truck
     core/can_protocol.cpp

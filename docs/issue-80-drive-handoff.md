@@ -111,9 +111,9 @@ Vue、Android 经受信任 HTTPS 接入孪生。使用 `GET /api/v1/trucks/{truc
 
 ## 部署
 
-1. 选择登记为 `DEMO-01` 的专用台架设备。配置其受控固件只接受经过服务器身份校验的 TLS MQTT。ESP-AT 需支持 `CIPSSLCCONF`、`CIPSSLCCN` 和 `CIPSSLCSNI`，CA 槽 0 导入该 IoTDA 端点信任链，配置设备端点主机名和 TLS 端口。用错误的 CA 和主机名验证连接失败，再测正常订阅。现有 TCP 1883 部署仍可用于普通台架固件。
+1. 选择登记为 `DEMO-01` 的专用台架设备。当前构建入口只生成受控驾驶固件，设备只接受经过服务器身份校验的 TLS MQTT。ESP-AT 需支持 `CIPSSLCCONF`、`CIPSSLCCN` 和 `CIPSSLCSNI`，CA 槽 0 导入该 IoTDA 端点信任链，配置设备端点主机名和 TLS 端口。用错误的 CA 和主机名验证连接失败，再测正常订阅。TCP 1883 仅保留为历史兼容说明，不作为本项目构建或验收模式。
 2. 在对应 IoTDA 物模型的 SmartCockpit 服务注册 `DriveControl` 与表中的请求及回执字段。依动作判定请求字段是否必填。添加 `DriveOwner`、`DriveBootEpoch`、`DriveLeaseId`（字符串）以及 `DriveGeneration`、`DriveSeq`（可表示无符号 32 位的整数）五个可选只读属性。空 `DriveLeaseId` 表示无持有者。IoTDA 应用侧命令凭据只供应孪生，车机用独立操作者令牌调用受控接口。
-3. 由 STM32 构建目录配置 `-DSMARTMINE_MANAGED_DRIVE=ON` 后构建专用固件。板上 Flash 最后一页保存启动序号，普通烧录不得整片擦除该页。该页写满或写入故障时车端保持锁定。更换设备、整片擦除或重置该页时重新登记 IoTDA 设备身份后再启用接管。
+3. 直接使用 STM32 构建入口生成受控驾驶固件。`SMARTMINE_MANAGED_DRIVE` 已由 CMake 强制为 `ON`，普通台架固件不再生成。板上 Flash 最后一页保存启动序号，烧录不得整片擦除该页。该页写满或写入故障时车端保持锁定。更换设备、整片擦除或重置该页时重新登记 IoTDA 设备身份后再启用接管。
 4. 用孪生 `config.local.toml` 启用 `[drive]`，填本地审计路径和三类实名操作者独立令牌。孪生服务绑定回环地址。同机 HTTPS 入口代理 `/api/v1`（含 WebSocket），由可信网关覆盖转发协议头。Vue 构建时启用 `VITE_DRIVE_HANDOFF=true`，通过同源 HTTPS 访问。Android 将孪生地址配置为同一 HTTPS 服务，在车辆控制页登录。安全员通过大屏登录后可停车及解除联锁。
 5. 两端驾驶按钮各发送一次 300 ms 的低速脉冲。界面在前台维持控制权续约，运动仍单独受 500 ms 看门狗约束。调度员离开、交还或现场收回时停车并锁定。等待停车期间检查现场，避免把云回执视为实物动作。
 

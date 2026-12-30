@@ -156,3 +156,26 @@ TEST(partial_timer_start_failure_keeps_both_pwm_pads_gpio_low)
     CHECK_EQ(power(1), 0u);
     CHECK_EQ(portC.output, 0u);
 }
+
+TEST(zero_deadline_latches_motor_output_without_watchdog_cutoff)
+{
+    reset();
+    MotorDrive motor;
+    CHECK(motor.init());
+    const WheelOutput forward{Direction::Forward, 80};
+
+    motor.setOutputs(forward, forward, 0);
+    pwmUpdate();
+    CHECK_EQ(power(0), 80u);
+    CHECK_EQ(power(1), 80u);
+
+    now = 60000;
+    motor.watchdogTick(now);
+    CHECK_EQ(power(0), 80u);
+    CHECK_EQ(power(1), 80u);
+
+    motor.setOutputs({}, {}, 0);
+    pwmUpdate();
+    CHECK_EQ(power(0), 0u);
+    CHECK_EQ(power(1), 0u);
+}

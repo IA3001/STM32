@@ -125,6 +125,7 @@
     <string name="motion_left">左转</string>
     <string name="motion_right">右转</string>
     <string name="motion_stop">停车</string>
+    <string name="controls_motion_running">持续运动中，点击停车停止</string>
     <string name="actuator_load">装料 LOAD</string>
     <string name="actuator_dump">卸料 DUMP</string>
     <string name="actuator_alarm">声光告警 ALARM</string>

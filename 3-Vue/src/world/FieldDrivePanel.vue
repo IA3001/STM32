@@ -18,7 +18,11 @@ type DriveState = {
 }
 type Action = Record<string, number | string>
 
-const emit = defineEmits<{ pinned: [active: boolean]; login: [] }>()
+const emit = defineEmits<{
+  pinned: [active: boolean]
+  login: []
+  motion: [{ left: number; right: number; armed: boolean; safetyHold: boolean }]
+}>()
 const passwordInput = ref<HTMLInputElement>()
 
 async function openLogin() {
@@ -56,6 +60,8 @@ let refreshInFlight: Promise<void> | undefined
 let generation = 0
 let visible = !document.hidden && document.hasFocus()
 let disposed = false
+let motionTimer: ReturnType<typeof setInterval> | undefined
+let activeMotion: { throttle: number; steer: number } | undefined
 
 function endpoint(resource = 'drive-control') {
   return `/api/v1/trucks/${encodeURIComponent(props.truckId)}/${resource}`
@@ -88,6 +94,40 @@ function schedule() {
     const interval = state.value?.lease_id ? state.value.renew_after_ms ?? 250 : 650
     timer = setTimeout(refresh, interval)
   }
+}
+
+function publishMotion(next: DriveState) {
+  emit('motion', {
+    left: next.left,
+    right: next.right,
+    armed: next.MotorArmed,
+    safetyHold: next.SafetyHold,
+  })
+}
+
+function clearMotionTimer() {
+  if (motionTimer !== undefined) {
+    clearInterval(motionTimer)
+    motionTimer = undefined
+  }
+  activeMotion = undefined
+}
+
+function startMotion(direction: { throttle: number; steer: number }) {
+  if (!canDrive.value || busy.value || stopping.value) return
+  clearMotionTimer()
+  activeMotion = direction
+  driveAction('motion', { throttle: direction.throttle, steer: direction.steer })
+  motionTimer = setInterval(() => {
+    if (!activeMotion || !canDrive.value || busy.value || stopping.value) return
+    driveAction('motion', { throttle: activeMotion.throttle, steer: activeMotion.steer })
+  }, 220)
+}
+
+function stopMotion() {
+  if (!activeMotion) return
+  clearMotionTimer()
+  if (canDrive.value) driveAction('motion', { throttle: 0, steer: 0 })
 }
 
 function refresh() {
@@ -136,9 +176,10 @@ async function update(body?: Action) {
       if (body?.action === 'request' && next.request_id) withdrawOnExit(next.request_id, panel)
       return
     }
-    if (next.role === 'local') throw new Error('现场驾驶员请在车机登录')
+    if (next.role === 'local') throw new Error('现场驾驶员请在平板输入驾驶码')
     state.value = next
     disconnected.value = false
+    publishMotion(next)
     if (next.status === 'parking_unconfirmed') message.value = '停车待确认'
     else if (body?.action === 'release') message.value = '已交还，车端已停车锁定'
     else if (message.value === '停车待确认' || body && body.action !== 'renew') message.value = ''
@@ -149,14 +190,16 @@ async function update(body?: Action) {
       if (body && body.action !== 'renew') message.value = error
       return
     }
-    const stateBeforeLoginExpiry = state.value ? '登录已过期，请重新登录' : ''
+    const stateBeforeLoginExpiry = state.value ? '驾控会话已失效，请重新输入驾驶码' : ''
     const hadLease = !!state.value?.lease_id
     const pending = state.value?.request_id
     if (pending && body?.action !== 'cancel_request') withdrawOnExit(pending, panel)
     state.value = undefined
+    emit('motion', { left: 0, right: 0, armed: false, safetyHold: false })
     if (panelId) panelId = crypto.randomUUID()
-    loggedIn.value = error !== '请登录驾控'
-    disconnected.value = loggedIn.value
+    const requiresLogin = error === '请登录驾控' || error === '请先输入驾驶码' || error === '缺少有效的驾控凭据' || error === '缺少有效的驾控登录凭据' || error === '大屏凭据错误'
+    loggedIn.value = !requiresLogin
+    disconnected.value = !requiresLogin
     message.value = loggedIn.value ? error : stateBeforeLoginExpiry
     if (hadLease) void stop()
   }
@@ -184,14 +227,15 @@ async function changeSession(login: boolean) {
     })
     if (!response.ok) {
       const data = await response.json()
-      throw new Error(response.status === 401 ? '大屏登录密码错误' : data.error?.message ?? '登录服务不可用')
+      throw new Error(response.status === 401 ? '大屏凭据错误' : data.error?.message ?? '驾控服务不可用')
     }
     state.value = undefined
     loggedIn.value = login
     disconnected.value = false
     message.value = ''
+    emit('motion', { left: 0, right: 0, armed: false, safetyHold: false })
   } catch (cause) {
-    message.value = cause instanceof Error ? cause.message : '登录服务不可用'
+    message.value = cause instanceof Error ? cause.message : '驾控服务不可用'
   } finally {
     busy.value = false
     refresh()
@@ -209,6 +253,8 @@ function driveAction(action: string, extra: Action = {}) {
 }
 
 async function stop() {
+  clearMotionTimer()
+  emit('motion', { left: 0, right: 0, armed: false, safetyHold: false })
   if (stopping.value) return
   stopping.value = true
   clearTimeout(timer)
@@ -235,6 +281,8 @@ async function stop() {
 function loseFocus() {
   if (!visible) return
   visible = false
+  clearMotionTimer()
+  emit('motion', { left: 0, right: 0, armed: false, safetyHold: false })
   clearTimeout(timer)
   if (state.value?.lease_id) void stop()
   else {
@@ -257,7 +305,7 @@ function visibilityChanged() {
 }
 
 onMounted(() => {
-  if (location.protocol === 'https:') {
+  if (location.protocol === 'https:' || props.pairing) {
     loggedIn.value = true
     refresh()
   }
@@ -270,6 +318,7 @@ onUnmounted(() => {
   loseFocus()
   disposed = true
   emit('pinned', false)
+  clearMotionTimer()
   clearTimeout(timer)
   window.removeEventListener('blur', loseFocus)
   window.removeEventListener('focus', regainFocus)
@@ -281,24 +330,27 @@ onUnmounted(() => {
 <template>
   <section aria-labelledby="field-drive-heading">
     <h2 id="field-drive-heading">实车台架 · {{ truckId }}</h2>
+    <div v-if="pairing && visible" class="tablet-pin-panel" aria-label="平板驾驶码">
+      <DrivePin :truck-id="truckId" :panel-id="panelId" />
+    </div>
     <p>自动驾驶不可用 · 仅支持人工交接</p>
     <p v-if="stopping" role="status">正在核对车端停车状态</p>
-    <form v-else-if="!loggedIn" class="driver-login" @submit.prevent="changeSession(true)">
-      <label for="driver-token">{{ pairing ? '大屏登录密码' : '调度员或安全员的台架访问码' }}</label>
+    <form v-else-if="!loggedIn && !pairing" class="driver-login" @submit.prevent="changeSession(true)">
+      <label for="driver-token">驾控凭据</label>
       <input ref="passwordInput" id="driver-token" v-model="accessCode" type="password" autocomplete="off" :disabled="busy" />
-      <button type="submit" :disabled="busy || !accessCode.trim()">登录实车台架</button>
+      <button type="submit" :disabled="busy || !accessCode.trim()">进入驾控</button>
     </form>
     <div v-else-if="disconnected" class="view-buttons">
       <button type="button" @click="disconnected = false; refresh()">重新读取车况</button>
       <button type="button" @click="stop">停车并锁定</button>
-      <button type="button" :disabled="busy" @click="changeSession(false)">退出登录</button>
+      <button type="button" :disabled="busy" @click="changeSession(false)">退出驾控</button>
     </div>
     <p v-else-if="!state">正在同步车端状态…</p>
     <template v-else>
       <div class="operator">
         <span>{{ state.operator }} · {{ state.role === 'safety' ? '安全员' : '调度员' }}</span>
         <button v-if="!state.lease_id && !state.request_id" type="button" :disabled="busy"
-          @click="changeSession(false)">退出登录</button>
+          @click="changeSession(false)">退出驾控</button>
       </div>
       <p role="status">
         驾驶权 · {{ state.status === 'parking_unconfirmed' ? '停车待确认' : ownerLabels[state.owner] }}
@@ -306,6 +358,7 @@ onUnmounted(() => {
       </p>
       <p>{{ state.SafetyHold ? '安全联锁' : state.MotorArmed ? '动力已解锁' : '动力已锁定' }}
         · 左轮 {{ state.left }}% / 右轮 {{ state.right }}%</p>
+      <p class="keyboard">孪生位置按左右轮回读估算，仅用于动作同步</p>
       <p v-if="state.owner === 'none' && !state.SafetyHold && state.status === 'none'">
         现场人员在平板取得驾驶权后，调度员可申请交接。
       </p>
@@ -324,17 +377,15 @@ onUnmounted(() => {
       </div>
       <div v-if="canDrive && state.MotorArmed" class="view-buttons">
         <button v-for="direction in directions" :key="direction.label" type="button" :disabled="busy"
-          @click="driveAction('motion', { throttle: direction.throttle, steer: direction.steer, duration_ms: 300 })">
-          {{ direction.label }} 300 ms
+          @pointerdown="startMotion(direction)" @pointerup="stopMotion" @pointercancel="stopMotion"
+          @pointerleave="stopMotion" @keydown.space.prevent="startMotion(direction)" @keyup.space.prevent="stopMotion">
+          按住{{ direction.label }}
         </button>
       </div>
     </template>
-    <Teleport v-if="pairing && mapPin" :to="mapPin">
-      <DrivePin v-if="state?.role === 'dispatcher'" :truck-id="truckId" :panel-id="panelId" />
-      <button v-else-if="!loggedIn" class="inline-link" @click="openLogin">登录查看平板码</button>
+    <Teleport v-if="pairing && mapPin && !visible" :to="mapPin">
+      <DrivePin :truck-id="truckId" :panel-id="panelId" />
     </Teleport>
-    <DrivePin v-else-if="pairing && visible && state?.role === 'dispatcher'"
-      :truck-id="truckId" :panel-id="panelId" />
     <p v-if="message" role="status">{{ message }}</p>
   </section>
 </template>
@@ -344,4 +395,5 @@ onUnmounted(() => {
 .park { border-color: #ff9a87; color: #ffb8ab; }
 .driver-login { display: grid; gap: .5rem; }
 .driver-login input { min-width: 0; font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .2rem; padding: .4rem; }
+.tablet-pin-panel { margin: .5rem 0; }
 </style>

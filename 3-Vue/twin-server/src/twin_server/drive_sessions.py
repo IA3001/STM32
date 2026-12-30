@@ -40,12 +40,11 @@ class DriveSessions:
         self.drive = drive
         self.sessions: dict[str, tuple[float, DriveOperator]] = {}
         self.tablets: dict[str, tuple[float, DriveOperator]] = {}
-        self.password_limit = LoginLimit()
         self.pin_limit = LoginLimit()
 
     def bench(self, request: Request) -> BenchLogin | None:
         loopback = ("127.0.0.1", "::1")
-        if (not self.drive or request.url.scheme != "https" or not request.client
+        if (not self.drive or request.url.scheme not in ("http", "https") or not request.client
                 or request.client.host not in loopback
                 or request.url.hostname not in (*loopback, "localhost")):
             return None
@@ -55,18 +54,22 @@ class DriveSessions:
         self._check(truck_id, request)
         bench = self.bench(request)
         if not bench:
-            raise ApiError("NOT_FOUND", "该车未开启平板登录码")
+            raise ApiError("NOT_FOUND", "该车未开启驾驶码")
         return bench
 
     def read_pin(self, truck_id: str, request: Request) -> JSONResponse:
         bench = self._require_bench(truck_id, request)
-        if self._browser(request).name != bench.dispatcher.name:
-            raise ApiError("FORBIDDEN", "仅本车台架管理员可查看登录码")
+        if "authorization" in request.headers or request.cookies.get(COOKIE):
+            operator = self.authenticate(truck_id, request)
+        else:
+            operator = replace(bench.dispatcher, panel=self._panel(request))
+        if operator.role != "dispatcher" or operator.name != bench.dispatcher.name:
+            raise ApiError("FORBIDDEN", "仅本车管理员可查看驾驶码")
         return JSONResponse({"pin": bench.pin}, headers={"Cache-Control": "no-store"})
 
     def pair(self, truck_id: str, request: Request) -> JSONResponse:
         bench = self._require_bench(truck_id, request)
-        self.pin_limit.verify(request, bench.pin, "平板登录码错误，请在大屏查看本车的四位码")
+        self.pin_limit.verify(request, bench.pin, "平板驾驶码错误，请在大屏查看本车的四位驾驶码")
         now = monotonic()
         self.tablets = {key: value for key, value in self.tablets.items() if value[0] > now}
         key = token_hex(32)
@@ -77,21 +80,18 @@ class DriveSessions:
     def _check(self, truck_id: str, request: Request) -> DriveController:
         if self.drive is None or truck_id != TRUCK_ID:
             raise ApiError("NOT_FOUND", "该车未启用实车接管")
-        if request.url.scheme != "https":
-            raise ApiError("FORBIDDEN", "实车接管需要 HTTPS")
+        if (request.url.scheme not in ("http", "https") or not request.client
+                or request.client.host not in ("127.0.0.1", "::1")
+                or request.url.hostname not in ("127.0.0.1", "::1", "localhost")):
+            raise ApiError("FORBIDDEN", "实车接管仅允许本机连接")
         return self.drive
 
     def login(self, truck_id: str, request: Request) -> JSONResponse:
         drive = self._check(truck_id, request)
         authorization = request.headers.get("authorization", "")
-        bench = self.bench(request)
-        if bench and len(authorization.partition(" ")[2]) < 32:
-            self.password_limit.verify(request, bench.password, "大屏登录密码错误")
-            operator = bench.dispatcher
-        else:
-            operator = drive.authenticate(truck_id, authorization, secure=True)
+        operator = drive.authenticate(truck_id, authorization, secure=True)
         if operator.role == "local":
-            raise ApiError("FORBIDDEN", "现场驾驶员请在车机登录")
+            raise ApiError("FORBIDDEN", "现场驾驶员请在平板输入驾驶码")
         now = monotonic()
         previous = request.cookies.get(COOKIE)
         self.sessions = {
@@ -131,13 +131,20 @@ class DriveSessions:
                 expiry, operator = self.tablets[key]
                 if expiry <= monotonic():
                     del self.tablets[key]
-                    raise ApiError("UNAUTHORIZED", "缺少有效的驾控登录凭据")
+                    raise ApiError("UNAUTHORIZED", "缺少有效的驾控凭据")
                 self._require_bench(truck_id, request)
                 return replace(operator, panel=f"{operator.panel}:{self._panel(request)}")
             operator = drive.authenticate(truck_id, authorization, secure=True)
             if "x-drive-panel" not in request.headers:
                 return operator
             return replace(operator, panel=self._panel(request))
+
+        # The local twin page is the dispatcher console. In bench mode it does
+        # not need a second administrator password. The four-digit drive code
+        # is the only code entered on the tablet.
+        bench = self.bench(request)
+        if bench:
+            return replace(bench.dispatcher, panel=self._panel(request))
 
         return self._browser(request)
 
@@ -146,5 +153,5 @@ class DriveSessions:
         session = self.sessions.get(key)
         if session is None or session[0] <= monotonic():
             self.sessions.pop(key, None)
-            raise ApiError("UNAUTHORIZED", "请登录驾控")
+            raise ApiError("UNAUTHORIZED", "请先输入驾驶码")
         return replace(session[1], panel=f"{session[1].panel}:{self._panel(request)}")

@@ -169,13 +169,13 @@ v0.1 固件的失败回执，新的四条命令沿用同样的报文：
 | --- | --- | --- | --- | --- |
 | `throttle` | int | 是 | -100..100 | 油门百分比，正为前进，负为倒车 |
 | `steer` | int | 是 | -100..100 | 转向百分比，正为右转，负为左转，0 为直行 |
-| `duration_ms` | int | 是 | 100..2000 | 期望持续的毫秒数 |
+| `duration_ms` | int | 否 | 100..2000 | 兼容旧短时模式。省略时锁存 throttle/steer，直到下一条 VehicleMotion 或停车/联锁 |
 
 ```json
 {"send":{"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":40,"steer":-20,"duration_ms":300}},"receipt":{"result_code":0,"paras":{"throttle":40,"steer":-20,"duration_ms":300}}}
 ```
 
-实际生效时长是 `min(duration_ms, 500)` 毫秒，受运动看门狗约束；要持续行驶，发送方以 200 ms 左右的周期连续下发。输出还受 `speed_limit_pct` 裁剪，回执回显的是入参，裁剪后的值看属性 `SpeedPct`。超出范围被拒绝：
+省略 `duration_ms` 时，车辆保持当前 throttle/steer，只有速度或转向值变化才更新输出。发送 `throttle:0, steer:0` 停车。保留 `duration_ms` 时仍按旧短时模式执行，实际生效时长是 `min(duration_ms, 500)` 毫秒。输出还受 `speed_limit_pct` 裁剪，回执回显的是入参，裁剪后的值看属性 `SpeedPct`。超出范围被拒绝：
 
 ```json
 {"send":{"service_id":"SmartCockpit","command_name":"VehicleMotion","paras":{"throttle":150,"steer":0,"duration_ms":300}},"receipt":{"result_code":1}}

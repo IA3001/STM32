@@ -64,7 +64,7 @@ cmake --build build
 
 移动工作树或工具链后，用新构建目录重新生成 CMake 缓存。如果工具链打不开含中文的路径，把仓库放到全英文路径再编译。
 
-普通固件沿用原有台架控制。需要现场驾驶与大屏交接时，按[实车控制权交接](../docs/issue-80-drive-handoff.md#部署)构建专用固件并配置 TLS MQTT。
+当前项目构建入口统一生成受控驾驶固件，强制使用 TLS MQTT、驾驶租约和云端授权。普通台架固件不再作为可选模式。
 
 ## SU-03T 本地 SDK 工具链与烧录
 
@@ -158,7 +158,7 @@ Copy-Item include/deployment_config.example.h include/deployment_config.local.h
 | 配置项 | 填写内容 |
 | --- | --- |
 | `DEPLOY_WIFI_SSID`、`DEPLOY_WIFI_PASSWORD` | 本组 2.4 GHz 热点的名称和密码 |
-| `DEPLOY_MQTT_HOST`、`DEPLOY_MQTT_PORT` | 本组 IoTDA 实例的设备侧 MQTT 地址和端口，填写纯主机名。本次台架使用 TCP 1883 |
+| `DEPLOY_MQTT_HOST`、`DEPLOY_MQTT_PORT` | 本组 IoTDA 实例的设备侧 MQTT 地址和端口，填写纯主机名。当前构建入口统一使用受控驾驶固件和 TLS 8883。即使本机模板仍是 1883，专用构建也会自动改用 8883 |
 | `DEPLOY_IOTDA_DEVICE_ID` | IoTDA 设备 ID，与本组车机的目标设备一致 |
 | `DEPLOY_MQTT_CLIENT_ID`、`DEPLOY_MQTT_PASSWORD` | 该设备的 MQTT Client ID 和连接密码，MQTT 用户名使用设备 ID |
 
@@ -182,7 +182,7 @@ USART3 中断发送队列中的固定长度缓存，TX 超时为 110 ms，主循
 
 ### 实物 CAN 测试
 
-v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-contract.md)。将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。普通固件在只有 USB-CAN 和 STM32 的两节点总线上即可提供 ACK。更新代码后重新构建并烧录 `build/mining_truck.hex`。复位时串口会显示 `can listen: 500 kbit/s normal`。
+v0.2 的动力控制和三条 CAN 帧见[跨端协议契约](../docs/smartmine-contract.md)。将战舰板的 P9 跳线切到 CAN 收发器侧。把 CANH、CANL 和参考地接到独立测试总线，总线两端各使用 120 Ω 终端。当前受控驾驶固件在只有 USB-CAN 和 STM32 的两节点总线上即可提供 ACK。更新代码后重新构建并烧录 `build/mining_truck.hex`。复位时串口会显示 `can listen: 500 kbit/s normal`。
 
 发送 **扩展数据帧**，ID 填 `1ABCDE01`（十六进制），DLC 填 `1`。先单发 `00`，确认五对灯全灭，再单发 `01`，确认流水灯从第一对重新开始。重复发送当前状态的命令不会改变灯效进度。未知 ID、标准帧、远程帧、错误长度和非法载荷只计入 `can_rx`。有效 `1ABCDE02`、`1ABCDE03` 通过已接入 HAL 的 `TruckCore` 执行动力、动作和限速，与 MQTT 共用状态机和安全联锁。 [CAN 测试工具 CLI 和网页](can-simulator/README.md)
 
