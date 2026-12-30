@@ -432,18 +432,23 @@ void start(uint32_t now)
     out = appendAtArgument(out + 3, DEPLOY_WIFI_PASSWORD);
     std::strcpy(out, "\"\r\n");
 #ifdef SMARTMINE_MANAGED_DRIVE
-    if (sizeof(DEPLOY_MQTT_HOST) > 65 || DEPLOY_MQTT_PORT == 1883) {
+    if (sizeof(DEPLOY_MQTT_HOST) > 65) {
         linkStatus = "cloud: managed driving requires a TLS hostname and port\r\n";
         return;
     }
     std::snprintf(tlsIdentityCommand, sizeof(tlsIdentityCommand), "AT+CIPSSLCCN=\"%s\"\r\n", DEPLOY_MQTT_HOST);
     std::snprintf(tlsSniCommand, sizeof(tlsSniCommand), "AT+CIPSSLCSNI=\"%s\"\r\n", DEPLOY_MQTT_HOST);
     constexpr const char *protocol = "SSL";
+    // Ordinary bench firmware defaults to plaintext MQTT on 1883. A managed
+    // build must stay on IoTDA's TLS endpoint even when the local header was
+    // copied without changing that default.
+    constexpr uint16_t mqttPort = DEPLOY_MQTT_PORT == 1883 ? 8883 : DEPLOY_MQTT_PORT;
 #else
     constexpr const char *protocol = "TCP";
+    constexpr uint16_t mqttPort = DEPLOY_MQTT_PORT;
 #endif
     std::snprintf(socketCommand, sizeof(socketCommand), "AT+CIPSTART=\"%s\",\"%s\",%u\r\n",
-                  protocol, DEPLOY_MQTT_HOST, static_cast<unsigned>(DEPLOY_MQTT_PORT));
+                  protocol, DEPLOY_MQTT_HOST, static_cast<unsigned>(mqttPort));
 
     if (!IotdaSerial::init()) {
         linkStatus = "cloud: ESP8266 UART init failed\r\n";

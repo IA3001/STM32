@@ -158,7 +158,7 @@ Copy-Item include/deployment_config.example.h include/deployment_config.local.h
 | 配置项 | 填写内容 |
 | --- | --- |
 | `DEPLOY_WIFI_SSID`、`DEPLOY_WIFI_PASSWORD` | 本组 2.4 GHz 热点的名称和密码 |
-| `DEPLOY_MQTT_HOST`、`DEPLOY_MQTT_PORT` | 本组 IoTDA 实例的设备侧 MQTT 地址和端口，填写纯主机名。本次台架使用 TCP 1883 |
+| `DEPLOY_MQTT_HOST`、`DEPLOY_MQTT_PORT` | 本组 IoTDA 实例的设备侧 MQTT 地址和端口，填写纯主机名。普通台架使用 TCP 1883，受控驾驶专用固件使用 TLS 8883。专用构建检测到仍沿用 1883 时会自动改用 8883 |
 | `DEPLOY_IOTDA_DEVICE_ID` | IoTDA 设备 ID，与本组车机的目标设备一致 |
 | `DEPLOY_MQTT_CLIENT_ID`、`DEPLOY_MQTT_PASSWORD` | 该设备的 MQTT Client ID 和连接密码，MQTT 用户名使用设备 ID |
 
