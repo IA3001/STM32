@@ -203,7 +203,10 @@ try {
     }
     $firmwareHash = Get-FileSha256 -Path $resolvedFirmware
 
-    $availablePorts = Get-AvailablePorts
+    # PowerShell unwraps a single pipeline result into a scalar string. Keep
+    # the port collection as an array so the one-port path uses Count and [0]
+    # consistently with the multi-port path.
+    $availablePorts = @(Get-AvailablePorts)
     if ($WhatIfPreference -and [string]::IsNullOrWhiteSpace($Port)) {
         [System.IO.Directory]::CreateDirectory($LogDirectory) | Out-Null
         $logPath = Join-Path $LogDirectory ("su03t-flash-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
