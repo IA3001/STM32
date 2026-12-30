@@ -1,5 +1,8 @@
-import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, SpotLight } from 'three'
+import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, SpotLight, Vector3 } from 'three'
 
+import { animateRig, findRig } from '../fleet/rig'
+import type { MiningTruck } from '../fleet/truck.mjs'
+import type { Sample } from '../fleet/telemetry'
 import type { TruckId } from '../contracts'
 import { lampStates } from '../dispatch/model'
 import { disposeMeshes, loadTruckAsset, normalizeTruckAsset } from './assets'
@@ -85,6 +88,8 @@ export function createTruck({ truckId = 'DEMO-01', color = 0xe6a32d }: { truckId
 
   truck.traverse(part => { if (part instanceof Mesh) part.castShadow = true })
   let disposed = false
+  let rig: MiningTruck | undefined
+  const last = truck.position.clone()
   void loadTruckAsset({ truckId, color, role: truckId === 'DEMO-01' ? 'real' : 'sim' })?.then((model) => {
     if (!model) return
     if (disposed) {
@@ -96,14 +101,47 @@ export function createTruck({ truckId = 'DEMO-01', color = 0xe6a32d }: { truckId
     disposeMeshes(procedural)
     model.traverse(part => { if (part instanceof Mesh) part.castShadow = true })
     body.add(model)
+    rig = findRig(model)
+    if (rig) {
+      // The new cab is offset towards the left, above the service platform.
+      const k = model.scale.x
+      driver.scale.setScalar(0.44)
+      for (const part of [torso, helmet, head]) {
+        part.material.emissive.copy(part.material.color).multiplyScalar(0.32)
+      }
+      driver.position.set(-1.68 * k, 5.36 * k - 2.39 * 0.44, -3.2 * k + model.position.z)
+      cabin.position.set(-0.72 * k, 5.63 * k, -4.22 * k + model.position.z)
+      cabin.lookAt(truck.localToWorld(new Vector3(-1.68 * k, 5.14 * k, -3.18 * k + model.position.z)))
+      road.position.set(0, 5.28 * k, -6.76 * k)
+      road.lookAt(truck.localToWorld(new Vector3(0, 0.9, -15)))
+      lamps.headlight.forEach(lamp => { lamp.visible = false })
+      const status = [...lamps.lock, ...lamps.load, ...lamps.fan, ...lamps.cloud]
+      status.forEach((lamp, i) => lamp.position.set((i - 1.5) * 0.42, 3.42 * k, -5.93 * k))
+      ambient.visible = false
+      beacon.position.set(0, 6.85 * k, -3.3 * k)
+    }
   }).catch((error: unknown) => console.warn('矿卡模型加载失败，继续使用程序化车体', error))
 
   return {
     truck, body, driver, cabin, road, lamps,
+    updateRig(sample: Sample | undefined, dt: number) {
+      if (rig) {
+        const dx = truck.position.x - last.x
+        const dz = truck.position.z - last.z
+        const distance = -dx * Math.sin(truck.rotation.y) - dz * Math.cos(truck.rotation.y)
+        animateRig(rig, sample, dt, Math.abs(distance) < 2 ? distance : 0)
+      }
+      last.copy(truck.position)
+    },
     updateLamps(mask: number, hold: boolean, ambientOn: boolean, timeMs: number) {
       const states = lampStates(mask)
       for (const key of Object.keys(lamps) as Array<keyof typeof lamps>) {
         for (const lamp of lamps[key]) lamp.material.emissiveIntensity = states[key] ? 2.8 : 0
+      }
+      if (rig) {
+        rig.light.emissive.setHex(states.headlight ? 0xfff6df : 0)
+        rig.light.emissiveIntensity = 4
+        rig.beacon.emissiveIntensity = hold && timeMs % 700 < 350 ? 5 : 0.3
       }
       beam.intensity = states.headlight ? 44 : 0
       ambient.material.emissiveIntensity = ambientOn ? 2 : 0

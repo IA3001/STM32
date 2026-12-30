@@ -1041,6 +1041,8 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 
 ### 6.14 控制代理 `POST /api/v1/control-proxy`
 
+矿卡孪生页发送可选请求头 `X-SmartMine-Expected-Mode`，字符串值为 `mock` 或 `live`。服务端在调用设备接口前比较当前模式，不一致返回 `409 CONFLICT`，详情包含 `expected_mode` 和 `actual_mode`。旧客户端省略此头时保持原行为。该校验只防止模式错配，不授予驾驶权。
+
 把一条 `SmartCockpit` 命令原样代理到实车。请求体的 `service_id`、`command_name`、`paras` 必须符合 [2.4](#24-ambientstrip)–[2.8](#28-edgepolicy)，否则 400。只有设备回执满足 [2.3](#23-命令公共规则) 的确认条件才返回 200；类型错误或回显不匹配返回 `502 IOTDA_ERROR`，不能据此判定设备未执行。`VehicleMotion` 的回显油门也不替换影子上报的 `SpeedPct`。
 
 ```json

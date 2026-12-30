@@ -1,4 +1,5 @@
 import type { GeofenceEventRequest, TimelineEntry, Truck, TruckId, ZoneId } from '../contracts'
+import { twinSample } from '../fleet/telemetry'
 import { createTruckAgent } from './agent'
 import { approachPose, CRUISE_BASE_SPEED, CruiseController, instructionForTask, type CruisePose } from './cruise'
 import type { DriveSource } from './driving'
@@ -36,6 +37,9 @@ export function createFleetScene(
   let simData: Truck | undefined
   let held = false
   let connected = false
+  let received = 0
+  let serverTime: string | null = null
+  let mode: string | null = null
   let secondaryAutomatic = false
   let lastStatus = ''
   let selectedAlert: string | null = null
@@ -48,7 +52,10 @@ export function createFleetScene(
   }
 
   return {
-    setFleet(trucks: Truck[], online: boolean) {
+    setFleet(trucks: Truck[], online: boolean, source?: string, time?: string | null) {
+      mode = source ?? null
+      serverTime = time ?? null
+      received = performance.now()
       connected = online
       demoData = trucks.find((entry) => entry.truck_id === 'DEMO-01')
       simData = trucks.find((entry) => entry.truck_id === 'SIM-02')
@@ -97,10 +104,19 @@ export function createFleetScene(
       }
       for (const fence of mine.fences) fence.fill.opacity = selectedZones.includes(fence.zone) ? 0.38 : 0.2
 
-      const sceneHeadlight = zones.includes('DARK_ZONE') && demoData?.telemetry_source.kind !== 'iotda_shadow' &&
+      const elapsed = Math.max(0, performance.now() - received)
+      const demoSample = connected && serverTime ? twinSample(demoData, mode, serverTime, elapsed) : undefined
+      const simSample = connected && serverTime ? twinSample(simData, mode, serverTime, elapsed) : undefined
+      demo.updateRig(demoSample, dt)
+      secondary.updateRig(simSample, dt)
+      const stale = demoSample && !demoSample.ready
+      const sceneHeadlight = !stale && zones.includes('DARK_ZONE') && demoData?.telemetry_source.kind !== 'iotda_shadow' &&
         (demoData?.policy.auto_headlight ?? true)
-      demo.updateLamps((demoData?.telemetry.LampMask ?? 0) | (sceneHeadlight ? 1 : 0), held, demoData?.telemetry.AmbientOn ?? false, now)
-      secondary.updateLamps(simData?.telemetry.LampMask ?? 0, !!simHeld, simData?.telemetry.AmbientOn ?? false, now)
+      const staleSim = simSample && !simSample.ready
+      const demoMask = (demoData?.telemetry.LampMask ?? 0) | (sceneHeadlight ? 1 : 0)
+      demo.updateLamps(stale ? 0 : demoMask, held, !stale && !!demoData?.telemetry.AmbientOn, now)
+      secondary.updateLamps(staleSim ? 0 : simData?.telemetry.LampMask ?? 0, !!simHeld,
+        !staleSim && !!simData?.telemetry.AmbientOn, now)
       for (const [id, marker] of markers) marker.pulse(now, id === selectedAlert)
       if (source(selected) !== 'automatic') return null
       const from = selected === 'DEMO-01' ? before : secondaryBefore

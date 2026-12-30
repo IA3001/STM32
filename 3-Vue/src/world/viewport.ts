@@ -226,9 +226,9 @@ export function mountViewport(
       camera.position.sub(orbit.target).divideScalar(factor).add(orbit.target)
       orbit.update()
     },
-    setFleet(trucks: Truck[], connection: MineConnection) {
+    setFleet(trucks: Truck[], connection: MineConnection, serverTime?: string | null) {
       driving.setFleet(connection, trucks)
-      fleet.setFleet(trucks, connection === 'mock' || connection === 'live')
+      fleet.setFleet(trucks, connection === 'mock' || connection === 'live', connection, serverTime)
       publishDriving()
     },
     selectTruck(id: TruckId) {

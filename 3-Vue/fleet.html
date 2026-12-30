@@ -1,0 +1,830 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+    <title>智慧矿卡 · 露天矿运输仿真</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0a1119;
+        color: #fafafa;
+        font:
+          14px 'Microsoft YaHei UI',
+          'Microsoft YaHei',
+          sans-serif;
+        overflow: hidden;
+        font-variant-numeric: tabular-nums;
+        --gold: #ffbf35;
+        --muted: #9daeba;
+        --line: #bedafb25;
+        --green: #55e3ae;
+        --pad: clamp(16px, 2.1vw, 48px);
+        --width: clamp(196px, 16.9vw, 300px);
+      }
+      canvas {
+        display: block;
+        touch-action: none;
+        cursor: grab;
+      }
+      canvas:active {
+        cursor: grabbing;
+      }
+      .ui {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: linear-gradient(180deg, #050c15d9, transparent 19%, transparent 79%, #050b14e0);
+      }
+      button {
+        font: inherit;
+        pointer-events: auto;
+        color: inherit;
+        cursor: pointer;
+        background: none;
+        border: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        white-space: nowrap;
+        transition:
+          background 0.16s,
+          color 0.16s,
+          border 0.16s;
+        padding: 0;
+      }
+      button:hover {
+        color: white;
+        background: #ffffff13;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      button:focus-visible {
+        outline: 2px solid #fff;
+      }
+      svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        width: 19px;
+        height: 19px;
+      }
+      header,
+      footer,
+      .row,
+      .heading,
+      .bar,
+      .fleet,
+      .views,
+      .switch,
+      .data,
+      .brand,
+      .actions {
+        display: flex;
+        align-items: center;
+      }
+      header,
+      footer {
+        position: absolute;
+        left: var(--pad);
+        right: var(--pad);
+        justify-content: space-between;
+      }
+      header {
+        height: 83px;
+        top: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        gap: 13px;
+        font-size: 23px;
+        font-weight: 700;
+        letter-spacing: 2px;
+      }
+      .brand svg {
+        width: 44px;
+        height: 40px;
+        stroke: none;
+        fill: var(--gold);
+      }
+      .brand small {
+        border-left: 1px solid #ffffff3d;
+        padding-left: 17px;
+        font-size: 14px;
+        letter-spacing: 1.8px;
+        font-weight: 400;
+        color: #d0dde8;
+      }
+      .actions {
+        gap: 24px;
+      }
+      .actions time {
+        font:
+          16px Consolas,
+          monospace;
+        letter-spacing: 1px;
+      }
+      .online {
+        font-size: 13px;
+        letter-spacing: 0.5px;
+        color: #c3d6e0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .online:before,
+      .dot {
+        content: '';
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        box-shadow: 0 0 10px #55e3ae66;
+      }
+      .primary {
+        color: #161d23;
+        background: var(--gold);
+        font-weight: bold;
+        border-radius: 7px;
+        height: 41px;
+        padding: 0 19px;
+        gap: 12px;
+      }
+      .primary:hover {
+        background: #ffcf61;
+        color: #0c141c;
+      }
+      .panel {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        width: var(--width);
+        background: linear-gradient(125deg, #162431ee, #0c1722e8);
+        border: 1px solid #c1e1ff29;
+        border-radius: 14px;
+        padding: clamp(14px, 1.3vw, 24px);
+        box-shadow: 0 10px 38px #0002;
+        backdrop-filter: blur(14px);
+        pointer-events: auto;
+      }
+      .left {
+        left: var(--pad);
+      }
+      .right {
+        right: var(--pad);
+      }
+      .heading {
+        font-size: 16px;
+        font-weight: 600;
+        gap: 10px;
+        letter-spacing: 0.8px;
+      }
+      .heading svg {
+        color: var(--gold);
+        width: 21px;
+        height: 21px;
+      }
+      .heading small {
+        margin-left: auto;
+        font: 12px Consolas;
+        letter-spacing: 1px;
+        color: #93a9b9;
+      }
+      .gauge {
+        position: relative;
+        margin: 18px auto 0;
+        width: 100%;
+        aspect-ratio: 1.21;
+        max-width: 231px;
+      }
+      .gauge svg {
+        width: 100%;
+        height: 100%;
+        stroke: none;
+        overflow: visible;
+      }
+      .number {
+        position: absolute;
+        top: 35%;
+        width: 100%;
+        text-align: center;
+        line-height: 1;
+      }
+      .number strong {
+        font: bold clamp(38px, 3.8vw, 64px) / 1 Arial;
+        letter-spacing: -2px;
+        display: block;
+      }
+      .number span {
+        display: block;
+        margin-top: 3px;
+        color: var(--muted);
+        font: 13px Arial;
+      }
+      .gear {
+        text-align: center;
+        font-size: 13px;
+        letter-spacing: 1px;
+        margin: -1px 0 15px;
+        color: var(--green);
+      }
+      .rule {
+        height: 1px;
+        background: var(--line);
+        margin: 14px 0;
+      }
+      .data {
+        justify-content: space-between;
+        color: #a8bccb;
+        font-size: 13px;
+        line-height: 32px;
+      }
+      .data strong {
+        font: 600 16px Arial;
+        color: white;
+      }
+      .data i {
+        font: 12px Arial;
+        color: #a7bac9;
+        margin-left: 4px;
+      }
+      .bar {
+        margin: 5px 0 12px;
+        background: #ffffff1a;
+        height: 5px;
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      .bar div {
+        height: 100%;
+        width: 80%;
+        background: var(--gold);
+        transition: width 0.4s;
+      }
+      .switch {
+        width: 100%;
+        height: 44px;
+        font-size: 14px;
+        justify-content: flex-start;
+        gap: 12px;
+        border-radius: 6px;
+      }
+      .switch svg {
+        color: #a7bfce;
+      }
+      .switch i {
+        margin-left: auto;
+        width: 33px;
+        height: 18px;
+        border-radius: 14px;
+        background: #435464;
+        position: relative;
+      }
+      .switch i:after {
+        content: '';
+        position: absolute;
+        background: #e4edf4;
+        width: 12px;
+        height: 12px;
+        left: 3px;
+        top: 3px;
+        border-radius: 50%;
+        transition: left 0.2s;
+      }
+      .on i {
+        background: var(--gold);
+      }
+      .on i:after {
+        left: 18px;
+        background: #18222a;
+      }
+      .on svg {
+        color: var(--gold);
+      }
+      .speed {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 9px;
+        margin: 9px 0 12px;
+      }
+      .speed button,
+      .stop {
+        font-size: 13px;
+        background: #293b4b;
+        border: 1px solid #b7cde627;
+        border-radius: 6px;
+        height: 38px;
+        gap: 5px;
+      }
+      .speed button:hover,
+      .stop:hover {
+        color: #fff;
+        border-color: #ffc764aa;
+      }
+      .speed svg {
+        width: 15px;
+      }
+      .stop {
+        width: 100%;
+        background: #ff705010;
+        border-color: #fd896c57;
+        color: #ffab91;
+      }
+      #log {
+        font: 12px/1.6 'Microsoft YaHei';
+        margin-top: 13px;
+        color: #afc3d1;
+        min-height: 20px;
+      }
+      #log span {
+        font: 12px Consolas;
+        color: #8395a3;
+        margin-right: 6px;
+      }
+      footer {
+        bottom: 25px;
+        gap: 18px;
+      }
+      .fleet,
+      .views,
+      .square {
+        background: #0b1521de;
+        border: 1px solid #c1e1ff30;
+        border-radius: 10px;
+        padding: 4px;
+        gap: 4px;
+        box-shadow: 0 4px 20px #0002;
+      }
+      footer button {
+        border-radius: 6px;
+        padding: 0 15px;
+        height: 39px;
+        font-size: 13px;
+        color: #bccee0;
+      }
+      footer button.active {
+        background: #ffffff17;
+        color: #fff;
+      }
+      .fleet button {
+        font: 600 14px Consolas;
+        padding: 0 16px;
+      }
+      .fleet button.active {
+        background: #ffc04a17;
+        color: var(--gold);
+        box-shadow: inset 0 0 0 1px #ffbd3c6b;
+      }
+      .fleet i {
+        display: block;
+        width: 9px;
+        height: 9px;
+        border-radius: 2px;
+        background: #ffb516;
+      }
+      .fleet button:nth-child(2) i {
+        background: #25bcda;
+      }
+      .fleet button:nth-child(3) i {
+        background: #ff663f;
+      }
+      .views button.active {
+        color: var(--gold);
+      }
+      .square {
+        height: 49px;
+        width: 49px;
+      }
+      .square svg {
+        width: 20px;
+        height: 20px;
+      }
+      .row {
+        gap: 9px;
+      }
+      #caption {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        top: 108px;
+        text-align: center;
+        white-space: nowrap;
+      }
+      #caption div {
+        font: 600 13px Consolas;
+        color: var(--gold);
+        letter-spacing: 3.3px;
+      }
+      h1 {
+        font-size: clamp(22px, 1.85vw, 34px);
+        font-weight: 600;
+        letter-spacing: 3px;
+        margin: 7px 0 0;
+      }
+      #tips {
+        position: absolute;
+        bottom: 103px;
+        left: 50%;
+        transform: translateX(-50%);
+        color: #c3d4dfb8;
+        font-size: 12px;
+        letter-spacing: 0.8px;
+        white-space: nowrap;
+      }
+      #notice {
+        position: absolute;
+        bottom: 135px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #121c27ed;
+        border-radius: 7px;
+        padding: 11px 20px;
+        color: #ffe4a8;
+        font-size: 14px;
+        white-space: nowrap;
+        opacity: 0;
+        transition: opacity 0.16s;
+      }
+      .tag {
+        position: absolute;
+        transform: translate(-50%, -100%);
+        font: 600 14px Consolas;
+        background: #0a1525ed;
+        padding: 8px 13px;
+        border-radius: 6px;
+        color: white;
+        border: 1px solid var(--key);
+        gap: 10px;
+      }
+      .tag span {
+        color: var(--key);
+      }
+      .tag:after {
+        content: '';
+        position: absolute;
+        width: 1px;
+        height: 18px;
+        background: var(--key);
+        top: 100%;
+        left: 50%;
+      }
+      .mine #caption,
+      .mine #tips,
+      .mine .left {
+        display: none;
+      }
+      .mine .right {
+        top: auto;
+        bottom: 94px;
+        transform: none;
+      }
+      .mine .ui {
+        background: linear-gradient(
+          #07121eef 0,
+          #091723cb 80px,
+          transparent 175px,
+          transparent 72%,
+          #0a161db0
+        );
+      }
+      .clean .ui > *:not(footer),
+      .clean footer > *:not(.row),
+      .clean .views,
+      .clean .tag {
+        display: none;
+      }
+      .clean .ui {
+        background: none;
+      }
+      .clean footer {
+        justify-content: flex-end;
+      }
+      #loading {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #091320;
+        color: #ffbd35;
+      }
+      @media (max-height: 760px) {
+        header {
+          height: 65px;
+        }
+        #caption {
+          top: 80px;
+        }
+        footer {
+          bottom: 14px;
+        }
+        #tips {
+          bottom: 75px;
+        }
+        .panel {
+          padding: 14px 16px;
+        }
+        .switch {
+          height: 38px;
+        }
+        .gauge {
+          max-width: 166px;
+          margin-top: 9px;
+        }
+        .data {
+          line-height: 26px;
+        }
+        .bar {
+          margin-bottom: 5px;
+        }
+        .rule {
+          margin: 9px 0;
+        }
+        .mine .right {
+          bottom: 79px;
+        }
+      }
+      @media (max-width: 1100px) {
+        body {
+          --width: 184px;
+          --pad: 14px;
+        }
+        .panel {
+          padding: 13px;
+        }
+        .actions {
+          gap: 14px;
+        }
+        .views button,
+        .fleet button {
+          padding: 0 10px;
+        }
+        .brand small {
+          display: none;
+        }
+        #tips {
+          display: none;
+        }
+        .heading small {
+          display: none;
+        }
+      }
+      @media (max-width: 820px), (max-height: 570px) {
+        body {
+          --pad: 9px;
+        }
+        .brand {
+          font-size: 17px;
+          gap: 6px;
+        }
+        .brand svg {
+          width: 29px;
+        }
+        header {
+          height: 54px;
+        }
+        .actions time,
+        .online,
+        #caption,
+        .left,
+        .heading,
+        .rule,
+        #log {
+          display: none;
+        }
+        .primary {
+          font-size: 13px;
+          height: 33px;
+          padding: 0 11px;
+        }
+        .right,
+        .mine .right {
+          top: auto;
+          bottom: 68px;
+          left: 9px;
+          right: 9px;
+          transform: none;
+          width: auto;
+          display: flex;
+          gap: 6px;
+          padding: 5px;
+          align-items: center;
+        }
+        .switch {
+          justify-content: center;
+          gap: 4px;
+          font-size: 12px;
+        }
+        .switch i {
+          display: none;
+        }
+        .switch.on {
+          color: var(--gold);
+        }
+        .speed {
+          margin: 0;
+          gap: 4px;
+        }
+        .speed button,
+        .stop {
+          font-size: 11px;
+          padding: 0 6px;
+        }
+        .speed svg,
+        .stop svg {
+          display: none;
+        }
+        .stop {
+          width: auto;
+        }
+        footer {
+          bottom: 10px;
+          gap: 4px;
+        }
+        .views button,
+        .fleet button {
+          padding: 0 6px;
+          gap: 4px;
+          font-size: 12px;
+          height: 32px;
+        }
+        .square {
+          height: 42px;
+          width: 39px;
+        }
+        .row {
+          gap: 4px;
+        }
+      }
+      @media (max-width: 610px) {
+        .right,
+        .mine .right {
+          bottom: 116px;
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+        }
+        .speed,
+        .stop {
+          grid-column: span 2;
+        }
+        .switch {
+          font-size: 11px;
+        }
+        .switch svg {
+          width: 15px;
+        }
+        .fleet,
+        .views {
+          gap: 1px;
+        }
+        footer {
+          flex-direction: column;
+          gap: 7px;
+        }
+        .clean footer {
+          align-items: flex-end;
+        }
+        #notice {
+          bottom: 219px;
+        }
+        #caption {
+          display: block;
+          top: 75px;
+        }
+        h1 {
+          font-size: 19px;
+        }
+        .views button {
+          padding: 0 8px;
+        }
+      }
+
+      .home {
+        pointer-events: auto;
+        color: #f0f3f5;
+        text-decoration: none;
+        font-size: 14px;
+      }
+      .home:hover {
+        color: var(--gold);
+      }
+      .twin .ui > section,
+      .twin #tips,
+      .twin #notice {
+        display: none;
+      }
+      .twin .online.down:before {
+        background: #ff935a;
+      }
+      .twin.clean #twin {
+        display: none;
+      }
+      @media (max-width: 980px) {
+        .brand small,
+        .actions time {
+          display: none;
+        }
+        .actions {
+          gap: 9px;
+        }
+      }
+      @media (max-width: 610px) {
+        .brand {
+          font-size: 0;
+        }
+        .home {
+          font-size: 11px;
+        }
+        .actions {
+          gap: 8px;
+        }
+        .primary {
+          padding: 0 6px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="stage"></main>
+    <div class="ui">
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 48 40"><path d="M1 34 19 5h9L10 34zm14 0L30 10l17 24H36l-6-10-6 10z" /></svg
+          >智慧矿卡<small>露天矿运输仿真</small>
+        </div>
+        <div class="actions">
+          <a href="./" class="home">开放矿区</a><a class="home" id="toggleSource"></a
+          ><span class="online">本地仿真</span><time></time><button id="mode" class="primary"></button>
+        </div>
+      </header>
+      <div id="caption">
+        <div id="series">MK-01</div>
+        <h1>矿用刚性自卸车</h1>
+      </div>
+      <div id="twin"></div>
+      <div id="tags"></div>
+      <section class="panel left">
+        <div class="heading" data-icon="dial">车辆状态<small id="id">MK-01</small></div>
+        <div class="gauge">
+          <svg id="dial" viewBox="0 0 200 165"></svg>
+          <div class="number"><strong id="speed">0</strong><span>km/h</span></div>
+        </div>
+        <div class="gear" id="gear">P　驻车</div>
+        <div class="rule"></div>
+        <div class="data">
+          货斗载荷 <strong><span id="load">48</span><i>/ 60 t</i></strong>
+        </div>
+        <div class="bar"><div id="mass"></div></div>
+        <div class="data">举升角度<strong id="angle">0°</strong></div>
+        <div class="data">
+          运输里程<strong><span id="km">0.00</span><i>km</i></strong>
+        </div>
+        <div class="data">
+          环境温度<strong>24<i>°C</i></strong>
+        </div>
+      </section>
+      <section class="panel right">
+        <div class="heading" data-icon="sliders">车辆控制<small id="ctrl">MK-01</small></div>
+        <div class="rule"></div>
+        <button class="switch" id="engine" data-icon="power">发动机<i></i></button
+        ><button class="switch" id="lights" data-icon="light">前照灯<i></i></button>
+        <button class="switch" id="door" data-icon="door">驾驶室门<i></i></button
+        ><button class="switch" id="tip" data-icon="tip">货斗举升<i></i></button>
+        <button class="switch" id="payload" data-icon="rock">装载矿石<i></i></button>
+        <div class="speed">
+          <button id="slower" data-icon="minus">减速</button
+          ><button id="faster" data-icon="plus">加速</button>
+        </div>
+        <button id="stop" class="stop" data-icon="brake">驻车制动</button>
+        <div id="log"></div>
+      </section>
+      <div id="tips">拖动旋转　 ·　 滚轮缩放　 ·　 双击复位</div>
+      <div id="notice"></div>
+      <footer>
+        <div class="fleet">
+          <button class="active"><i></i>MK-01</button><button><i></i>MK-02</button
+          ><button><i></i>MK-03</button>
+        </div>
+        <div class="row">
+          <div class="views"></div>
+          <button
+            class="square"
+            id="clean"
+            title="隐藏或恢复面板 (H)"
+            aria-label="隐藏或恢复面板"
+            data-icon="expand"
+          ></button>
+        </div>
+      </footer>
+    </div>
+    <div id="loading">正在装配矿卡与矿区…</div>
+    <script type="module" src="/src/fleet/main.mjs"></script>
+  </body>
+</html>
