@@ -274,7 +274,7 @@ internal fun FieldDrivePanel(
     val lease = current?.leaseId
     val canAct = active && pairingEnabled && !busy
     val canDrive = pairingEnabled && current?.role == "local" && lease != null && !pendingStop && !current.safetyHold
-    val request = current?.requestId?.takeIf { current.canConfirm && !pendingStop }
+    val request = handoffRequest(current, pendingStop)
     val motionHint = when {
         moving != null -> "${stringResource(moving!!.label)} · 速度已锁存"
         !pairingEnabled -> "连接孪生服务后可操作"
@@ -351,17 +351,24 @@ internal fun FieldDrivePanel(
                         onClick = { message = ""; connected = true },
                         enabled = canAct,
                     ) { Text("重新读取车况") }
-                    current == null || pendingStop -> Unit
                     request != null -> {
                         OutlinedButton(
-                            onClick = { scope.launch { send("reject", mapOf("request_id" to request)) } },
-                            enabled = canAct,
+                            onClick = { scope.launch { send("reject", mapOf("request_id" to request.requestId)) } },
+                            enabled = canAct && request.enabled,
                         ) { Text("拒绝") }
                         Button(
-                            onClick = { scope.launch { send("approve", mapOf("request_id" to request)) } },
-                            enabled = canAct && !current.safetyHold,
-                        ) { Text("停车并同意接管") }
+                            onClick = { scope.launch { send("approve", mapOf("request_id" to request.requestId)) } },
+                            enabled = canAct && request.enabled && current?.safetyHold != true,
+                        ) { Text(request.label) }
+                        if (!request.enabled) {
+                            Text(
+                                "接管入口已显示，等待车端确认停车后才能完成交接",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
+                    current == null || pendingStop -> Unit
                     current.role == "safety" && current.safetyHold -> Button(
                         onClick = { scope.launch { send("clear_hold") } },
                         enabled = canAct,
@@ -433,6 +440,21 @@ internal fun FieldDrivePanel(
             ) { stopMotion() }
         }
     }, secondary = secondary)
+}
+
+internal data class HandoffRequestAction(
+    val requestId: String,
+    val enabled: Boolean,
+    val label: String,
+)
+
+internal fun handoffRequest(state: DriveReadback?, pendingStop: Boolean): HandoffRequestAction? {
+    val requestId = state?.requestId?.takeIf { state.canConfirm } ?: return null
+    return HandoffRequestAction(
+        requestId = requestId,
+        enabled = !pendingStop,
+        label = if (pendingStop) "停车并同意接管（等待停车确认）" else "停车并同意接管",
+    )
 }
 
 private fun driveOwner(state: DriveReadback?, connected: Boolean, signedIn: Boolean): String = when {
