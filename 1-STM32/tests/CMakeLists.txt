@@ -29,6 +29,7 @@ add_library(smartmine_core STATIC
     ${core_dir}/drive_control.cpp
     ${core_dir}/json.cpp
     ${core_dir}/truck_core.cpp
+    ${core_dir}/voice_feedback.cpp
 )
 target_include_directories(smartmine_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_compile_options(smartmine_core PRIVATE ${core_options})
@@ -46,7 +47,7 @@ target_include_directories(smartmine_device_logic PUBLIC "${CMAKE_CURRENT_SOURCE
 target_compile_options(smartmine_device_logic PRIVATE ${core_options})
 
 # 每个领域一个可执行文件，对应一条 CTest 用例。
-foreach(area IN ITEMS safety_lock edge_rules mqtt_commands drive_control property_report can_frames device_sync)
+foreach(area IN ITEMS safety_lock edge_rules mqtt_commands drive_control property_report can_frames device_sync voice_feedback)
     add_executable(test_${area} test_${area}.cpp)
     target_link_libraries(test_${area} PRIVATE smartmine_test_main smartmine_device_logic)
     add_test(NAME ${area} COMMAND test_${area})

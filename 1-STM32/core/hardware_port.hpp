@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <string_view>
 
+#include "core/voice_feedback.hpp"
+
 namespace smartmine {
 
 // 转动方向。Coast 表示输出为 0：两路 PWM 与全部方向脚都为低。
@@ -86,6 +88,8 @@ public:
     virtual void publishCommandResult(std::string_view requestId, std::string_view receiptJson) = 0;
     // 属性上报，发到 $oc/devices/{id}/sys/properties/report，QoS 0。
     virtual void publishProperties(std::string_view reportJson) = 0;
+    // 本地语音反馈尽力发送；适配器必须非阻塞地入队。
+    virtual void publishVoiceFeedback(VoiceFeedbackMessage message) = 0;
     // USART1 诊断文本，已含换行。所有视图只在调用期间有效，适配器要保留时自己复制。
     virtual void log(std::string_view lines) = 0;
 

@@ -1,4 +1,4 @@
-﻿[CmdletBinding(SupportsShouldProcess = $true)]
+[CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter()]
     [string]$SdkPath,
@@ -38,7 +38,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($FlasherPath)) {
-    $FlasherPath = Join-Path $PSScriptRoot 'flash_su03t.ps1'
+    $FlasherPath = Join-Path $PSScriptRoot '..\1-STM32\flash_su03t.ps1'
 }
 if ([string]::IsNullOrWhiteSpace($SdkPath)) {
     $SdkPath = Join-Path $PSScriptRoot '..\1-STM32\local\uni_hb_m_solution\unione_lite_app_hb_m'

@@ -143,6 +143,7 @@ CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view
 {
     now_ = nowMs;
     runTimers();
+    const bool safetyHoldBefore = safetyHold_;
     CommandOutcome outcome;
     Command command;
     if (!parseCommand(json, command)) {
@@ -159,6 +160,7 @@ CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view
     if (length != 0) {
         port_.publishCommandResult(requestId, std::string_view(receipt_, length));
     }
+    publishCommandVoiceFeedback(command, outcome.code, safetyHoldBefore, requestId);
     if (managedDrive_ && outcome.code == ResultCode::Executed &&
         ((command.kind == CommandKind::DriveControl && (command.drive.action == DriveAction::Grant ||
             command.drive.action == DriveAction::Revoke || command.drive.action == DriveAction::ClearHold)) ||
@@ -171,6 +173,7 @@ CommandOutcome TruckCore::onCommand(std::string_view requestId, std::string_view
 bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
 {
     ++canRx_;
+    const bool safetyHoldBefore = safetyHold_;
     if (managedDrive_) {
         tick(nowMs);
     }
@@ -218,7 +221,81 @@ bool TruckCore::onCanFrame(const CanFrame &frame, uint32_t nowMs)
     }
     lastFrame_ = frame;
     tick(nowMs);
+    if (safetyHold_ != safetyHoldBefore) {
+        port_.publishVoiceFeedback(safetyHold_ ? VoiceFeedbackMessage::SafetyHoldEntered
+                                               : VoiceFeedbackMessage::SafetyHoldCleared);
+    }
     return true;
+}
+
+void TruckCore::publishCommandVoiceFeedback(const Command &command, ResultCode result, bool safetyHoldBefore,
+                                            std::string_view requestId)
+{
+    VoiceFeedbackMessage message = VoiceFeedbackMessage::CommandRejected;
+    if (safetyHold_ != safetyHoldBefore) {
+        message = safetyHold_ ? VoiceFeedbackMessage::SafetyHoldEntered
+                              : VoiceFeedbackMessage::SafetyHoldCleared;
+    } else if (result != ResultCode::Executed) {
+        message = VoiceFeedbackMessage::CommandRejected;
+    } else {
+        switch (command.kind) {
+        case CommandKind::CarEnable:
+            message = command.armed ? VoiceFeedbackMessage::MotorUnlocked : VoiceFeedbackMessage::MotorLocked;
+            break;
+        case CommandKind::AmbientStrip:
+            message = command.on ? VoiceFeedbackMessage::AmbientEnabled : VoiceFeedbackMessage::AmbientDisabled;
+            break;
+        case CommandKind::ActuatorAction:
+            if (command.mode == ActuatorMode::Load) {
+                message = VoiceFeedbackMessage::LoadingStarted;
+            } else if (command.mode == ActuatorMode::Dump) {
+                message = VoiceFeedbackMessage::DumpingStarted;
+            } else if (command.mode == ActuatorMode::Idle) {
+                message = VoiceFeedbackMessage::ActuatorStopped;
+            } else {
+                return;
+            }
+            break;
+        case CommandKind::EdgePolicy:
+            message = VoiceFeedbackMessage::EdgePolicyUpdated;
+            break;
+        case CommandKind::BuzzerControl:
+            message = command.buzzerEnabled ? VoiceFeedbackMessage::BuzzerEnabled
+                                            : VoiceFeedbackMessage::BuzzerDisabled;
+            break;
+        case CommandKind::DriveControl:
+            message = VoiceFeedbackMessage::DriveControlApplied;
+            break;
+        case CommandKind::VehicleMotion:
+            // Motion commands can arrive several times per second. Rejections
+            // are reported above, while successful keepalive frames stay silent.
+            return;
+        }
+    }
+
+    if (!rememberVoiceRequest(requestId)) {
+        port_.publishVoiceFeedback(message);
+    }
+}
+
+bool TruckCore::rememberVoiceRequest(std::string_view requestId)
+{
+    if (requestId.empty() || requestId.size() > kVoiceRequestIdCapacity) {
+        return false;
+    }
+
+    const auto length = static_cast<uint8_t>(requestId.size());
+    for (size_t i = 0; i < kVoiceRequestCacheSize; ++i) {
+        if (voiceRequestLengths_[i] == length &&
+            std::memcmp(voiceRequestIds_[i], requestId.data(), requestId.size()) == 0) {
+            return true;
+        }
+    }
+
+    std::memcpy(voiceRequestIds_[voiceRequestNext_], requestId.data(), requestId.size());
+    voiceRequestLengths_[voiceRequestNext_] = length;
+    voiceRequestNext_ = (voiceRequestNext_ + 1) % kVoiceRequestCacheSize;
+    return false;
 }
 
 void TruckCore::reportCanHeartbeat() const

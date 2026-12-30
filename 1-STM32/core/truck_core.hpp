@@ -70,6 +70,9 @@ private:
     bool alarmTestActive() const;
     std::string_view driveLease() const;
     size_t formatDriveReceipt(DriveAction action);
+    void publishCommandVoiceFeedback(const Command &command, ResultCode result, bool safetyHoldBefore,
+                                     std::string_view requestId);
+    bool rememberVoiceRequest(std::string_view requestId);
     // 推进与时间有关的规则。
     void runTimers();
     // 边缘自治：按策略、光照和温度更新前照灯与风扇。
@@ -114,6 +117,11 @@ private:
     uint32_t driveDeadline_ = 0;
     DriveOwner driveOwner_ = DriveOwner::None;
     char driveLease_[36]{};
+    static constexpr size_t kVoiceRequestCacheSize = 16;
+    static constexpr size_t kVoiceRequestIdCapacity = 64;
+    char voiceRequestIds_[kVoiceRequestCacheSize][kVoiceRequestIdCapacity]{};
+    uint8_t voiceRequestLengths_[kVoiceRequestCacheSize]{};
+    size_t voiceRequestNext_ = 0;
     char receipt_[352];
 };
 
