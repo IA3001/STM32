@@ -3,7 +3,7 @@ import { mountTwin } from './bridge'
 import { TRUCK_IDS } from '../contracts'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { truck } from './truck.mjs'
+import { loadTruck } from './blender.mjs'
 import { V, pi, group, mesh, b, rod, mat, batch, rng } from './geometry.mjs'
 import { landscape, route, station } from './mine.mjs'
 
@@ -185,9 +185,9 @@ function shadow() {
   return new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false })
 }
 let ao = shadow()
-let colors = [0xffac0a, 0x0799b6, 0xda4926],
-  fleet = colors.slice(0, standalone ? 3 : 2).map((c, i) => {
-    let t = truck(i + 1, c)
+const colors = [0xffac0a, 0x0799b6, 0xda4926].slice(0, standalone ? 3 : 2),
+  trucks = await Promise.all(colors.map((color, i) => loadTruck(i + 1, color))),
+  fleet = trucks.map((t, i) => {
     scene.add(t.root)
     for (let [x, z, w, d] of [
       [0, 0, 16.5, 8.66],

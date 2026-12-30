@@ -46,4 +46,4 @@ uv run --locked python -m twin_server.demo --no-browser
 
 ## 代码入口
 
-模型与场景位于 `src/fleet`。其中 `truck.mjs` 定义车体，`mine.mjs` 定义矿区，`rig.ts` 连接开放矿区，`bridge.ts` 和 `telemetry.ts` 处理孪生数据，`TwinPanel.vue` 展示遥测与控制。独立启动入口位于 `twin-server/src/twin_server/demo.py`。
+模型与场景位于 `src/fleet`。其中 `blender.mjs` 加载 [Blender 矿车](models/README.md) 并绑定部件，`truck.mjs` 提供共用动画与备用车体，`mine.mjs` 定义矿区，`rig.ts` 连接开放矿区，`bridge.ts` 和 `telemetry.ts` 处理孪生数据，`TwinPanel.vue` 展示遥测与控制。独立启动入口位于 `twin-server/src/twin_server/demo.py`。

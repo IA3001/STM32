@@ -69,7 +69,7 @@ function wheel() {
   return batch(g)
 }
 let tire
-function digits(p, m, n, x, y, z, size, s) {
+export function digits(p, m, n, x, y, z, size, s) {
   let patterns = ['abcdef', 'bc', 'abged', 'abgcd']
   for (let [i, c] of ('0' + n).split('').entries()) {
     for (let key of patterns[+c]) {
@@ -418,11 +418,16 @@ export function truck(n = 1, color = 0xffac0a) {
     rod(p, satin, [0, 0, 0], [0, 1, 0], 0.134, 16)
     lifts.push([h, p])
   }
+  return bindRig({ root, strip, bed, cargo, wheels, doors, lifts, light, beacon })
+}
+
+export function bindRig({ root, strip, bed, cargo, wheels, doors, lifts, light, beacon }) {
   function pose(angle, open) {
     bed.rotation.z = -angle
     doors.forEach((g, i) => (g.rotation.y = (i === 1 ? -1 : 0) * open))
-    for (let [h, p] of lifts) {
-      let d = V(-5.372, 0.021, 0).applyQuaternion(bed.quaternion).add(bed.position).sub(h.position)
+    for (let [h, p, pin] of lifts) {
+      let d = pin ? pin.position.clone() : V(-5.372, 0.021, 0)
+      d.applyQuaternion(bed.quaternion).add(bed.position).sub(h.position)
       d.z = 0
       h.rotation.z = Math.atan2(-d.x, d.y)
       p.scale.y = d.length()

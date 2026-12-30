@@ -1,12 +1,13 @@
 import type { Object3D } from 'three'
-import { truck, type MiningTruck } from './truck.mjs'
+import type { MiningTruck } from './truck.mjs'
+import { loadTruck } from './blender.mjs'
 import type { TruckAssetLoader } from '../world/assets'
 import type { Sample } from './telemetry'
 
 const rigs = new WeakMap<Object3D, MiningTruck>()
 
 export const loadMiningTruck: TruckAssetLoader = async ({ role, color }) => {
-  const rig = truck(role === 'real' ? 1 : 2, color)
+  const rig = await loadTruck(role === 'real' ? 1 : 2, color)
   rig.root.rotation.y = -Math.PI / 2
   rig.cargo.visible = false
   rigs.set(rig.root, rig)

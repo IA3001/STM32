@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
 import { offlineTrucks } from '../../dispatch/model'
 import { twinSample, FRAME_TTL, REPORT_TTL } from '../telemetry'
 import { animateRig, loadMiningTruck, findRig } from '../rig'
@@ -52,11 +53,41 @@ describe('rig and twin source mapping', () => {
   })
   it('freezes motion on interlock or disconnection and animates the bed for a stopped truck', async () => {
     const car = fixture()
+    const bytes = readFileSync(new URL('../../../models/MK-01.glb', import.meta.url))
+    const fetchModel = vi.fn(async () => new Response(bytes))
+    vi.stubGlobal('fetch', fetchModel)
+    try {
+      await checkRig(car)
+      expect(fetchModel).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+  async function checkRig(car: ReturnType<typeof fixture>) {
     const model = (await loadMiningTruck({ role: 'real', truckId: 'DEMO-01', color: 0xffae22 }))!
+    expect(model.userData.modelSource).toBe('MK-01.glb')
+    const second = (await loadMiningTruck({ role: 'sim', truckId: 'SIM-02', color: 0x0799b6 }))!
+    const other = findRig(second)!
+    expect(second.userData.modelSource).toBe('MK-01.glb')
+    expect(second.getObjectByName('FleetNumber')).toBeDefined()
     normalizeTruckAsset(model)
     const rig = findRig(model)!
     expect(new Vector3(-1, 0, 0).applyQuaternion(model.quaternion).z).toBeCloseTo(-1)
     expect(rig.wheels.length).toBe(6)
+    rig.pose(0.7, 1)
+    expect(rig.doors[1]!.rotation.y).toBe(-1)
+    expect(other.doors[1]!.rotation.y).toBeCloseTo(0)
+    expect(other.bed.rotation.z).toBeCloseTo(0)
+    expect(other.light).not.toBe(rig.light)
+    expect(other.strip).not.toBe(rig.strip)
+    expect(other.beacon).not.toBe(rig.beacon)
+    for (const side of [-1, 1]) {
+      const pin = model.getObjectByName('LiftPin_' + side)!
+      const piston = model.getObjectByName('Piston_' + side)!
+      const end = piston.localToWorld(new Vector3(0, 1, 0))
+      expect(end.distanceTo(pin.getWorldPosition(new Vector3()))).toBeLessThan(0.0001)
+    }
+    rig.pose(0, 0)
     const step = () => animateRig(rig, twinSample(car, 'live', now, 1), 0.5, 0)
     step()
     const wheel = rig.wheels[0]!
@@ -75,5 +106,5 @@ describe('rig and twin source mapping', () => {
     car.online = false
     step()
     expect(rig.bed.rotation.z).toBe(angle)
-  })
+  }
 })
