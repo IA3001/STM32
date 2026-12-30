@@ -67,7 +67,6 @@ def main(argv: list[str] | None = None) -> int:
                     **({"bench": {
                         "dispatcher": config.drive.bench.dispatcher.name,
                         "local": config.drive.bench.driver.name,
-                        "password": config.drive.bench.password,
                         "pin": config.drive.bench.pin,
                     }} if config.drive.bench else {}),
                 },

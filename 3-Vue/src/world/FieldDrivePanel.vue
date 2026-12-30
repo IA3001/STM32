@@ -197,7 +197,7 @@ async function update(body?: Action) {
     state.value = undefined
     emit('motion', { left: 0, right: 0, armed: false, safetyHold: false })
     if (panelId) panelId = crypto.randomUUID()
-    const requiresLogin = error === '请登录驾控' || error === '请先输入驾驶码' || error === '缺少有效的驾控凭据' || error === '缺少有效的驾控登录凭据' || error === '大屏凭据错误' || error === '大屏登录密码错误'
+    const requiresLogin = error === '请登录驾控' || error === '请先输入驾驶码' || error === '缺少有效的驾控凭据' || error === '缺少有效的驾控登录凭据' || error === '大屏凭据错误'
     loggedIn.value = !requiresLogin
     disconnected.value = !requiresLogin
     message.value = loggedIn.value ? error : stateBeforeLoginExpiry

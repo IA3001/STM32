@@ -40,7 +40,6 @@ class DriveSessions:
         self.drive = drive
         self.sessions: dict[str, tuple[float, DriveOperator]] = {}
         self.tablets: dict[str, tuple[float, DriveOperator]] = {}
-        self.password_limit = LoginLimit()
         self.pin_limit = LoginLimit()
 
     def bench(self, request: Request) -> BenchLogin | None:
@@ -90,12 +89,7 @@ class DriveSessions:
     def login(self, truck_id: str, request: Request) -> JSONResponse:
         drive = self._check(truck_id, request)
         authorization = request.headers.get("authorization", "")
-        bench = self.bench(request)
-        if bench and len(authorization.partition(" ")[2]) < 32:
-            self.password_limit.verify(request, bench.password, "大屏驾控凭据错误")
-            operator = bench.dispatcher
-        else:
-            operator = drive.authenticate(truck_id, authorization, secure=True)
+        operator = drive.authenticate(truck_id, authorization, secure=True)
         if operator.role == "local":
             raise ApiError("FORBIDDEN", "现场驾驶员请在平板输入驾驶码")
         now = monotonic()

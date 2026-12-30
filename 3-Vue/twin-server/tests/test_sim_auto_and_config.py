@@ -44,8 +44,8 @@ def test_sim02_auto_cycles_through_stages_and_redispatch_after_reset_delay(twin)
     assert second["status"] == "TO_LOAD"
 
 
-def test_default_config_is_mock_on_localhost_port_8000_without_credentials():
-    config = load_config(project_dir() / "config.local.toml")
+def test_default_config_is_mock_on_localhost_port_8000_without_credentials(tmp_path):
+    config = load_config(tmp_path / "missing-config.local.toml")
     assert config.mode == "mock"
     assert config.server.host == "127.0.0.1"
     assert config.server.port == 8000
