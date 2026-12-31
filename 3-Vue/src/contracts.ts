@@ -87,6 +87,13 @@ export interface Task {
   held_from: TaskStatus | null
   duration_s: number | null
   history: TaskHistoryEntry[]
+  objective?: {
+    stops: Array<{
+      zone: 'LOAD_ZONE' | 'DARK_ZONE' | 'RAMP_ZONE' | 'DUMP_ZONE'
+      action: 'LOAD' | 'DUMP' | 'IDLE'
+      dwell_s: number
+    }>
+  }
 }
 
 export interface DetectionEvent {
@@ -140,6 +147,26 @@ export interface Truck {
   device_id: string | null
   online: boolean
   telemetry: TelemetryValues
+  program_motion?: {
+    left: number
+    right: number
+    armed: boolean
+    safetyHold: boolean
+    route?: {
+      task_id: string
+      goal: string | null
+      phase: 'planning' | 'enroute' | 'turning' | 'arrived' | 'dwell'
+      waypoint_index: number
+      waypoint_count: number
+      remaining_m: number
+      pose: { x: number; z: number; heading: number }
+      target: { x: number; z: number }
+      arrived: boolean
+      stop_index: number
+      stop_count: number
+      speed_limit_pct: number
+    } | null
+  } | null
   telemetry_source: TelemetrySource
   policy: EdgePolicy
   zones: ZoneId[]

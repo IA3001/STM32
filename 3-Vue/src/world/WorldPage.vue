@@ -11,7 +11,7 @@ import { initialDispatchState, offlineTrucks, taskStatusLabel, timelineFromAlert
 import { createTwinSession } from '../dispatch/session'
 import { GEOFENCE_ZONES, zonesAt } from './geofence'
 import type { SceneStatus } from './fleetScene'
-import type { LiveWheelMotion } from './liveDrive'
+import type { LiveDriveMotion } from './liveDrive'
 import { createMineDriving, type MineConnection } from './driving'
 import MapIcon from './MapIcon.vue'
 import TruckOverview from './TruckOverview.vue'
@@ -75,6 +75,7 @@ const unmappedAlert = ref(false)
 let reportQueue = Promise.resolve()
 let fenceEpoch = new AbortController()
 let fenceInFlight = false
+let programMotionActive = false
 const demo = computed(() => dispatch.value.trucks.find((truck) => truck.truck_id === 'DEMO-01'))
 const target = computed(() => dispatch.value.trucks.find((truck) => truck.truck_id === selected.value))
 
@@ -142,7 +143,6 @@ const zoneVehicles = computed(() => {
 })
 const pinned = computed(() => (handoff.value && target.value?.online && fieldPinned.value) ||
   selectedDriving.value.source === 'manual')
-watch(pinned, active => { if (active) panel.value = 'drive' })
 watch([panel, selected], () => { if (details.value) details.value.scrollTop = 0 })
 
 function registerLabel(id: MapItem, element: unknown) {
@@ -217,6 +217,14 @@ const session = createTwinSession({
     const isMock = canReportFence(next)
     if (wasMock !== isMock) cancelFenceReports()
     viewport?.setFleet(next.trucks, connection(next))
+    const programMotion = next.trucks.find((truck) => truck.truck_id === 'DEMO-01')?.program_motion
+    if (programMotion) {
+      programMotionActive = true
+      viewport?.setLiveMotion(programMotion)
+    } else if (programMotionActive) {
+      programMotionActive = false
+      viewport?.setLiveMotion(null)
+    }
     if (isMock && !wasMock) {
       const position = viewport?.position()
       const remote = demo.value?.zones ?? []
@@ -246,7 +254,8 @@ function leave() {
   viewport?.leave()
 }
 
-function updateLiveMotion(motion: LiveWheelMotion & { armed: boolean; safetyHold: boolean }) {
+function updateLiveMotion(motion: LiveDriveMotion) {
+  programMotionActive = false
   viewport?.setLiveMotion(motion)
 }
 
@@ -401,7 +410,7 @@ function interact() {
       </div>
       <div class="panel-tabs" aria-label="车辆工具">
         <button v-for="tab in panels" :key="tab.id" :aria-pressed="panel === tab.id"
-          :disabled="pinned && tab.id !== 'drive'" @click="panel = tab.id">
+          @click="panel = tab.id">
           <MapIcon :name="tab.icon" />{{ tab.label }}
           <i v-if="tab.id === 'alerts' && dispatch.timeline.length">{{ dispatch.timeline.length }}</i>
         </button>

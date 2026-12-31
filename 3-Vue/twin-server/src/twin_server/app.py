@@ -21,6 +21,7 @@ from .errors import ApiError, error_response, require_command_confirmation, vali
 from .events import validate_detection_event
 from .live import LiveBackend, build_backend
 from .service import GEOFENCE_EVENTS, GEOFENCE_ZONES, Hub, Service, require_truck
+from .road_network import GOAL_POINTS
 
 
 async def _read_json(request: Request, *, allow_empty: bool = False) -> Any:
@@ -111,11 +112,11 @@ def create_app(
                     pass
 
     app = FastAPI(title="SmartMine Co-Pilot Twin Server", version=VERSION, lifespan=lifespan)
-    service = Service(backend, clock, hub=hub)
+    drive = DriveController(config.drive, backend) if config.drive.enabled and isinstance(backend, LiveBackend) else None
+    service = Service(backend, clock, hub=hub, drive=drive)
     app.state.service = service
     app.state.clock = clock
     app.state.hub = hub
-    drive = DriveController(config.drive, backend) if config.drive.enabled and isinstance(backend, LiveBackend) else None
 
     @app.exception_handler(ApiError)
     async def handle_api_error(_: Request, error: ApiError):
@@ -322,7 +323,39 @@ def create_app(
                 raise validation_error("duration_s", "仅 INSPECT 使用")
         elif task_type == "INSPECT":
             duration_s = 60
-        return await asyncio.to_thread(service.dispatch, truck_id, task_type, duration_s)
+        objective = body.get("objective")
+        if objective is not None:
+            if not isinstance(objective, dict):
+                raise validation_error("objective", "必须是对象")
+            stops = objective.get("stops")
+            if not isinstance(stops, list) or not stops:
+                raise validation_error("objective.stops", "必须是非空数组")
+            normalized_stops: list[dict[str, Any]] = []
+            for index, stop in enumerate(stops):
+                if not isinstance(stop, dict):
+                    raise validation_error(f"objective.stops[{index}]", "必须是对象")
+                zone = stop.get("zone")
+                action = stop.get("action")
+                if zone not in GOAL_POINTS:
+                    raise validation_error(
+                        f"objective.stops[{index}].zone", "必须是 LOAD_ZONE 或 DUMP_ZONE"
+                    )
+                if action not in ("LOAD", "DUMP", "IDLE"):
+                    raise validation_error(
+                        f"objective.stops[{index}].action", "必须是 LOAD、DUMP 或 IDLE"
+                    )
+                dwell_s = stop.get("dwell_s", 3)
+                if type(dwell_s) not in (int, float) or dwell_s < 0 or dwell_s > 3600:
+                    raise validation_error(
+                        f"objective.stops[{index}].dwell_s", "必须在 0..3600 之间"
+                    )
+                normalized_stops.append(
+                    {"zone": zone, "action": action, "dwell_s": float(dwell_s)}
+                )
+            objective = {"stops": normalized_stops}
+        return await asyncio.to_thread(
+            service.dispatch, truck_id, task_type, duration_s, objective=objective
+        )
 
     @app.get("/api/v1/tasks")
     def list_tasks(truck_id: str | None = None):

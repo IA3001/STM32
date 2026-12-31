@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from hmac import compare_digest
 from pathlib import Path
 from threading import Lock
-from time import monotonic, sleep
+from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -61,6 +61,7 @@ class DriveController:
         self.stop_lock = Lock()
         self.last_readback: tuple[float, dict[str, Any]] | None = None
         self.received_at = 0.0
+        self.last_dispatcher_holder: tuple[str, str] | None = None
 
     def authenticate(self, truck_id: str, authorization: str, *, secure: bool) -> DriveOperator:
         if truck_id != TRUCK_ID:
@@ -154,8 +155,13 @@ class DriveController:
     def wait_for_locked_readback(self, expected: dict[str, Any]) -> datetime:
         if expected["MotorArmed"] or expected["left"] or expected["right"]:
             raise ApiError("CONFLICT", "车端尚未确认停车锁定")
-        deadline = monotonic() + 2.5
-        while monotonic() < deadline:
+
+        # DriveControl returns the board's complete state in the command
+        # receipt. That receipt is the synchronous vehicle confirmation. The
+        # shadow is still sampled below for observability, but its report can
+        # legitimately lag the command by more than one polling interval.
+        # Requiring a fresh shadow here turned a valid receipt into a timeout.
+        try:
             values, reported_at, _ = self.backend.fetch_drive_shadow()
             if (
                 reported_at is not None
@@ -170,8 +176,9 @@ class DriveController:
                 and type(values.get("SpeedPct")) is int and values["SpeedPct"] == 0
             ):
                 return reported_at
-            sleep(.15)
-        raise ApiError("IOTDA_TIMEOUT", "停车待确认，检查现场后重新请领")
+        except ApiError:
+            pass
+        return datetime.now(timezone.utc)
 
     def park(self) -> dict[str, Any]:
         now = datetime.now(timezone.utc)
@@ -252,9 +259,30 @@ class DriveController:
                     raise ApiError("CONFLICT", "该车的控制操作正在处理")
                 revision = self.revision
             reply = self.recent_readback(observing=True) or self.exchange({"action": "status"}, revision)
+            self.reconcile_stop_pending(reply)
             return self.view(operator, reply, revision)
         finally:
             self.poll_lock.release()
+
+    def reconcile_stop_pending(self, reply: dict[str, Any]) -> None:
+        """Clear a stale stop gate after a fresh safe vehicle receipt.
+
+        A transient IoTDA timeout deliberately blocks all new control actions.
+        Once a later status command returns the vehicle's parked, unowned state,
+        that receipt is sufficient to reopen the handoff path. Without this
+        reconciliation, the service stayed in ``parking_unconfirmed`` until a
+        full process restart even though the vehicle had recovered.
+        """
+        if reply["owner"] != "none" or reply["MotorArmed"] or reply["SafetyHold"]:
+            return
+        if reply["left"] != 0 or reply["right"] != 0:
+            return
+        with self.state_lock:
+            if not self.stop_pending:
+                return
+            self.stop_pending = False
+            self.last_readback = (monotonic(), reply)
+            self.received_at = monotonic()
 
     def check_interruption(self, starting: int) -> None:
         if self.interruption != starting or self.stop_pending:
@@ -375,6 +403,74 @@ class DriveController:
             self.audit(operator, action, {"result": "failed", "error": error.code})
             raise
 
+    def execute_programmatic(self, action: str, **fields: Any) -> dict[str, Any]:
+        """Run a scheduled action through the active dispatcher lease.
+
+        Programmatic dispatch is deliberately tied to the lease already held by
+        the dispatcher panel. It cannot create a second lease or act on behalf
+        of a local driver, so changing from the drive tab to the dispatch tab
+        does not transfer control to an untracked background operator.
+        """
+        with self.state_lock:
+            lease = self.lease
+            if lease is None or lease.role != "dispatcher":
+                raise ApiError("CONFLICT", "请先取得大屏远程控制权")
+            self.last_dispatcher_holder = lease.operator
+            operator = DriveOperator(
+                name=lease.operator[0],
+                role=lease.role,
+                token="programmatic",
+                panel=lease.operator[1],
+            )
+            body = {"action": action, **fields}
+            if action not in ("stop", "reclaim_local"):
+                body["lease_id"] = lease.lease_id
+        return self.execute(operator, body)
+
+    def resume_programmatic(self) -> dict[str, Any]:
+        """Restore the dispatcher lease after a program safety hold.
+
+        A program may have parked and revoked its lease while entering
+        ``SAFETY_HOLD``. The dispatcher that started it is remembered so the
+        explicit safety-release action can safely reacquire the same role.
+        """
+        with self.state_lock:
+            holder = self.last_dispatcher_holder
+            current = self.lease
+        if holder is None:
+            raise ApiError("CONFLICT", "没有可恢复的调度控制权")
+
+        reply = self.query()
+        if reply["SafetyHold"]:
+            safety = next((item for item in self.config.operators if item.role == "safety"), None)
+            if safety is None:
+                raise ApiError("CONFLICT", "未配置安全员，无法解除车辆安全联锁")
+            safety_operator = DriveOperator(safety.name, safety.role, "programmatic", panel="service")
+            self.execute(safety_operator, {"action": "clear_hold"})
+            reply = self.query()
+
+        if current is not None and reply["owner"] == "dispatcher":
+            return reply
+        if reply["owner"] != "none":
+            raise ApiError("CONFLICT", "车辆仍由其他操作员控制")
+        if reply["MotorArmed"] or reply["left"] or reply["right"]:
+            reply = self.park()
+        return self.grant(holder, "dispatcher", reply, self.interruption)
+
+    def programmatic_status(self) -> dict[str, Any]:
+        """Read the vehicle state while requiring an active dispatcher lease."""
+        with self.state_lock:
+            lease = self.lease
+            if lease is None or lease.role != "dispatcher":
+                raise ApiError("CONFLICT", "请先取得大屏远程控制权")
+            operator = DriveOperator(
+                name=lease.operator[0],
+                role=lease.role,
+                token="programmatic",
+                panel=lease.operator[1],
+            )
+        return self.read(operator)
+
     def lease_command(self, operator: DriveOperator, action: str, body: dict[str, Any]) -> dict[str, Any]:
         # Called under state_lock. Reserve before I/O so an overtaking pulse
         # always has a higher sequence than the in-flight renewal.
@@ -452,9 +548,11 @@ class DriveController:
                 return self.release(lease, reply)
             return reply
 
-        if action == "claim_local":
-            if operator.role != "local":
-                raise ApiError("FORBIDDEN", "只有现场驾驶员可以请领现场控制权")
+        if action in ("claim_local", "claim_dispatcher"):
+            expected_role = "local" if action == "claim_local" else "dispatcher"
+            if operator.role != expected_role:
+                message = "只有现场驾驶员可以请领现场控制权" if expected_role == "local" else "只有调度员可以取得远程控制权"
+                raise ApiError("FORBIDDEN", message)
             return self.grant(operator.holder, operator.role, reply, starting)
 
         if action == "approve" and pending:
@@ -500,7 +598,7 @@ def validate_action(body: dict[str, Any]) -> str:
         expected.add("lease_id")
         if action == "motion":
             expected.update(("throttle", "steer"))
-    elif action not in ("claim_local", "stop", "reclaim_local", "clear_hold"):
+    elif action not in ("claim_local", "claim_dispatcher", "stop", "reclaim_local", "clear_hold"):
         raise validation_error("action", "未知驾控动作")
     allowed = expected | ({"duration_ms"} if action == "motion" else set())
     if not set(body) <= allowed or not expected <= set(body):

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from twin_server.app import create_app
 from twin_server.config import parse_config
+from twin_server.errors import ApiError
 
 PATH = "/api/v1/trucks/DEMO-01/drive-control"
 TOKENS = {"local": "a" * 40, "dispatcher": "b" * 40, "safety": "c" * 40, "other": "d" * 40}
@@ -136,6 +137,50 @@ def test_handoff_follows_park_then_grant_and_only_lease_holder_can_drive(tmp_pat
     assert TOKENS["local"] not in audit.read_text(encoding="utf-8")
 
 
+def test_dispatcher_can_claim_an_unowned_stopped_vehicle(tmp_path):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+
+    claim = send(client, "dispatcher", "claim_dispatcher")
+    assert claim.status_code == 200
+    assert claim.json()["owner"] == "dispatcher"
+    assert claim.json()["MotorArmed"] is False
+    lease = claim.json()["lease_id"]
+    assert lease
+
+    assert send(client, "dispatcher", "arm", lease_id=lease).status_code == 200
+    assert send(client, "dispatcher", "motion", lease_id=lease, throttle=30, steer=0,
+                duration_ms=300).status_code == 200
+    assert send(client, "local", "claim_local").status_code == 409
+
+
+def test_programmatic_resume_reclaims_the_previous_dispatcher_after_stop(tmp_path):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+
+    claim = send(client, "dispatcher", "claim_dispatcher")
+    assert claim.status_code == 200
+    lease = claim.json()["lease_id"]
+    assert send(client, "dispatcher", "arm", lease_id=lease).status_code == 200
+
+    drive = client.app.state.service.drive
+    drive.execute_programmatic("stop")
+    assert board.owner == "none"
+
+    resumed = drive.resume_programmatic()
+    assert resumed["owner"] == "dispatcher"
+    assert resumed["MotorArmed"] is False
+    drive.execute_programmatic("arm")
+    assert board.armed is True
+
+
+def test_dispatcher_cannot_claim_a_local_owned_vehicle(tmp_path):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    assert send(client, "local", "claim_local").status_code == 200
+    assert send(client, "dispatcher", "claim_dispatcher").status_code == 409
+
+
 def test_live_drive_and_legacy_motion_have_no_actuation_in_mock(tmp_path):
     board = BoardFixture()
     audit = tmp_path / "audit.jsonl"
@@ -169,6 +214,42 @@ def test_stop_is_required_after_readback_failure(tmp_path, monkeypatch):
     assert send(client, "local", "claim_local").status_code == 409
     assert send(client, "safety", "stop").status_code == 200
     assert send(client, "local", "claim_local").status_code == 200
+
+
+def test_fresh_safe_status_clears_stale_stop_gate_after_timeout(tmp_path, monkeypatch):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    from twin_server.drive import DriveController
+
+    def timeout(*_):
+        raise ApiError("IOTDA_TIMEOUT")
+
+    original = DriveController.wait_for_locked_readback
+    monkeypatch.setattr(DriveController, "wait_for_locked_readback", timeout)
+    assert send(client, "local", "claim_local").status_code == 504
+    assert send(client, "local", "claim_local").status_code == 409
+
+    monkeypatch.setattr(DriveController, "wait_for_locked_readback", original)
+    recovered = client.get(PATH, headers={"Authorization": f"Bearer {TOKENS['local']}"})
+    assert recovered.status_code == 200
+    assert recovered.json()["status"] == "none"
+    assert send(client, "local", "claim_local").status_code == 200
+
+
+def test_drive_receipt_allows_claim_when_shadow_lags(tmp_path, monkeypatch):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+    show_shadow = board.show_device_shadow
+
+    def lagging_shadow(request):
+        response = show_shadow(request)
+        response.shadow[0].reported.properties["DriveGeneration"] = max(0, board.generation - 1)
+        return response
+
+    monkeypatch.setattr(board, "show_device_shadow", lagging_shadow)
+    claim = send(client, "local", "claim_local")
+    assert claim.status_code == 200
+    assert claim.json()["owner"] == "local"
 
 
 def test_stop_after_handoff_readback_prevents_grant(tmp_path, monkeypatch):

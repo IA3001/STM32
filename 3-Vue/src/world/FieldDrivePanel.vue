@@ -17,6 +17,7 @@ type DriveState = {
   status: string
 }
 type Action = Record<string, number | string>
+type DriveRequestError = Error & { status?: number; code?: string }
 
 const emit = defineEmits<{
   pinned: [active: boolean]
@@ -78,7 +79,12 @@ async function exchange(body?: Action, keepalive = false, panel = panelId): Prom
     signal: AbortSignal.timeout(5500),
   })
   const data = await response.json()
-  if (!response.ok) throw new Error(data.error?.message ?? '实车控制请求失败')
+  if (!response.ok) {
+    const error = new Error(data.error?.message ?? '实车控制请求失败') as DriveRequestError
+    error.status = response.status
+    error.code = data.error?.code
+    throw error
+  }
   if (!['none', 'local', 'dispatcher'].includes(data.owner)
     || !['local', 'dispatcher', 'safety'].includes(data.role)
     || typeof data.MotorArmed !== 'boolean' || typeof data.SafetyHold !== 'boolean'
@@ -186,6 +192,12 @@ async function update(body?: Action) {
   } catch (cause) {
     if (current !== generation) return
     const error = cause instanceof Error ? cause.message : '请求失败'
+    const requestError = cause as DriveRequestError
+    if (body?.action === 'renew' && requestError.status === 409 && requestError.code === 'CONFLICT') {
+      // Another panel or the dispatch loop may be renewing the same lease.
+      // Keep the current authority and let the normal refresh timer retry.
+      return
+    }
     if (error === '该车的控制操作正在处理') {
       if (body && body.action !== 'renew') message.value = error
       return
@@ -244,6 +256,10 @@ async function changeSession(login: boolean) {
 
 function requestHandoff() {
   void submit({ action: 'request', request_id: crypto.randomUUID() })
+}
+
+function claimDispatcher() {
+  void submit({ action: 'claim_dispatcher' })
 }
 
 function driveAction(action: string, extra: Action = {}) {
@@ -309,7 +325,6 @@ onMounted(() => {
     loggedIn.value = true
     refresh()
   }
-  window.addEventListener('blur', loseFocus)
   window.addEventListener('focus', regainFocus)
   window.addEventListener('pagehide', loseFocus)
   document.addEventListener('visibilitychange', visibilityChanged)
@@ -320,7 +335,6 @@ onUnmounted(() => {
   emit('pinned', false)
   clearMotionTimer()
   clearTimeout(timer)
-  window.removeEventListener('blur', loseFocus)
   window.removeEventListener('focus', regainFocus)
   window.removeEventListener('pagehide', loseFocus)
   document.removeEventListener('visibilitychange', visibilityChanged)
@@ -333,7 +347,7 @@ onUnmounted(() => {
     <div v-if="pairing && visible" class="tablet-pin-panel" aria-label="平板驾驶码">
       <DrivePin :truck-id="truckId" :panel-id="panelId" />
     </div>
-    <p>自动驾驶不可用 · 仅支持人工交接</p>
+    <p>自动驾驶不可用 · 支持现场驾驶或大屏遥控</p>
     <p v-if="stopping" role="status">正在核对车端停车状态</p>
     <form v-else-if="!loggedIn && !pairing" class="driver-login" @submit.prevent="changeSession(true)">
       <label for="driver-token">驾控凭据</label>
@@ -359,13 +373,17 @@ onUnmounted(() => {
       <p>{{ state.SafetyHold ? '安全联锁' : state.MotorArmed ? '动力已解锁' : '动力已锁定' }}
         · 左轮 {{ state.left }}% / 右轮 {{ state.right }}%</p>
       <p class="keyboard">孪生位置按左右轮回读估算，仅用于动作同步</p>
-      <p v-if="state.owner === 'none' && !state.SafetyHold && state.status === 'none'">
-        现场人员在平板取得驾驶权后，调度员可申请交接。
+      <p v-if="state.owner === 'none' && !state.SafetyHold && (state.status === 'none' || state.status === 'parking_unconfirmed')">
+        {{ state.status === 'parking_unconfirmed' ? '车辆停车回读尚未确认，确认后才能取得控制权。' : state.role === 'dispatcher' ? '车辆已停车锁定，调度员可直接取得远程控制权。' : '现场人员可在平板取得驾驶权。' }}
       </p>
       <p v-if="state.request_id && !canDrive">已请求，等待现场驾驶员确认</p>
       <div class="view-buttons">
         <button v-if="state.request_id" type="button" :disabled="busy"
           @click="submit({ action: 'cancel_request', request_id: state.request_id })">撤回申请</button>
+        <button v-else-if="state.role === 'dispatcher' && state.owner === 'none' && (state.status === 'none' || state.status === 'parking_unconfirmed')"
+          type="button" :disabled="busy || state.SafetyHold || state.status === 'parking_unconfirmed'"
+          :title="state.status === 'parking_unconfirmed' ? '等待车辆确认已停车' : undefined"
+          @click="claimDispatcher">{{ state.status === 'parking_unconfirmed' ? '取得远程控制权（等待停车确认）' : '取得远程控制权' }}</button>
         <button v-else-if="state.role === 'dispatcher' && state.owner === 'local'" type="button"
           :disabled="busy || state.status !== 'local' || state.SafetyHold" @click="requestHandoff">请求接管</button>
         <button v-if="canDrive" type="button" :disabled="busy || state.MotorArmed"
