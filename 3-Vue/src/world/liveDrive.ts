@@ -5,6 +5,17 @@ export interface LiveWheelMotion {
   right: number
 }
 
+export interface LiveProgramRoute {
+  pose: CruisePose
+  arrived: boolean
+}
+
+export interface LiveDriveMotion extends LiveWheelMotion {
+  armed: boolean
+  safetyHold: boolean
+  route?: LiveProgramRoute | null
+}
+
 const MAX_WHEEL_POWER = 100
 const LIVE_TURN_RATE = 2.4
 

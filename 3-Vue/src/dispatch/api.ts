@@ -43,6 +43,9 @@ export interface DispatchTaskInput {
   truck_id: TruckId
   task_type: TaskType
   duration_s?: number
+  objective?: {
+    stops: Array<{ zone: 'LOAD_ZONE' | 'DUMP_ZONE'; action: 'LOAD' | 'DUMP' | 'IDLE'; dwell_s?: number }>
+  }
 }
 
 export interface ReleaseTaskInput {

@@ -2,7 +2,7 @@ import type { GeofenceEventRequest, TimelineEntry, Truck, TruckId, ZoneId } from
 import { createTruckAgent } from './agent'
 import { approachPose, CRUISE_BASE_SPEED, CruiseController, instructionForTask, type CruisePose } from './cruise'
 import type { DriveSource, MineConnection } from './driving'
-import { stepLivePose, type LiveWheelMotion } from './liveDrive'
+import { stepLivePose, type LiveDriveMotion } from './liveDrive'
 import { zoneSpeedLimitPct, zonesAt } from './geofence'
 import type { createMine } from './mine'
 import { createAlertMarker } from './sceneOverlay'
@@ -40,7 +40,7 @@ export function createFleetScene(
   let secondaryAutomatic = false
   let lastStatus = ''
   let selectedAlert: string | null = null
-  let liveMotion: (LiveWheelMotion & { armed: boolean; safetyHold: boolean }) | null = null
+  let liveMotion: LiveDriveMotion | null = null
   const markers = new Map<string, ReturnType<typeof createAlertMarker>>()
 
   function speedLimitPct(id: TruckId) {
@@ -61,7 +61,7 @@ export function createFleetScene(
         if (next === 'live' && !demoData.online) liveMotion = null
       }
     },
-    setLiveMotion(next: (LiveWheelMotion & { armed: boolean; safetyHold: boolean }) | null) {
+    setLiveMotion(next: LiveDriveMotion | null) {
       liveMotion = connection === 'live' ? next : null
     },
     position() { return { ...readPose(), y: truck.position.y } },
@@ -73,7 +73,13 @@ export function createFleetScene(
         liveMotion?.armed === true && liveMotion.safetyHold === false &&
         (liveMotion.left !== 0 || liveMotion.right !== 0)
       let pose: CruisePose
-      if (liveMoving && liveMotion) {
+      if (connection === 'live' && liveMotion?.route?.pose) {
+        // 程序化调度由孪生服务的道路规划器推进，前端直接采用规划位姿，
+        // 避免再次按轮速积分造成路线漂移。人工驾控仍走实车轮速估算。
+        pose = { ...liveMotion.route.pose }
+        agent.setManualPose(pose)
+        place(demo, pose)
+      } else if (liveMoving && liveMotion) {
         pose = stepLivePose(before, liveMotion, dt)
         agent.setManualPose(pose)
         place(demo, pose)

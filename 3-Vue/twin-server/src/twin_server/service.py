@@ -9,6 +9,13 @@ from typing import Any
 from .backend import BASE_POLICY
 from .clock import format_iso
 from .errors import ApiError, require_command_confirmation, validation_error
+from .road_network import (
+    START_POSE,
+    RoutePlan,
+    RoutePose,
+    plan_route,
+    step_route,
+)
 
 KNOWN_TRUCKS = ("DEMO-01", "SIM-02")
 RUNNING_STATES = ("TO_LOAD", "LOADING", "HAULING", "DUMPING")
@@ -24,10 +31,7 @@ SIM_STAGES = (
     ("DUMPING", 3.0, "COMPLETED", "sim dumping done", "IDLE"),
 )
 SIM_RESET_DELAY_S = 5.0
-PROGRAM_TO_LOAD_S = 5.0
-PROGRAM_LOADING_S = 3.0
-PROGRAM_HAULING_S = 7.0
-PROGRAM_DUMPING_S = 3.0
+PROGRAM_ACTION_DWELL_S = 3.0
 PROGRAM_THROTTLE = 30
 PROGRAM_LEASE_RENEW_INTERVAL_S = 1.0
 
@@ -103,10 +107,11 @@ class Task:
     history: list[dict[str, Any]] = field(default_factory=list)
     inspect_deadline: datetime | None = None
     inspect_remaining_s: float | None = None
+    objective: dict[str, Any] | None = None
     seq: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "task_id": self.task_id,
             "truck_id": self.truck_id,
             "task_type": self.task_type,
@@ -120,6 +125,9 @@ class Task:
                 for entry in self.history
             ],
         }
+        if self.objective is not None:
+            result["objective"] = self.objective
+        return result
 
 
 @dataclass
@@ -168,6 +176,15 @@ class ProgramState:
     stage_started_at: datetime
     target: tuple[int, int] | None = None
     last_renew_at: datetime | None = None
+    last_step_at: datetime | None = None
+    pose: RoutePose = field(default_factory=lambda: RoutePose(START_POSE.x, START_POSE.z, START_POSE.heading))
+    route: RoutePlan | None = None
+    waypoint_index: int = 1
+    route_goal: str | None = None
+    route_phase: str = "planning"
+    arrived: bool = False
+    stop_index: int = 0
+    stops: tuple[dict[str, Any], ...] = ()
 
 
 def _wheel_outputs(throttle: int, steer: int) -> tuple[int, int]:
@@ -195,6 +212,9 @@ class Service:
         self._events: dict[str, list[dict[str, Any]]] = {truck_id: [] for truck_id in KNOWN_TRUCKS}
         self._event_results: dict[str, tuple[int, dict[str, Any]]] = {}
         self._programs: dict[str, ProgramState] = {}
+        self._last_program_poses: dict[str, RoutePose] = {
+            "DEMO-01": RoutePose(START_POSE.x, START_POSE.z, START_POSE.heading),
+        }
         self._sim_dispatch_at: datetime | None = None
         self.trucks: dict[str, TruckState] = {
             "DEMO-01": TruckState("DEMO-01", "real"),
@@ -237,19 +257,37 @@ class Service:
         task.history.append({"status": status, "at": at, "event": event})
 
     def dispatch(
-        self, truck_id: str, task_type: str, duration_s: int | None, *, event: str = "dispatch"
+        self,
+        truck_id: str,
+        task_type: str,
+        duration_s: int | None,
+        *,
+        event: str = "dispatch",
+        objective: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self.lock:
             now = self.clock.now()
             if self._uses_live_program(truck_id, task_type):
                 self._prepare_live_program_locked()
-            task = self._dispatch_locked(truck_id, task_type, duration_s, event=event, now=now)
+            task = self._dispatch_locked(
+                truck_id, task_type, duration_s, event=event, now=now, objective=objective
+            )
             if self._uses_live_program(truck_id, task_type):
                 task_obj = self.find_task(task["task_id"])
-                self._programs[task_obj.task_id] = ProgramState(now, last_renew_at=now)
+                pose = self._last_program_poses.get(truck_id, START_POSE)
+                program = ProgramState(
+                    now,
+                    last_renew_at=now,
+                    last_step_at=now,
+                    pose=RoutePose(pose.x, pose.z, pose.heading),
+                )
+                stops = self._program_stops(task_obj)
+                program.stops = stops
+                self._plan_program_route_locked(program, stops[0]["zone"])
+                self._programs[task_obj.task_id] = program
                 try:
                     self.drive.execute_programmatic("arm")
-                    self._send_program_motion_locked(task_obj)
+                    self._send_program_motion_locked(task_obj, program)
                 except ApiError:
                     self._fail_program_locked(task_obj, "program start failed", now)
                     raise
@@ -267,8 +305,61 @@ class Service:
         if state.get("MotorArmed") or state.get("left") or state.get("right"):
             raise ApiError("CONFLICT", "开始任务前车辆必须停车并锁定")
 
-    def _send_program_motion_locked(self, task: Task) -> None:
-        self._set_program_motion_locked(task, PROGRAM_THROTTLE, 0)
+    def _program_stops(self, task: Task) -> tuple[dict[str, Any], ...]:
+        if task.objective is not None:
+            stops = task.objective.get("stops")
+            if isinstance(stops, list) and stops:
+                return tuple(dict(stop) for stop in stops)
+        return (
+            {"zone": "LOAD_ZONE", "action": "LOAD", "dwell_s": PROGRAM_ACTION_DWELL_S},
+            {"zone": "DUMP_ZONE", "action": "DUMP", "dwell_s": PROGRAM_ACTION_DWELL_S},
+        )
+
+    @staticmethod
+    def _program_arrival_status(action: str) -> str:
+        return {"LOAD": "LOADING", "DUMP": "DUMPING", "IDLE": "LOADING"}.get(action, "LOADING")
+
+    @staticmethod
+    def _program_done_event(action: str, final: bool) -> str:
+        if action == "LOAD":
+            return "programmatic loading done"
+        if action == "DUMP" and final:
+            return "programmatic dumping done"
+        return "programmatic action done"
+
+    def _plan_program_route_locked(self, program: ProgramState, goal: str) -> None:
+        program.route = plan_route(program.pose, goal)
+        program.route_goal = goal
+        program.route_phase = "enroute"
+        program.waypoint_index = 1
+        program.arrived = False
+
+    def _send_program_motion_locked(
+        self, task: Task, program: ProgramState, *, now: datetime | None = None
+    ) -> bool:
+        if program.route is None:
+            return False
+        moment = now or self.clock.now()
+        dt = 0.0
+        if program.last_step_at is not None:
+            dt = max(0.0, (moment - program.last_step_at).total_seconds())
+        program.last_step_at = moment
+        pose, index, arrived, command = step_route(
+            program.pose,
+            program.route,
+            program.waypoint_index,
+            dt,
+        )
+        program.pose = pose
+        program.waypoint_index = index
+        program.arrived = arrived
+        if arrived:
+            program.route_phase = "arrived"
+            self._set_program_motion_locked(task, 0, 0)
+            return True
+        program.route_phase = "turning" if command[0] == 0 and command[1] != 0 else "enroute"
+        self._set_program_motion_locked(task, command[0], command[1])
+        return False
 
     def _set_program_motion_locked(self, task: Task, throttle: int, steer: int) -> None:
         program = self._programs.get(task.task_id)
@@ -314,7 +405,11 @@ class Service:
         require_command_confirmation(outcome, truck.truck_id, "ActuatorAction")
 
     def _fail_program_locked(self, task: Task, event: str, now: datetime) -> None:
-        self._programs.pop(task.task_id, None)
+        program = self._programs.pop(task.task_id, None)
+        if program is not None:
+            self._last_program_poses[task.truck_id] = RoutePose(
+                program.pose.x, program.pose.z, program.pose.heading
+            )
         truck = self.trucks[task.truck_id]
         if self.drive is not None:
             try:
@@ -338,41 +433,51 @@ class Service:
             truck = self.trucks[task.truck_id]
             try:
                 self._renew_program_lease_locked(task, now)
-                if task.status == "TO_LOAD":
-                    self._send_program_motion_locked(task)
-                    if (now - program.stage_started_at).total_seconds() >= PROGRAM_TO_LOAD_S:
-                        self._stop_program_motion_locked(task)
-                        self._program_actuator_locked(truck, "LOAD", now)
-                        self._append_status(task, "LOADING", "programmatic enter LOAD_ZONE", now)
+                if task.status in ("TO_LOAD", "HAULING"):
+                    if self._send_program_motion_locked(task, program, now=now):
+                        stop = program.stops[program.stop_index]
+                        self._program_actuator_locked(truck, stop["action"], now)
+                        arrival_status = self._program_arrival_status(stop["action"])
+                        event = f"programmatic enter {stop['zone']}"
+                        self._append_status(task, arrival_status, event, now)
                         program.stage_started_at = now
-                elif task.status == "LOADING":
-                    if (now - program.stage_started_at).total_seconds() >= PROGRAM_LOADING_S:
+                        program.route_phase = "dwell"
+                elif task.status in ("LOADING", "DUMPING"):
+                    self._stop_program_motion_locked(task)
+                    stop = program.stops[program.stop_index]
+                    dwell_s = float(stop.get("dwell_s", PROGRAM_ACTION_DWELL_S))
+                    if (now - program.stage_started_at).total_seconds() >= dwell_s:
                         self._program_actuator_locked(truck, "IDLE", now)
-                        self._append_status(task, "HAULING", "programmatic loading done", now)
-                        program.stage_started_at = now
-                    else:
-                        return
-                elif task.status == "HAULING":
-                    self._send_program_motion_locked(task)
-                    if (now - program.stage_started_at).total_seconds() >= PROGRAM_HAULING_S:
-                        self._stop_program_motion_locked(task)
-                        self._program_actuator_locked(truck, "DUMP", now)
-                        self._append_status(task, "DUMPING", "programmatic enter DUMP_ZONE", now)
-                        program.stage_started_at = now
-                elif task.status == "DUMPING":
-                    if (now - program.stage_started_at).total_seconds() >= PROGRAM_DUMPING_S:
-                        self._program_actuator_locked(truck, "IDLE", now)
-                        self.drive.execute_programmatic("stop")
-                        self._append_status(task, "COMPLETED", "programmatic dumping done", now)
-                        self._programs.pop(task_id, None)
-                    else:
-                        return
+                        program.stop_index += 1
+                        if program.stop_index >= len(program.stops):
+                            self.drive.execute_programmatic("stop")
+                            self._append_status(
+                                task, "COMPLETED", self._program_done_event(stop["action"], True), now
+                            )
+                            self._last_program_poses[task.truck_id] = RoutePose(
+                                program.pose.x, program.pose.z, program.pose.heading
+                            )
+                            self._programs.pop(task_id, None)
+                        else:
+                            self._append_status(
+                                task, "HAULING", self._program_done_event(stop["action"], False), now
+                            )
+                            self._plan_program_route_locked(program, program.stops[program.stop_index]["zone"])
+                            program.last_step_at = now
+                            program.stage_started_at = now
                 self.emit_task_update(task)
             except ApiError:
                 self._fail_program_locked(task, "program execution failed", now)
 
     def _dispatch_locked(
-        self, truck_id: str, task_type: str, duration_s: int | None, *, event: str, now: datetime
+        self,
+        truck_id: str,
+        task_type: str,
+        duration_s: int | None,
+        *,
+        event: str,
+        now: datetime,
+        objective: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         truck = self.trucks[truck_id]
         if truck.task is not None and truck.task.status in RUNNING_STATES + ("SAFETY_HOLD",):
@@ -381,7 +486,12 @@ class Service:
                 "车辆已有未结束的任务",
                 {"truck_id": truck_id, "task_id": truck.task.task_id, "status": truck.task.status},
             )
-        status = "TO_LOAD" if task_type == "HAUL" else "HAULING"
+        first_action = None
+        if objective is not None:
+            stops = objective.get("stops")
+            if isinstance(stops, list) and stops and isinstance(stops[0], dict):
+                first_action = stops[0].get("action")
+        status = "TO_LOAD" if task_type == "HAUL" and first_action != "DUMP" else "HAULING"
         task = Task(
             task_id=self._new_task_id(now),
             truck_id=truck_id,
@@ -394,6 +504,7 @@ class Service:
             inspect_deadline=now + timedelta(seconds=duration_s)
             if task_type == "INSPECT" and duration_s is not None
             else None,
+            objective=objective,
             seq=self._task_seq,
         )
         truck.task = task
@@ -444,7 +555,11 @@ class Service:
                             self.drive.execute_programmatic("stop")
                     except ApiError:
                         pass
-                    self._programs.pop(task.task_id, None)
+                    program = self._programs.pop(task.task_id, None)
+                    if program is not None:
+                        self._last_program_poses[task.truck_id] = RoutePose(
+                            program.pose.x, program.pose.z, program.pose.heading
+                        )
                 self._append_status(task, "IDLE", "reset", now, held_from=None)
                 task.inspect_deadline = None
                 task.inspect_remaining_s = None
@@ -780,11 +895,33 @@ class Service:
         if program is None or program.target is None:
             return None
         left, right = _wheel_outputs(*program.target)
+        route: dict[str, Any] | None = None
+        if program.route is not None:
+            target = program.route.points[min(program.waypoint_index, len(program.route.points) - 1)]
+            route = {
+                "goal": program.route_goal,
+                "phase": program.route_phase,
+                "waypoint_index": program.waypoint_index,
+                "waypoint_count": len(program.route.points),
+                "remaining_m": sum(
+                    ((program.route.points[i + 1].x - program.route.points[i].x) ** 2
+                     + (program.route.points[i + 1].z - program.route.points[i].z) ** 2) ** 0.5
+                    for i in range(max(0, program.waypoint_index - 1), len(program.route.points) - 1)
+                ),
+                "pose": {
+                    "x": program.pose.x,
+                    "z": program.pose.z,
+                    "heading": program.pose.heading,
+                },
+                "target": {"x": target.x, "z": target.z},
+                "arrived": program.arrived,
+            }
         return {
             "left": left,
             "right": right,
             "armed": True,
             "safetyHold": False,
+            "route": route,
         }
 
     def truck_snapshot(self, truck_id: str, snapshot: Any) -> dict[str, Any]:

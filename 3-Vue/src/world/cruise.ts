@@ -1,5 +1,6 @@
 import type { Task } from '../contracts'
 import { zonesAt } from './geofence'
+import { ROAD_NODES } from './roadNetwork'
 
 export interface PathPoint {
   x: number
@@ -24,10 +25,10 @@ export const CRUISE_BASE_SPEED = 4
 // 矿区环路矩形：北侧路 z=8.5（东行）、东侧路 x=29.8（下行）、
 // 东侧分支 z=-11（西行经过装料/卸料位）、西侧主路 x=0（上行）。
 export const LOOP_PATH: readonly PathPoint[] = [
-  { x: 0, z: 8.5 },
-  { x: 29.8, z: 8.5 },
-  { x: 29.8, z: -11 },
-  { x: 0, z: -11 },
+  ROAD_NODES.WEST_NORTH,
+  ROAD_NODES.EAST_NORTH,
+  ROAD_NODES.EAST_SOUTH,
+  ROAD_NODES.WEST_SOUTH,
 ]
 
 interface PathSegment {
@@ -60,8 +61,8 @@ export const LOOP_LENGTH = runningOffset
 const STOP_EPSILON = 0.02
 
 export const STOP_POINTS: Record<StopZoneId, PathPoint> = {
-  LOAD_ZONE: { x: 16.8, z: -11 },
-  DUMP_ZONE: { x: 9.2, z: -11 },
+  LOAD_ZONE: ROAD_NODES.LOAD_ZONE,
+  DUMP_ZONE: ROAD_NODES.DUMP_ZONE,
 }
 
 function headingForDirection(dx: number, dz: number): number {

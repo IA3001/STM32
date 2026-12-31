@@ -34,6 +34,7 @@ const demo = computed(() => props.state.trucks.find((truck) => truck.truck_id ==
 const current = computed(() => props.state.trucks.find((truck) => truck.truck_id === selected.value))
 const demoTask = computed(() => demo.value?.task)
 const task = computed(() => current.value?.task)
+const programRoute = computed(() => current.value?.program_motion?.route ?? null)
 const taskActive = (status?: string) => !!status && status !== 'COMPLETED' && status !== 'IDLE'
 const demoHeld = computed(() => demoTask.value?.status === 'SAFETY_HOLD' || demo.value?.telemetry.SafetyHold === true)
 const selectedHeld = computed(() => task.value?.status === 'SAFETY_HOLD' || current.value?.telemetry.SafetyHold === true)
@@ -182,6 +183,9 @@ function simulateHelmetAlert() {
         </div>
       </div>
       <p v-if="mappedHere && selected === 'DEMO-01'" class="keyboard">驶离装料位后可派发运石。</p>
+      <p v-if="programRoute" class="keyboard">
+        道路规划：{{ programRoute.phase }} · 目标 {{ programRoute.goal }} · waypoint {{ programRoute.waypoint_index }}/{{ programRoute.waypoint_count }} · 剩余 {{ programRoute.remaining_m.toFixed(1) }} m
+      </p>
       <p v-if="!online" class="keyboard">离线仿真可用。派车和车端控制需要孪生服务连接。</p>
       <p v-if="feedback && feedbackPanel === panel && feedbackTruck === selected" class="operation-feedback" :class="{ danger: failure }" role="status">{{ feedback }}</p>
     </section>

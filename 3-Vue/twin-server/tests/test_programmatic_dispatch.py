@@ -1,4 +1,4 @@
-"""Live HAUL tasks drive the existing dispatcher lease through a timed route."""
+"""Live HAUL tasks follow the twin road graph through the dispatcher lease."""
 
 from twin_server.backend import MockBackend
 from twin_server.errors import ApiError
@@ -50,30 +50,21 @@ def test_live_haul_runs_motion_load_motion_dump_and_safe_stop():
     task = service.dispatch("DEMO-01", "HAUL", None)
     assert task["status"] == "TO_LOAD"
     assert [action for action, _ in drive.calls[:2]] == ["arm", "motion"]
-    assert drive.left == 30 and drive.right == 30
+    assert drive.calls[1][1] == {"throttle": 0, "steer": 45}
 
-    clock.advance(5)
-    service.tick()
-    assert service.get_task(task["task_id"])["status"] == "LOADING"
-    assert backend.vehicles["DEMO-01"].actuator_mode == "LOAD"
-
-    clock.advance(3)
-    service.tick()
-    assert service.get_task(task["task_id"])["status"] == "HAULING"
-    assert backend.vehicles["DEMO-01"].actuator_mode == "IDLE"
-
-    clock.advance(7)
-    service.tick()
-    assert service.get_task(task["task_id"])["status"] == "DUMPING"
-    assert backend.vehicles["DEMO-01"].actuator_mode == "DUMP"
-
-    clock.advance(3)
-    service.tick()
+    for _ in range(180):
+        clock.advance(0.5)
+        service.tick()
+        if service.get_task(task["task_id"])["status"] == "COMPLETED":
+            break
     completed = service.get_task(task["task_id"])
     assert completed["status"] == "COMPLETED"
     assert drive.calls[-1][0] == "stop"
     assert drive.motor_armed is False
     assert drive.left == drive.right == 0
+    motions = [fields for action, fields in drive.calls if action == "motion"]
+    assert {fields["steer"] for fields in motions} >= {-45, 0, 45}
+    assert all("duration_ms" not in fields for fields in motions)
     assert [entry["event"] for entry in completed["history"]] == [
         "dispatch",
         "programmatic enter LOAD_ZONE",
@@ -112,10 +103,11 @@ def test_live_haul_latches_speed_and_renews_without_replaying_motion():
 
     motions = [fields for action, fields in drive.calls if action == "motion"]
     renewals = [action for action, _ in drive.calls if action == "renew"]
-    assert motions == [{"throttle": 30, "steer": 0}, {"throttle": 0, "steer": 0}]
+    assert motions[0] == {"throttle": 0, "steer": 45}
+    assert any(fields == {"throttle": 30, "steer": 0} for fields in motions)
     assert len(renewals) >= 4
     assert all("duration_ms" not in fields for fields in motions)
-    assert service.get_task(task["task_id"])["status"] == "LOADING"
+    assert service.get_task(task["task_id"])["status"] == "TO_LOAD"
 
 
 def test_live_haul_retries_a_transient_renew_conflict_without_safety_hold():
@@ -146,3 +138,22 @@ def test_live_haul_retries_a_transient_renew_conflict_without_safety_hold():
     service.tick()
     assert service.get_task(task["task_id"])["status"] == "TO_LOAD"
     assert [action for action, _ in drive.calls].count("renew") == 1
+
+
+def test_live_program_uses_a_declared_map_objective_instead_of_a_fixed_route():
+    clock = FakeClock()
+    backend = MockBackend()
+    backend.mode = "live"
+    drive = FakeDrive()
+    service = Service(backend, clock, drive=drive)
+
+    task = service.dispatch(
+        "DEMO-01",
+        "HAUL",
+        None,
+        objective={"stops": [{"zone": "DUMP_ZONE", "action": "DUMP", "dwell_s": 0}]},
+    )
+    route = service._program_motion_locked("DEMO-01")["route"]
+    assert task["status"] == "HAULING"
+    assert route["goal"] == "DUMP_ZONE"
+    assert route["waypoint_count"] >= 3

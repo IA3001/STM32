@@ -995,6 +995,7 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 | `truck_id` | string | 是 | `DEMO-01` 或 `SIM-02` |
 | `task_type` | enum | 是 | `HAUL` 运石，走完整循环；`INSPECT` 巡检，直接进入巡航 |
 | `duration_s` | int | 否 | 仅 `INSPECT` 使用，巡检时长，10..3600，默认 60 |
+| `objective` | object | 否 | 地图目标序列。`stops` 为非空数组，每项包含 `zone`（`LOAD_ZONE` 或 `DUMP_ZONE`）、`action`（`LOAD`、`DUMP` 或 `IDLE`）和可选 `dwell_s`。省略时 `HAUL` 使用装料位到卸料位的默认目标 |
 
 派车不会解锁动力，也不会向车端下发命令。该车已有未结束的任务（含 `SAFETY_HOLD`）时返回 409 `CONFLICT`。
 
@@ -1091,6 +1092,7 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 | `created_at`、`updated_at` | string | 创建时间、最近一次状态变化时间 |
 | `held_from` | string 或 null | 处于 `SAFETY_HOLD` 时记录要恢复的阶段 |
 | `duration_s` | int 或 null | 仅巡检任务 |
+| `objective` | object，可选 | 地图目标序列。调度服务按道路网络动态规划 waypoint，不按固定秒数直线移动 |
 | `history` | array | 按时间排列的 `{"status","at","event"}`，每次状态变化追加一项 |
 
 `TO_LOAD`、`LOADING`、`HAULING`、`DUMPING` 合称运行态。
@@ -1142,15 +1144,9 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 
 mock 模式下 `SIM-02` 由服务端自动循环作业：派发后在 `TO_LOAD` 停 2 s、`LOADING` 停 3 s、`HAULING` 停 5 s、`DUMPING` 停 3 s，进入 `COMPLETED` 后 5 s 自动复位并重新派车。Vue 也可以对 `SIM-02` 派车或复位。
 
-live 模式下，`DEMO-01` 的 `HAUL` 任务在大屏已经取得调度控制权时由孪生服务执行程序化路线。派发前必须是调度员租约、车辆已停车、动力已锁定且没有安全联锁。服务复用该租约，不创建后台第二个控制权，按下列顺序通过 `SmartCockpit.DriveControl` 发送动作：
+live 模式下，`DEMO-01` 的 `HAUL` 任务在大屏已经取得调度控制权时由孪生服务执行程序化路线。派发前必须是调度员租约、车辆已停车、动力已锁定且没有安全联锁。服务复用该租约，不创建后台第二个控制权。任务目标中的每个 stop 都会先在矿区道路图上计算最短可达路线，车辆按 waypoint 推进，接近路口时先用差速轮原地调整航向，达到 90 度转向后再进入下一条道路。到达目标坐标后才执行对应 `ActuatorAction` 和停留时间，停留结束再规划下一个目标。
 
-1. `arm`，随后只在目标速度或转向变化时发送一次省略 `duration_ms` 的锁存运动命令 `motion{throttle:30,steer:0}`，持续 5 s 到达装料阶段。服务每 1 s 发送一次 `renew` 续租控制权，不重复发送相同速度的运动命令。
-2. 发送一次零速度锁存命令和 `ActuatorAction{mode:"LOAD",alarm:false}`，进入 `LOADING`，停留 3 s。
-3. 发送 `ActuatorAction{mode:"IDLE",alarm:false}`，恢复连续前进 7 s 到达卸料阶段。
-4. 发送一次零速度锁存命令和 `ActuatorAction{mode:"DUMP",alarm:false}`，进入 `DUMPING`，停留 3 s。
-5. 发送 `ActuatorAction{mode:"IDLE",alarm:false}`，执行安全停车锁定并进入 `COMPLETED`。
-
-每个运动命令都必须由车端控制回执确认。调度租约丢失、车端拒绝、回执超时或执行命令失败时，服务停止继续推进并把任务置为 `SAFETY_HOLD`。`INSPECT` 任务仍按时长管理，不自动驱动车辆。程序化路线使用固定时序，是在没有实时定位输入时的台架执行路径，现场验收仍需单独核对实际位置和动作。
+运动命令省略 `duration_ms`，只有目标速度或转向变化时才发送新的锁存命令。服务每 1 s 发送一次 `renew` 续租控制权。车队快照的 `program_motion.route` 带回目标、当前 waypoint、剩余路程、当前位姿和转弯阶段，Vue 直接用该位姿更新地图车辆，避免前端再次积分造成漂移。每个运动命令都必须由车端控制回执确认。调度租约丢失、车端拒绝、回执超时或执行命令失败时，服务停止继续推进并把任务置为 `SAFETY_HOLD`。`INSPECT` 任务仍按时长管理，不自动驱动车辆。
 
 ## 8. 电子围栏与命中策略
 

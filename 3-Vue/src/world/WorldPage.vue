@@ -11,7 +11,7 @@ import { initialDispatchState, offlineTrucks, taskStatusLabel, timelineFromAlert
 import { createTwinSession } from '../dispatch/session'
 import { GEOFENCE_ZONES, zonesAt } from './geofence'
 import type { SceneStatus } from './fleetScene'
-import type { LiveWheelMotion } from './liveDrive'
+import type { LiveDriveMotion } from './liveDrive'
 import { createMineDriving, type MineConnection } from './driving'
 import MapIcon from './MapIcon.vue'
 import TruckOverview from './TruckOverview.vue'
@@ -254,7 +254,7 @@ function leave() {
   viewport?.leave()
 }
 
-function updateLiveMotion(motion: LiveWheelMotion & { armed: boolean; safetyHold: boolean }) {
+function updateLiveMotion(motion: LiveDriveMotion) {
   programMotionActive = false
   viewport?.setLiveMotion(motion)
 }
