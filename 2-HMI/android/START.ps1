@@ -2,9 +2,12 @@
 param(
     [string]$Serial,
     [string]$SdkDir,
+    [ValidateRange(1, 65535)]
+    [int]$TwinPort = 8000,
     [switch]$SkipBuild,
     [switch]$NoLaunch,
     [switch]$NoCameraPermission,
+    [switch]$NoTwinReverse,
     [switch]$Stop,
     [switch]$Logcat
 )
@@ -158,6 +161,14 @@ if ($LASTEXITCODE -ne 0 -or $installOutput -notmatch 'Success') {
     throw "APK install failed (exit $LASTEXITCODE): $installOutput"
 }
 Write-Host "Installed: $installOutput"
+
+if (!$NoTwinReverse) {
+    $reverse = & $adb -s $serial reverse "tcp:$TwinPort" "tcp:$TwinPort" 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0 -or $reverse -match '(?i)error|exception') {
+        throw "ADB reverse for Twin Server port $TwinPort failed: $($reverse.Trim())"
+    }
+    Write-Host "ADB reverse: tablet tcp:$TwinPort -> host tcp:$TwinPort"
+}
 
 if (!$NoCameraPermission) {
     $grant = & $adb -s $serial shell pm grant $appId android.permission.CAMERA 2>&1 | Out-String

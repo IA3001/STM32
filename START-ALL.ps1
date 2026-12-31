@@ -102,7 +102,7 @@ try {
     }
 
     $androidRoot = Join-Path $repoRoot '2-HMI/android'
-    $androidParameters = @{}
+    $androidParameters = @{ TwinPort = 8000 }
     if ($AndroidSerial) { $androidParameters.Serial = $AndroidSerial }
     if ($AndroidSdkDir) { $androidParameters.SdkDir = $AndroidSdkDir }
     if ($NoCameraPermission) { $androidParameters.NoCameraPermission = $true }
