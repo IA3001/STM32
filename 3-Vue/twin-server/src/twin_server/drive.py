@@ -402,6 +402,43 @@ class DriveController:
             self.audit(operator, action, {"result": "failed", "error": error.code})
             raise
 
+    def execute_programmatic(self, action: str, **fields: Any) -> dict[str, Any]:
+        """Run a scheduled action through the active dispatcher lease.
+
+        Programmatic dispatch is deliberately tied to the lease already held by
+        the dispatcher panel. It cannot create a second lease or act on behalf
+        of a local driver, so changing from the drive tab to the dispatch tab
+        does not transfer control to an untracked background operator.
+        """
+        with self.state_lock:
+            lease = self.lease
+            if lease is None or lease.role != "dispatcher":
+                raise ApiError("CONFLICT", "请先取得大屏远程控制权")
+            operator = DriveOperator(
+                name=lease.operator[0],
+                role=lease.role,
+                token="programmatic",
+                panel=lease.operator[1],
+            )
+            body = {"action": action, **fields}
+            if action not in ("stop", "reclaim_local"):
+                body["lease_id"] = lease.lease_id
+        return self.execute(operator, body)
+
+    def programmatic_status(self) -> dict[str, Any]:
+        """Read the vehicle state while requiring an active dispatcher lease."""
+        with self.state_lock:
+            lease = self.lease
+            if lease is None or lease.role != "dispatcher":
+                raise ApiError("CONFLICT", "请先取得大屏远程控制权")
+            operator = DriveOperator(
+                name=lease.operator[0],
+                role=lease.role,
+                token="programmatic",
+                panel=lease.operator[1],
+            )
+        return self.read(operator)
+
     def lease_command(self, operator: DriveOperator, action: str, body: dict[str, Any]) -> dict[str, Any]:
         # Called under state_lock. Reserve before I/O so an overtaking pulse
         # always has a higher sequence than the in-flight renewal.

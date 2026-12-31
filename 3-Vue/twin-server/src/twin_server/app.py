@@ -111,11 +111,11 @@ def create_app(
                     pass
 
     app = FastAPI(title="SmartMine Co-Pilot Twin Server", version=VERSION, lifespan=lifespan)
-    service = Service(backend, clock, hub=hub)
+    drive = DriveController(config.drive, backend) if config.drive.enabled and isinstance(backend, LiveBackend) else None
+    service = Service(backend, clock, hub=hub, drive=drive)
     app.state.service = service
     app.state.clock = clock
     app.state.hub = hub
-    drive = DriveController(config.drive, backend) if config.drive.enabled and isinstance(backend, LiveBackend) else None
 
     @app.exception_handler(ApiError)
     async def handle_api_error(_: Request, error: ApiError):

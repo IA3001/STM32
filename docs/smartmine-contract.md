@@ -1142,6 +1142,16 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 
 mock 模式下 `SIM-02` 由服务端自动循环作业：派发后在 `TO_LOAD` 停 2 s、`LOADING` 停 3 s、`HAULING` 停 5 s、`DUMPING` 停 3 s，进入 `COMPLETED` 后 5 s 自动复位并重新派车。Vue 也可以对 `SIM-02` 派车或复位。
 
+live 模式下，`DEMO-01` 的 `HAUL` 任务在大屏已经取得调度控制权时由孪生服务执行程序化路线。派发前必须是调度员租约、车辆已停车、动力已锁定且没有安全联锁。服务复用该租约，不创建后台第二个控制权，按下列顺序通过 `SmartCockpit.DriveControl` 发送动作：
+
+1. `arm`，随后按服务 tick 周期（默认 250 ms）发送 `motion{throttle:30,steer:0,duration_ms:450}`，持续 5 s 到达装料阶段。
+2. 发送零速度脉冲和 `ActuatorAction{mode:"LOAD",alarm:false}`，进入 `LOADING`，停留 3 s。
+3. 发送 `ActuatorAction{mode:"IDLE",alarm:false}`，恢复连续前进 7 s 到达卸料阶段。
+4. 发送零速度脉冲和 `ActuatorAction{mode:"DUMP",alarm:false}`，进入 `DUMPING`，停留 3 s。
+5. 发送 `ActuatorAction{mode:"IDLE",alarm:false}`，执行安全停车锁定并进入 `COMPLETED`。
+
+每个运动脉冲都必须由车端控制回执确认。调度租约丢失、车端拒绝、回执超时或执行命令失败时，服务停止继续推进并把任务置为 `SAFETY_HOLD`。`INSPECT` 任务仍按时长管理，不自动驱动车辆。程序化路线使用固定时序，是在没有实时定位输入时的台架执行路径，现场验收仍需单独核对实际位置和动作。
+
 ## 8. 电子围栏与命中策略
 
 围栏由 Vue 的电子围栏判定模块计算，进出通过 [6.6](#66-围栏事件上报-post-apiv1truckstruck_idgeofence-events) 上报，服务端执行下表的策略。矿区里有三处半透明围栏：矿洞暗区、装卸作业平台和坡道限速区。装卸平台分成装料位 `LOAD_ZONE` 和卸料位 `DUMP_ZONE` 两个逻辑区，和状态图的写法一一对应。
