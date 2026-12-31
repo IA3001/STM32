@@ -314,11 +314,6 @@ internal class VisionController(
             virtualSource.selectLane(lane)
             virtualSource.reset()
         }
-        val source = sourceFor(kind)
-        if (source == null) {
-            sourceStatus = waitingStatus()
-            return
-        }
         sourceStatus = waitingStatus()
         val activeScenario = scenario
         val activeCapabilities = enabledScenarios
@@ -326,22 +321,53 @@ internal class VisionController(
         modelLoadState = if (activeCapabilities.isEmpty()) ModelLoadState.READY else ModelLoadState.LOADING
         val activeSampleIndex = sampleIndex
         loopJob = scope.launch {
-            withContext(workerDispatcher) {
-                if (workerScenario != activeScenario) {
-                    pipeline.selectScenario(activeScenario)
-                    workerScenario = activeScenario
+            var selectedSource: FrameSource? = null
+            try {
+                withContext(workerDispatcher) {
+                    if (workerScenario != activeScenario) {
+                        pipeline.selectScenario(activeScenario)
+                        workerScenario = activeScenario
+                    }
+                    pipeline.selectScenarios(activeCapabilities)
+                    pipeline.selectModelProfile(selectedModelProfile)
+                    pipeline.selectSource(null)
+                    pipeline.resetConfirmation()
+                    if (kind == VisionSourceKind.SAMPLE) sampleSource.selectIndex(activeSampleIndex)
+                    if (activeCapabilities.isNotEmpty()) {
+                        pipeline.preloadModels()
+                    }
                 }
-                pipeline.selectScenarios(activeCapabilities)
-                pipeline.selectModelProfile(selectedModelProfile)
-                pipeline.selectSource(source)
-                pipeline.resetConfirmation()
-                if (kind == VisionSourceKind.SAMPLE) sampleSource.selectIndex(activeSampleIndex)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                loading = false
+                modelLoadState = ModelLoadState.ERROR
+                modelError = when (error) {
+                    is com.miningtruck.experiment.hmi.vision.ModelLoadException -> error.message
+                    else -> "${modelProfile.displayName} 加载失败：${error.message ?: error.javaClass.simpleName}"
+                }
+                statusText = modelError
+                return@launch
             }
+            loading = false
+            modelLoadState = if (activeCapabilities.isEmpty()) ModelLoadState.READY else ModelLoadState.READY
             var windowStart = System.currentTimeMillis()
             var framesInWindow = 0
             var reportedEpoch: Long? = null
             var reportedSource: String? = null
             while (true) {
+                val source = sourceFor(kind)
+                if (source !== selectedSource) {
+                    withContext(workerDispatcher) {
+                        pipeline.selectSource(source)
+                    }
+                    selectedSource = source
+                }
+                if (source == null) {
+                    sourceStatus = waitingStatus()
+                    delay(if (kind == VisionSourceKind.SAMPLE) SAMPLE_INTERVAL_MS else CAMERA_POLL_MS)
+                    continue
+                }
                 val requestGeneration = cloud.configurationGeneration
                 val truckId = cloud.truckId
                 val outcome = try {
@@ -358,7 +384,10 @@ internal class VisionController(
                     Log.w(TAG, "视觉处理失败", error)
                     loading = false
                     modelLoadState = ModelLoadState.ERROR
-                    modelError = "${modelProfile.displayName} 加载/推理失败：${error.message ?: error.javaClass.simpleName}"
+                    modelError = when (error) {
+                        is com.miningtruck.experiment.hmi.vision.ModelLoadException -> error.message
+                        else -> "${modelProfile.displayName} 推理失败：${error.message ?: error.javaClass.simpleName}"
+                    }
                     statusText = modelError
                     null
                 }
