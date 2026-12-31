@@ -68,32 +68,36 @@ function Find-Adb([string]$sdk) {
     throw 'adb.exe was not found. Set ANDROID_HOME or ANDROID_SDK_ROOT, configure sdk.dir in local.properties, pass -SdkDir, or add platform-tools to PATH.'
 }
 
-function Get-AndroidDevice([string]$adbPath, [string]$wantedSerial) {
-    # ADB reports daemon startup on stderr even when device discovery succeeds.
-    $lines = & $adbPath devices
-    if ($LASTEXITCODE -ne 0) { throw "adb devices failed (exit $LASTEXITCODE)." }
-    $devices = @()
-    foreach ($line in $lines) {
-        if ($line -match '^([^\s]+)\s+(device|unauthorized|offline|authorizing|recovery|sideload)$') {
-            $devices += [pscustomobject]@{ Serial = $Matches[1]; State = $Matches[2] }
+function Get-AndroidDevice([string]$adbPath, [string]$wantedSerial, [int]$waitSeconds) {
+    $timer = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        # ADB reports daemon startup on stderr even when device discovery succeeds.
+        $lines = & $adbPath devices
+        if ($LASTEXITCODE -ne 0) { throw "adb devices failed (exit $LASTEXITCODE)." }
+        $devices = foreach ($line in $lines) {
+            if ($line -match '^([^\s]+)\s+(device|unauthorized|offline|authorizing|recovery|sideload)\s*$') {
+                [pscustomobject]@{ Serial = $Matches[1]; State = $Matches[2] }
+            }
         }
-    }
+        $ready = @($devices | Where-Object {
+            $_.State -eq 'device' -and (!$wantedSerial -or $_.Serial -eq $wantedSerial)
+        })
+        if ($ready.Count -eq 1) { return $ready[0] }
+        if ($ready.Count -gt 1) {
+            throw "Multiple ready Android devices: $($ready.Serial -join ', '). Re-run with -Serial <serial> (START-ALL.ps1: -AndroidSerial <serial>)."
+        }
+        if ($timer.Elapsed.TotalSeconds -ge $waitSeconds) { break }
+        Start-Sleep -Milliseconds 500
+    } while ($true)
+
     if ($wantedSerial) {
         $matched = $devices | Where-Object { $_.Serial -eq $wantedSerial } | Select-Object -First 1
         if (!$matched) { throw "Device $wantedSerial was not found. Connected: $($devices.Serial -join ', ')" }
-        if ($matched.State -ne 'device') { throw "Device $wantedSerial is $($matched.State); unlock the tablet or accept the USB debugging prompt." }
-        return $matched
+        throw "Device $wantedSerial is $($matched.State); unlock the tablet or accept the USB debugging prompt."
     }
-    $ready = @($devices | Where-Object { $_.State -eq 'device' })
-    if ($ready.Count -eq 0) {
-        $states = $devices | ForEach-Object { "$($_.Serial) ($($_.State))" }
-        if ($states) { throw "No ready Android device. Found: $($states -join ', '); unlock the tablet or accept USB debugging." }
-        throw 'No Android device connected. Enable USB debugging and connect the tablet.'
-    }
-    if ($ready.Count -gt 1) {
-        throw "Multiple Android devices connected: $($ready.Serial -join ', '). Re-run with -Serial <serial>."
-    }
-    return $ready[0]
+    $states = $devices | ForEach-Object { "$($_.Serial) ($($_.State))" }
+    if ($states) { throw "No ready Android device. Found: $($states -join ', '); unlock the tablet or accept USB debugging." }
+    throw 'No Android device connected. Enable USB debugging and connect the tablet.'
 }
 
 $sdk = Find-AndroidSdk $SdkDir
@@ -104,7 +108,31 @@ if ($sdk) {
 }
 $adb = Find-Adb $sdk
 Write-Host "adb: $adb"
-$device = Get-AndroidDevice $adb $Serial
+$deploy = !$Stop -and !$Logcat
+if ($deploy -and !$SkipBuild) {
+    if (!$sdk) {
+        throw 'Android SDK was not found. Set ANDROID_HOME/ANDROID_SDK_ROOT, configure sdk.dir in local.properties, or pass -SdkDir <path>.'
+    }
+    if (!(Test-Path -LiteralPath $gradlew -PathType Leaf)) { throw "Gradle wrapper not found: $gradlew" }
+    Push-Location $root
+    try {
+        Write-Host 'Building Debug APK...'
+        & cmd.exe /c ('"{0}" :app:assembleDebug' -f $gradlew)
+        if ($LASTEXITCODE -ne 0) { throw "Gradle build failed (exit $LASTEXITCODE)." }
+    } finally {
+        Pop-Location
+    }
+}
+$deviceWaitSeconds = 0
+if ($deploy) {
+    if (!(Test-Path -LiteralPath $apk -PathType Leaf)) {
+        throw "Debug APK not found: $apk. Run without -SkipBuild or build the app first."
+    }
+    $apkInfo = Get-Item -LiteralPath $apk
+    Write-Host "APK: $($apkInfo.FullName) ($($apkInfo.Length) bytes)"
+    $deviceWaitSeconds = 5
+}
+$device = Get-AndroidDevice $adb $Serial $deviceWaitSeconds
 $serial = $device.Serial
 Write-Host "Device: $serial ($($device.State))"
 
@@ -125,31 +153,6 @@ if ($Logcat) {
         throw "adb logcat failed (exit $LASTEXITCODE)."
     }
     exit 0
-}
-
-if (!$SkipBuild) {
-    if (!$sdk) {
-        throw 'Android SDK was not found. Set ANDROID_HOME/ANDROID_SDK_ROOT, configure sdk.dir in local.properties, or pass -SdkDir <path>.'
-    }
-    if (!(Test-Path -LiteralPath $gradlew -PathType Leaf)) { throw "Gradle wrapper not found: $gradlew" }
-    Push-Location $root
-    try {
-        Write-Host 'Building Debug APK...'
-        & cmd.exe /c ('"{0}" :app:assembleDebug' -f $gradlew)
-        if ($LASTEXITCODE -ne 0) { throw "Gradle build failed (exit $LASTEXITCODE)." }
-    } finally {
-        Pop-Location
-    }
-}
-if (!(Test-Path -LiteralPath $apk -PathType Leaf)) {
-    throw "Debug APK not found: $apk. Run without -SkipBuild or build the app first."
-}
-$apkInfo = Get-Item -LiteralPath $apk
-Write-Host "APK: $($apkInfo.FullName) ($($apkInfo.Length) bytes)"
-
-$state = (& $adb -s $serial get-state 2>&1 | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or $state -ne 'device') {
-    throw "Android device is not ready. adb get-state returned: $state"
 }
 
 $model = (& $adb -s $serial shell getprop ro.product.model 2>&1 | Out-String).Trim()
