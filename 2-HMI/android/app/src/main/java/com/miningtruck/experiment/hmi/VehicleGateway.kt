@@ -17,7 +17,7 @@ internal data class PanelCommandResult(
     val manualMuteFailed: Boolean = false,
 )
 
-// 只有控制页的「解除告警」需要同时撤销手动蜂鸣，单条车端指令仍各自独立。
+// 控制页的「彻底解除告警」先清除 ALARM/SafetyHold，再关闭独立的手动蜂鸣请求。
 internal fun VehicleGateway.sendPanelCommand(command: VehicleCommand): PanelCommandResult {
     val result = send(command)
     if (command !is VehicleCommand.ActuatorAction || command.mode != ActuatorMode.IDLE || command.alarm ||
@@ -25,5 +25,8 @@ internal fun VehicleGateway.sendPanelCommand(command: VehicleCommand): PanelComm
     ) return PanelCommandResult(result)
 
     val mute = send(VehicleCommand.BuzzerControl(false))
-    return PanelCommandResult(mute, mute !is GatewayResult.Success || mute.value != CommandReceipt.Confirmed)
+    return PanelCommandResult(
+        receipt = result,
+        manualMuteFailed = mute !is GatewayResult.Success || mute.value != CommandReceipt.Confirmed,
+    )
 }

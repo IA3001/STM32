@@ -43,7 +43,7 @@ class VehicleCommandTest {
         calls.clear()
         val partial = gateway.sendPanelCommand(clear)
         assertEquals(true, partial.manualMuteFailed)
-        assertEquals(GatewayResult.Success(CommandReceipt.Timeout), partial.receipt)
+        assertEquals(GatewayResult.Success(CommandReceipt.Confirmed), partial.receipt)
         assertEquals(listOf(clear, VehicleCommand.BuzzerControl(false)), calls)
     }
 

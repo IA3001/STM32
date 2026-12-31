@@ -107,5 +107,8 @@ class SampleVehicleGatewayTest {
         assertEquals(ActuatorMode.ALARM, currentTelemetry().actuatorMode)
         assertEquals(CommandReceipt.Confirmed, send(VehicleCommand.ActuatorAction(ActuatorMode.IDLE, false)))
         assertEquals(false, currentTelemetry().buzzerActive)
+        assertEquals(false, currentTelemetry().buzzerAlarmActive)
+        assertEquals(false, currentTelemetry().safetyHold)
+        assertEquals(ActuatorMode.IDLE, currentTelemetry().actuatorMode)
     }
 }

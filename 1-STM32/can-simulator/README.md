@@ -84,7 +84,7 @@ uv run --locked python -E src/can_tool.py serve
 
 ### 单独启停蜂鸣器
 
-点「开启蜂鸣器」提交一次手动鸣响请求，STM32 循环响 200 毫秒、停 300 毫秒。点「关闭蜂鸣器」清除手动请求。车辆处于 `ALARM` 与安全联锁时，关闭入口还会静音告警输出，但不会解除联锁，页面显示「告警已静音」，仍需原安全流程解除。虚拟设备显示模拟状态，真实设备显示上次 STM32 回读及报文的执行结果。
+点「开启蜂鸣器」提交一次手动鸣响请求，STM32 循环响 200 毫秒、停 300 毫秒。点「关闭蜂鸣器」清除手动请求。车辆处于 `ALARM` 与安全联锁时，关闭入口还会静音告警输出，但不会解除联锁，页面显示「告警已静音」。必须使用「彻底解除告警」发送 `ActuatorAction{mode:"IDLE",alarm:false}`，才能清除告警和安全联锁。虚拟设备显示模拟状态，真实设备显示上次 STM32 回读及报文的执行结果。
 
 - 在本目录运行 `uv run --locked python -E src/can_tool.py buzzer on` 或 `uv run --locked python -E src/can_tool.py buzzer off`。真实设备按现有方式添加 `--mode hardware`、DLL 配置和自动检测所得的 `--verify-port`。
 - 网页通过同源 `POST /api/can/buzzer` 提交 `{"mode":"virtual","enabled":true}`。关闭时传 `false`，真实设备使用 `hardware`。
