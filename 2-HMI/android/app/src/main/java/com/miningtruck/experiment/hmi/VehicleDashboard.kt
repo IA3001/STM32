@@ -609,6 +609,11 @@ private fun CameraPreview(
             AndroidView(
                 factory = { ctx ->
                     PreviewView(ctx).also { previewView ->
+                        // Compose 会在视觉状态变化时重新测量预览容器。性能模式使用
+                        // SurfaceView，在平板上会留下已放弃的 BufferQueue，导致 CameraX
+                        // 预览被关闭而 ImageAnalysis 再也收不到帧。TextureView 兼容模式
+                        // 可以跨这些测量变化保持同一个预览面。
+                        previewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                         previewView.scaleType = PreviewView.ScaleType.FIT_CENTER
                         vision.attachCamera(lifecycleOwner, previewView)
                     }

@@ -49,6 +49,12 @@ private data class ScenarioFrameResult(
     val ttcVoice: String?,
 )
 
+/** 模型会话初始化失败时保留具体资产，供车机界面显示可操作的错误原因。 */
+internal class ModelLoadException(
+    val asset: String,
+    cause: Throwable,
+) : IllegalStateException("初始化 ONNX 会话失败 [$asset]：${cause.message ?: cause.javaClass.simpleName}", cause)
+
 /** 多能力视觉流水线：每个启用能力独立使用统一 baseline 模型、场景规则与防抖状态。 */
 internal class VisionPipeline(
     private val sessionFactory: (modelAsset: String) -> YoloSession,
@@ -87,7 +93,23 @@ internal class VisionPipeline(
         source?.selectScenario(next)
     }
 
-    private fun session(name: String): YoloSession = sessions.getOrPut(name) { sessionFactory(name) }
+    private fun session(name: String): YoloSession = sessions.getOrPut(name) {
+        runCatching { sessionFactory(name) }
+            .getOrElse { error -> throw ModelLoadException(name, error) }
+    }
+
+    /**
+     * 在进入帧循环前创建当前能力和模型组需要的所有 ONNX 会话。
+     * 这样来源暂时没有首帧时，界面仍能区分“模型已就绪”和“相机/孪生画面等待中”。
+     */
+    fun preloadModels(): List<String> {
+        val assets = enabledScenarios
+            .sortedBy { it.ordinal }
+            .flatMap { modelProfile.modelsFor(it).map(ModelSpec::asset) }
+            .distinct()
+        assets.forEach { session(it) }
+        return assets
+    }
 
     fun resetConfirmation() {
         debouncers.clear()
