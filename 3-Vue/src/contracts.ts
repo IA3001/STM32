@@ -140,6 +140,12 @@ export interface Truck {
   device_id: string | null
   online: boolean
   telemetry: TelemetryValues
+  program_motion?: {
+    left: number
+    right: number
+    armed: boolean
+    safetyHold: boolean
+  } | null
   telemetry_source: TelemetrySource
   policy: EdgePolicy
   zones: ZoneId[]

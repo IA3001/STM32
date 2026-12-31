@@ -96,3 +96,23 @@ def test_live_haul_requires_the_dispatcher_lease():
         assert "远程控制权" in error.message
     else:
         raise AssertionError("dispatch must require an active dispatcher lease")
+
+
+def test_live_haul_latches_speed_and_renews_without_replaying_motion():
+    clock = FakeClock()
+    backend = MockBackend()
+    backend.mode = "live"
+    drive = FakeDrive()
+    service = Service(backend, clock, drive=drive)
+
+    task = service.dispatch("DEMO-01", "HAUL", None)
+    for _ in range(20):
+        clock.advance(0.25)
+        service.tick()
+
+    motions = [fields for action, fields in drive.calls if action == "motion"]
+    renewals = [action for action, _ in drive.calls if action == "renew"]
+    assert motions == [{"throttle": 30, "steer": 0}, {"throttle": 0, "steer": 0}]
+    assert len(renewals) >= 4
+    assert all("duration_ms" not in fields for fields in motions)
+    assert service.get_task(task["task_id"])["status"] == "LOADING"

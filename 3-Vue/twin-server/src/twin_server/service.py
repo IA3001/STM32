@@ -28,9 +28,8 @@ PROGRAM_TO_LOAD_S = 5.0
 PROGRAM_LOADING_S = 3.0
 PROGRAM_HAULING_S = 7.0
 PROGRAM_DUMPING_S = 3.0
-PROGRAM_MOTION_INTERVAL_S = 0.2
 PROGRAM_THROTTLE = 30
-PROGRAM_MOTION_DURATION_MS = 450
+PROGRAM_LEASE_RENEW_INTERVAL_S = 1.0
 
 
 def require_truck(truck_id: object) -> str:
@@ -167,7 +166,15 @@ class TelemetrySample:
 @dataclass
 class ProgramState:
     stage_started_at: datetime
-    last_motion_at: datetime | None = None
+    target: tuple[int, int] | None = None
+    last_renew_at: datetime | None = None
+
+
+def _wheel_outputs(throttle: int, steer: int) -> tuple[int, int]:
+    return (
+        max(-100, min(100, throttle - steer)),
+        max(-100, min(100, throttle + steer)),
+    )
 
 
 class Service:
@@ -239,10 +246,10 @@ class Service:
             task = self._dispatch_locked(truck_id, task_type, duration_s, event=event, now=now)
             if self._uses_live_program(truck_id, task_type):
                 task_obj = self.find_task(task["task_id"])
-                self._programs[task_obj.task_id] = ProgramState(now)
+                self._programs[task_obj.task_id] = ProgramState(now, last_renew_at=now)
                 try:
                     self.drive.execute_programmatic("arm")
-                    self._send_program_motion_locked(task_obj, now)
+                    self._send_program_motion_locked(task_obj)
                 except ApiError:
                     self._fail_program_locked(task_obj, "program start failed", now)
                     raise
@@ -260,25 +267,36 @@ class Service:
         if state.get("MotorArmed") or state.get("left") or state.get("right"):
             raise ApiError("CONFLICT", "开始任务前车辆必须停车并锁定")
 
-    def _send_program_motion_locked(self, task: Task, now: datetime) -> None:
+    def _send_program_motion_locked(self, task: Task) -> None:
+        self._set_program_motion_locked(task, PROGRAM_THROTTLE, 0)
+
+    def _set_program_motion_locked(self, task: Task, throttle: int, steer: int) -> None:
         program = self._programs.get(task.task_id)
         if program is None or self.drive is None:
             return
-        if program.last_motion_at is not None and (now - program.last_motion_at).total_seconds() < PROGRAM_MOTION_INTERVAL_S:
+        target = (throttle, steer)
+        if program.target == target:
             return
         self.drive.execute_programmatic(
             "motion",
-            throttle=PROGRAM_THROTTLE,
-            steer=0,
-            duration_ms=PROGRAM_MOTION_DURATION_MS,
+            throttle=throttle,
+            steer=steer,
         )
-        program.last_motion_at = now
+        program.target = target
 
-    def _stop_program_motion_locked(self) -> None:
-        if self.drive is not None:
-            self.drive.execute_programmatic(
-                "motion", throttle=0, steer=0, duration_ms=PROGRAM_MOTION_DURATION_MS
-            )
+    def _renew_program_lease_locked(self, task: Task, now: datetime) -> None:
+        program = self._programs.get(task.task_id)
+        if program is None or self.drive is None:
+            return
+        if program.last_renew_at is not None and (
+            now - program.last_renew_at
+        ).total_seconds() < PROGRAM_LEASE_RENEW_INTERVAL_S:
+            return
+        self.drive.execute_programmatic("renew")
+        program.last_renew_at = now
+
+    def _stop_program_motion_locked(self, task: Task) -> None:
+        self._set_program_motion_locked(task, 0, 0)
 
     def _program_actuator_locked(self, truck: TruckState, mode: str, now: datetime) -> None:
         outcome = self._run_command(truck, "ActuatorAction", {"mode": mode, "alarm": False}, now)
@@ -308,30 +326,28 @@ class Service:
                 continue
             truck = self.trucks[task.truck_id]
             try:
+                self._renew_program_lease_locked(task, now)
                 if task.status == "TO_LOAD":
-                    self._send_program_motion_locked(task, now)
+                    self._send_program_motion_locked(task)
                     if (now - program.stage_started_at).total_seconds() >= PROGRAM_TO_LOAD_S:
-                        self._stop_program_motion_locked()
+                        self._stop_program_motion_locked(task)
                         self._program_actuator_locked(truck, "LOAD", now)
                         self._append_status(task, "LOADING", "programmatic enter LOAD_ZONE", now)
                         program.stage_started_at = now
-                        program.last_motion_at = None
                 elif task.status == "LOADING":
                     if (now - program.stage_started_at).total_seconds() >= PROGRAM_LOADING_S:
                         self._program_actuator_locked(truck, "IDLE", now)
                         self._append_status(task, "HAULING", "programmatic loading done", now)
                         program.stage_started_at = now
-                        program.last_motion_at = None
                     else:
                         return
                 elif task.status == "HAULING":
-                    self._send_program_motion_locked(task, now)
+                    self._send_program_motion_locked(task)
                     if (now - program.stage_started_at).total_seconds() >= PROGRAM_HAULING_S:
-                        self._stop_program_motion_locked()
+                        self._stop_program_motion_locked(task)
                         self._program_actuator_locked(truck, "DUMP", now)
                         self._append_status(task, "DUMPING", "programmatic enter DUMP_ZONE", now)
                         program.stage_started_at = now
-                        program.last_motion_at = None
                 elif task.status == "DUMPING":
                     if (now - program.stage_started_at).total_seconds() >= PROGRAM_DUMPING_S:
                         self._program_actuator_locked(truck, "IDLE", now)
@@ -412,7 +428,7 @@ class Service:
             if task.status != "IDLE":
                 if task.task_id in self._programs:
                     try:
-                        self._stop_program_motion_locked()
+                        self._stop_program_motion_locked(task)
                         if self.drive is not None:
                             self.drive.execute_programmatic("stop")
                     except ApiError:
@@ -744,6 +760,22 @@ class Service:
                 if (now - truck.tablet.last_heartbeat_at).total_seconds() > TABLET_TIMEOUT_S:
                     truck.tablet.online = False
 
+    def _program_motion_locked(self, truck_id: str) -> dict[str, Any] | None:
+        truck = self.trucks[truck_id]
+        task = truck.task
+        if task is None:
+            return None
+        program = self._programs.get(task.task_id)
+        if program is None or program.target is None:
+            return None
+        left, right = _wheel_outputs(*program.target)
+        return {
+            "left": left,
+            "right": right,
+            "armed": True,
+            "safetyHold": False,
+        }
+
     def truck_snapshot(self, truck_id: str, snapshot: Any) -> dict[str, Any]:
         truck = self.trucks[truck_id]
         if snapshot.age_ms is not None:
@@ -759,6 +791,7 @@ class Service:
             "device_id": self.backend.device_id_for(truck_id),
             "online": snapshot.online,
             "telemetry": snapshot.values,
+            "program_motion": self._program_motion_locked(truck_id),
             "telemetry_source": {
                 "kind": snapshot.source,
                 "observed_at": format_iso(snapshot.observed_at),

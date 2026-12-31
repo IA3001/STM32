@@ -75,6 +75,7 @@ const unmappedAlert = ref(false)
 let reportQueue = Promise.resolve()
 let fenceEpoch = new AbortController()
 let fenceInFlight = false
+let programMotionActive = false
 const demo = computed(() => dispatch.value.trucks.find((truck) => truck.truck_id === 'DEMO-01'))
 const target = computed(() => dispatch.value.trucks.find((truck) => truck.truck_id === selected.value))
 
@@ -216,6 +217,14 @@ const session = createTwinSession({
     const isMock = canReportFence(next)
     if (wasMock !== isMock) cancelFenceReports()
     viewport?.setFleet(next.trucks, connection(next))
+    const programMotion = next.trucks.find((truck) => truck.truck_id === 'DEMO-01')?.program_motion
+    if (programMotion) {
+      programMotionActive = true
+      viewport?.setLiveMotion(programMotion)
+    } else if (programMotionActive) {
+      programMotionActive = false
+      viewport?.setLiveMotion(null)
+    }
     if (isMock && !wasMock) {
       const position = viewport?.position()
       const remote = demo.value?.zones ?? []
@@ -246,6 +255,7 @@ function leave() {
 }
 
 function updateLiveMotion(motion: LiveWheelMotion & { armed: boolean; safetyHold: boolean }) {
+  programMotionActive = false
   viewport?.setLiveMotion(motion)
 }
 
