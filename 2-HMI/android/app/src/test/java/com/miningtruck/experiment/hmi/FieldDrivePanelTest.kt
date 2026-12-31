@@ -60,4 +60,19 @@ class FieldDrivePanelTest {
             handoffPlaceholder(state(requestId = null, status = "parking_unconfirmed"), pendingStop = true),
         )
     }
+
+    @Test
+    fun `本平板持有租约时不应遮住解锁动力入口`() {
+        assertNull(handoffPlaceholder(state(requestId = null), pendingStop = false))
+    }
+
+    @Test
+    fun `现场驾驶员没有租约时才显示等待大屏接管`() {
+        val withoutLease = state(requestId = null).copy(leaseId = null)
+
+        assertEquals(
+            "等待大屏发起接管",
+            handoffPlaceholder(withoutLease, pendingStop = false),
+        )
+    }
 }

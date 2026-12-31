@@ -465,7 +465,7 @@ internal fun handoffRequest(state: DriveReadback?, pendingStop: Boolean): Handof
 internal fun handoffPlaceholder(state: DriveReadback?, pendingStop: Boolean): String? = when {
     state?.role != "local" -> null
     pendingStop -> "交接入口：等待车端确认停车"
-    state.owner == "local" -> "等待大屏发起接管"
+    state.owner == "local" && state.leaseId == null -> "等待大屏发起接管"
     else -> null
 }
 
