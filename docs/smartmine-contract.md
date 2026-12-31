@@ -995,7 +995,7 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 | `truck_id` | string | 是 | `DEMO-01` 或 `SIM-02` |
 | `task_type` | enum | 是 | `HAUL` 运石，走完整循环；`INSPECT` 巡检，直接进入巡航 |
 | `duration_s` | int | 否 | 仅 `INSPECT` 使用，巡检时长，10..3600，默认 60 |
-| `objective` | object | 否 | 地图目标序列。`stops` 为非空数组，每项包含 `zone`（`LOAD_ZONE` 或 `DUMP_ZONE`）、`action`（`LOAD`、`DUMP` 或 `IDLE`）和可选 `dwell_s`。省略时 `HAUL` 使用装料位到卸料位的默认目标 |
+| `objective` | object | 否 | 地图目标序列。`stops` 为非空数组，每项包含 `zone`（`LOAD_ZONE`、`DARK_ZONE`、`RAMP_ZONE` 或 `DUMP_ZONE`）、`action`（`LOAD`、`DUMP` 或 `IDLE`）和可选 `dwell_s`。省略时 `HAUL` 使用 `LOAD_ZONE → DARK_ZONE → RAMP_ZONE → DUMP_ZONE` 的完整循环 |
 
 派车不会解锁动力，也不会向车端下发命令。该车已有未结束的任务（含 `SAFETY_HOLD`）时返回 409 `CONFLICT`。
 
@@ -1043,7 +1043,7 @@ live 模式下 DEMO-01 的 `telemetry_source` 是：
 
 ### 6.13 安全解除 `POST /api/v1/tasks/{task_id}/release`
 
-安全员确认后调用。先按当前围栏重算策略；如有变化，必须等 `EdgePolicy` 已确认。然后下发 `ActuatorAction{mode:"IDLE",alarm:false}` 解除车端联锁，收到符合 [2.3](#23-命令公共规则) 的设备确认回执（Mock 本地执行成功）后，任务才回到 `held_from` 记录的阶段，没有可恢复的阶段时回到 `IDLE`；不会重新解锁动力。回执未确认、设备拒绝或上游失败时，任务仍处于 `SAFETY_HOLD`，并返回 [第 11 节](#11-错误码表) 的对应错误。任务不在 `SAFETY_HOLD` 时返回 409 `CONFLICT`。
+安全员确认后调用。先按当前围栏重算策略；如有变化，必须等 `EdgePolicy` 已确认。然后下发 `ActuatorAction{mode:"IDLE",alarm:false}` 解除车端联锁，收到符合 [2.3](#23-命令公共规则) 的设备确认回执（Mock 本地执行成功）后，任务才回到 `held_from` 记录的阶段，没有可恢复的阶段时回到 `IDLE`。正在执行的 live `HAUL` 程序会保留路线、waypoint 和当前位姿，重新取得原调度员的控制租约、解锁动力，并从保存的路线阶段继续执行。回执未确认、设备拒绝或上游失败时，任务仍处于 `SAFETY_HOLD`，并返回 [第 11 节](#11-错误码表) 的对应错误。任务不在 `SAFETY_HOLD` 时返回 409 `CONFLICT`。
 
 ```json
 {"operator":"safety-01","note":"已确认装卸区无人滞留"}
@@ -1112,7 +1112,7 @@ mock 模式下 `command_id` 为 `null`，命令作用到模拟车辆：
 | HAULING | 巡检任务的 `duration_s` 到时 | COMPLETED | 只适用于巡检 |
 | TO_LOAD、LOADING、HAULING、DUMPING | 收到 HIGH 或 CRITICAL 的 DetectionEvent | SAFETY_HOLD | 记录 `held_from`，下发锁死与告警 |
 | TO_LOAD、LOADING、HAULING、DUMPING | 控制代理下发 `CarEnable{armed:false}`（急停） | SAFETY_HOLD | 同上 |
-| SAFETY_HOLD | release（安全员确认） | `held_from`，没有则 IDLE | 需要变更时先确认围栏策略，再确认清除回执；失败保持 SAFETY_HOLD |
+| SAFETY_HOLD | release（安全员确认） | `held_from`，没有则 IDLE | 需要变更时先确认围栏策略，再确认清除回执；live 运石程序恢复保存的路线、调度租约和动力；失败保持 SAFETY_HOLD |
 | IDLE、TO_LOAD、LOADING、HAULING、DUMPING、COMPLETED | reset | IDLE | 结束当前任务 |
 | SAFETY_HOLD | reset | 拒绝，409 CONFLICT | 必须先 release |
 | IDLE、COMPLETED、没有任务 | 收到 HIGH 或 CRITICAL 的 DetectionEvent | 不变 | 仍下发锁死与告警，另记录并广播告警 |
@@ -1146,7 +1146,7 @@ mock 模式下 `SIM-02` 由服务端自动循环作业：派发后在 `TO_LOAD` 
 
 live 模式下，`DEMO-01` 的 `HAUL` 任务在大屏已经取得调度控制权时由孪生服务执行程序化路线。派发前必须是调度员租约、车辆已停车、动力已锁定且没有安全联锁。服务复用该租约，不创建后台第二个控制权。任务目标中的每个 stop 都会先在矿区道路图上计算最短可达路线，车辆按 waypoint 推进，接近路口时先用差速轮原地调整航向，达到 90 度转向后再进入下一条道路。到达目标坐标后才执行对应 `ActuatorAction` 和停留时间，停留结束再规划下一个目标。
 
-运动命令省略 `duration_ms`，只有目标速度或转向变化时才发送新的锁存命令。服务每 1 s 发送一次 `renew` 续租控制权。车队快照的 `program_motion.route` 带回目标、当前 waypoint、剩余路程、当前位姿和转弯阶段，Vue 直接用该位姿更新地图车辆，避免前端再次积分造成漂移。每个运动命令都必须由车端控制回执确认。调度租约丢失、车端拒绝、回执超时或执行命令失败时，服务停止继续推进并把任务置为 `SAFETY_HOLD`。`INSPECT` 任务仍按时长管理，不自动驱动车辆。
+运动命令省略 `duration_ms`，只有目标速度或转向变化时才发送新的锁存命令。服务每 1 s 发送一次 `renew` 续租控制权。车队快照的 `program_motion.route` 带回任务、目标、当前 waypoint、剩余路程、规划位姿、转弯阶段和当前限速。规划位姿只作为 Vue 的初始锚点，地图车辆随后按连续的左右轮输出本地积分，因此 websocket 更新不会把模型瞬移到新的坐标。每个运动命令都必须由车端控制回执确认。一次短暂的控制操作竞争只会在下一 tick 重试，不能把任务置为 `SAFETY_HOLD`。调度租约丢失、车端拒绝、回执超时或持续执行失败时，服务停止继续推进并把任务置为 `SAFETY_HOLD`，同时保留路线阶段和位姿供安全解除后恢复。`INSPECT` 任务仍按时长管理，不自动驱动车辆。
 
 ## 8. 电子围栏与命中策略
 

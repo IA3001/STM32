@@ -44,7 +44,11 @@ export interface DispatchTaskInput {
   task_type: TaskType
   duration_s?: number
   objective?: {
-    stops: Array<{ zone: 'LOAD_ZONE' | 'DUMP_ZONE'; action: 'LOAD' | 'DUMP' | 'IDLE'; dwell_s?: number }>
+    stops: Array<{
+      zone: 'LOAD_ZONE' | 'DARK_ZONE' | 'RAMP_ZONE' | 'DUMP_ZONE'
+      action: 'LOAD' | 'DUMP' | 'IDLE'
+      dwell_s?: number
+    }>
   }
 }
 

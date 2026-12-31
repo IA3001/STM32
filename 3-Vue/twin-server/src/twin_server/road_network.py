@@ -39,6 +39,11 @@ class RoutePose:
 # 这些节点是矿区实际道路中心线的拓扑，不是车辆动作脚本。
 ROAD_NODES: dict[str, RoadPoint] = {
     "WEST_NORTH": RoadPoint(0.0, 8.5),
+    # The north road is split at the two semantic zones so a route can be
+    # required to pass through the ramp and tunnel instead of cutting across
+    # the scene as a straight line.
+    "RAMP_ZONE": RoadPoint(7.25, 8.5),
+    "DARK_ZONE": RoadPoint(19.5, 8.5),
     "EAST_NORTH": RoadPoint(29.8, 8.5),
     "EAST_SOUTH": RoadPoint(29.8, -11.0),
     "WEST_SOUTH": RoadPoint(0.0, -11.0),
@@ -47,7 +52,9 @@ ROAD_NODES: dict[str, RoadPoint] = {
 }
 
 ROAD_EDGES: tuple[tuple[str, str], ...] = (
-    ("WEST_NORTH", "EAST_NORTH"),
+    ("WEST_NORTH", "RAMP_ZONE"),
+    ("RAMP_ZONE", "DARK_ZONE"),
+    ("DARK_ZONE", "EAST_NORTH"),
     ("EAST_NORTH", "EAST_SOUTH"),
     ("EAST_SOUTH", "LOAD_ZONE"),
     ("LOAD_ZONE", "DUMP_ZONE"),
@@ -58,6 +65,8 @@ ROAD_EDGES: tuple[tuple[str, str], ...] = (
 GOAL_POINTS = {
     "LOAD_ZONE": ROAD_NODES["LOAD_ZONE"],
     "DUMP_ZONE": ROAD_NODES["DUMP_ZONE"],
+    "RAMP_ZONE": ROAD_NODES["RAMP_ZONE"],
+    "DARK_ZONE": ROAD_NODES["DARK_ZONE"],
 }
 
 # 与 mine.ts 中 DEMO-01 的初始 rotation.y=0 一致，车头朝局部 -Z。
@@ -66,6 +75,14 @@ ROUTE_SPEED_MPS = 4.0
 TURN_RATE_RAD_S = 1.2
 ARRIVAL_EPSILON_M = 0.55
 HEADING_EPSILON_RAD = math.radians(8)
+RAMP_ZONE_BOUNDS = (4.0, 10.5, 5.4, 11.6)
+
+
+def speed_limit_pct_at(point: RoadPoint) -> int:
+    min_x, max_x, min_z, max_z = RAMP_ZONE_BOUNDS
+    if min_x <= point.x < max_x and min_z <= point.z < max_z:
+        return 40
+    return 100
 
 
 def _distance(a: RoadPoint, b: RoadPoint) -> float:
@@ -169,12 +186,10 @@ def step_route(
         distance = math.hypot(target.x - current.x, target.z - current.z)
         if distance <= ARRIVAL_EPSILON_M:
             index += 1
-            next_heading = (
-                _heading_to(target, route.points[index])
-                if index < len(route.points)
-                else current.heading
-            )
-            current = RoutePose(target.x, target.z, next_heading)
+            # Keep the incoming heading continuous. The next segment emits
+            # a zero-throttle differential-turn command instead of changing
+            # the vehicle orientation instantaneously at the waypoint.
+            current = RoutePose(target.x, target.z, current.heading)
             continue
         throttle_cmd, steer_cmd, turning = route_command(current, target, throttle)
         command = (throttle_cmd, steer_cmd)
@@ -190,12 +205,9 @@ def step_route(
         travel = ROUTE_SPEED_MPS * average * remaining_dt
         if travel >= distance:
             index += 1
-            next_heading = (
-                _heading_to(target, route.points[index])
-                if index < len(route.points)
-                else current.heading
-            )
-            current = RoutePose(target.x, target.z, next_heading)
+            # Arriving at a corner changes position only. Heading is aligned
+            # by the following in-place turn command.
+            current = RoutePose(target.x, target.z, current.heading)
             remaining_dt -= distance / max(ROUTE_SPEED_MPS * max(average, 0.01), 0.01)
             continue
         current = RoutePose(

@@ -120,7 +120,7 @@ function release() {
   if (active?.status === 'SAFETY_HOLD') {
     void run(async () => {
       const released = await props.api.releaseTask(active.task_id)
-      return `任务已恢复至 ${released.status}，请核对车端安全锁读数`
+      return `任务已恢复至 ${released.status}，已从保存的路线阶段继续执行`
     })
   } else if (selected.value === 'DEMO-01') {
     control('ActuatorAction', { mode: 'IDLE', alarm: false })

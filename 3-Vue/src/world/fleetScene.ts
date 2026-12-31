@@ -2,7 +2,7 @@ import type { GeofenceEventRequest, TimelineEntry, Truck, TruckId, ZoneId } from
 import { createTruckAgent } from './agent'
 import { approachPose, CRUISE_BASE_SPEED, CruiseController, instructionForTask, type CruisePose } from './cruise'
 import type { DriveSource, MineConnection } from './driving'
-import { stepLivePose, type LiveDriveMotion } from './liveDrive'
+import { ProgramPoseTracker, stepLivePose, type LiveDriveMotion } from './liveDrive'
 import { zoneSpeedLimitPct, zonesAt } from './geofence'
 import type { createMine } from './mine'
 import { createAlertMarker } from './sceneOverlay'
@@ -41,6 +41,7 @@ export function createFleetScene(
   let lastStatus = ''
   let selectedAlert: string | null = null
   let liveMotion: LiveDriveMotion | null = null
+  const programPose = new ProgramPoseTracker()
   const markers = new Map<string, ReturnType<typeof createAlertMarker>>()
 
   function speedLimitPct(id: TruckId) {
@@ -54,7 +55,10 @@ export function createFleetScene(
       connection = next
       demoData = trucks.find((entry) => entry.truck_id === 'DEMO-01')
       simData = trucks.find((entry) => entry.truck_id === 'SIM-02')
-      if (next !== 'live') liveMotion = null
+      if (next !== 'live') {
+        liveMotion = null
+        programPose.reset()
+      }
       if (next === 'live' && !demoData) liveMotion = null
       if ((next === 'mock' || next === 'live') && demoData) {
         held = demoData.task?.status === 'SAFETY_HOLD' || demoData.telemetry.SafetyHold === true
@@ -63,6 +67,7 @@ export function createFleetScene(
     },
     setLiveMotion(next: LiveDriveMotion | null) {
       liveMotion = connection === 'live' ? next : null
+      if (liveMotion?.route) programPose.ensure(liveMotion.route.pose, liveMotion.route.task_id)
     },
     position() { return { ...readPose(), y: truck.position.y } },
     speedLimitPct,
@@ -73,10 +78,11 @@ export function createFleetScene(
         liveMotion?.armed === true && liveMotion.safetyHold === false &&
         (liveMotion.left !== 0 || liveMotion.right !== 0)
       let pose: CruisePose
-      if (connection === 'live' && liveMotion?.route?.pose) {
-        // 程序化调度由孪生服务的道路规划器推进，前端直接采用规划位姿，
-        // 避免再次按轮速积分造成路线漂移。人工驾控仍走实车轮速估算。
-        pose = { ...liveMotion.route.pose }
+      if (connection === 'live' && liveMotion?.route) {
+        // route.pose is only the initial planning anchor. The visible vehicle
+        // advances from the continuously latched wheel outputs instead of
+        // being assigned a new server coordinate on every websocket update.
+        pose = programPose.step(liveMotion, dt) ?? readPose()
         agent.setManualPose(pose)
         place(demo, pose)
       } else if (liveMoving && liveMotion) {

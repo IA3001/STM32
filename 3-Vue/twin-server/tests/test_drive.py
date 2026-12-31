@@ -154,6 +154,26 @@ def test_dispatcher_can_claim_an_unowned_stopped_vehicle(tmp_path):
     assert send(client, "local", "claim_local").status_code == 409
 
 
+def test_programmatic_resume_reclaims_the_previous_dispatcher_after_stop(tmp_path):
+    board = BoardFixture()
+    client = make_client(tmp_path / "audit.jsonl", board)
+
+    claim = send(client, "dispatcher", "claim_dispatcher")
+    assert claim.status_code == 200
+    lease = claim.json()["lease_id"]
+    assert send(client, "dispatcher", "arm", lease_id=lease).status_code == 200
+
+    drive = client.app.state.service.drive
+    drive.execute_programmatic("stop")
+    assert board.owner == "none"
+
+    resumed = drive.resume_programmatic()
+    assert resumed["owner"] == "dispatcher"
+    assert resumed["MotorArmed"] is False
+    drive.execute_programmatic("arm")
+    assert board.armed is True
+
+
 def test_dispatcher_cannot_claim_a_local_owned_vehicle(tmp_path):
     board = BoardFixture()
     client = make_client(tmp_path / "audit.jsonl", board)

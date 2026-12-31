@@ -61,6 +61,7 @@ class DriveController:
         self.stop_lock = Lock()
         self.last_readback: tuple[float, dict[str, Any]] | None = None
         self.received_at = 0.0
+        self.last_dispatcher_holder: tuple[str, str] | None = None
 
     def authenticate(self, truck_id: str, authorization: str, *, secure: bool) -> DriveOperator:
         if truck_id != TRUCK_ID:
@@ -414,6 +415,7 @@ class DriveController:
             lease = self.lease
             if lease is None or lease.role != "dispatcher":
                 raise ApiError("CONFLICT", "请先取得大屏远程控制权")
+            self.last_dispatcher_holder = lease.operator
             operator = DriveOperator(
                 name=lease.operator[0],
                 role=lease.role,
@@ -424,6 +426,36 @@ class DriveController:
             if action not in ("stop", "reclaim_local"):
                 body["lease_id"] = lease.lease_id
         return self.execute(operator, body)
+
+    def resume_programmatic(self) -> dict[str, Any]:
+        """Restore the dispatcher lease after a program safety hold.
+
+        A program may have parked and revoked its lease while entering
+        ``SAFETY_HOLD``. The dispatcher that started it is remembered so the
+        explicit safety-release action can safely reacquire the same role.
+        """
+        with self.state_lock:
+            holder = self.last_dispatcher_holder
+            current = self.lease
+        if holder is None:
+            raise ApiError("CONFLICT", "没有可恢复的调度控制权")
+
+        reply = self.query()
+        if reply["SafetyHold"]:
+            safety = next((item for item in self.config.operators if item.role == "safety"), None)
+            if safety is None:
+                raise ApiError("CONFLICT", "未配置安全员，无法解除车辆安全联锁")
+            safety_operator = DriveOperator(safety.name, safety.role, "programmatic", panel="service")
+            self.execute(safety_operator, {"action": "clear_hold"})
+            reply = self.query()
+
+        if current is not None and reply["owner"] == "dispatcher":
+            return reply
+        if reply["owner"] != "none":
+            raise ApiError("CONFLICT", "车辆仍由其他操作员控制")
+        if reply["MotorArmed"] or reply["left"] or reply["right"]:
+            reply = self.park()
+        return self.grant(holder, "dispatcher", reply, self.interruption)
 
     def programmatic_status(self) -> dict[str, Any]:
         """Read the vehicle state while requiring an active dispatcher lease."""

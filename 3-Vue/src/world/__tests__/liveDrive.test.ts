@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { stepLivePose } from '../liveDrive'
+import { ProgramPoseTracker, stepLivePose } from '../liveDrive'
 
 describe('实车回读位姿估算', () => {
   it('左右轮同速时沿车头方向前进', () => {
@@ -30,5 +30,51 @@ describe('实车回读位姿估算', () => {
   it('将异常轮速裁剪到百分比范围', () => {
     const pose = stepLivePose({ x: 0, z: 0, heading: 0 }, { left: 200, right: 200 }, 1)
     expect(pose.z).toBeCloseTo(-4)
+  })
+
+  it('只把规划位姿作为初始锚点，后续由连续轮速积分', () => {
+    const tracker = new ProgramPoseTracker()
+    const motion = {
+      left: 50,
+      right: 50,
+      armed: true,
+      safetyHold: false,
+      route: { pose: { x: 2, z: 3, heading: 0 }, arrived: false },
+    }
+    expect(tracker.step(motion, 0)).toEqual({ x: 2, z: 3, heading: 0 })
+    const first = tracker.step(motion, 0.25)!
+    expect(first.z).toBeCloseTo(2.5)
+
+    // A later server planning estimate must not teleport the visible truck.
+    motion.route.pose = { x: 40, z: 40, heading: 1.5 }
+    const second = tracker.step(motion, 0.25)!
+    expect(second.z).toBeGreaterThan(2)
+    expect(second.z).toBeLessThan(40)
+    expect(second.x).toBeGreaterThan(2)
+    expect(second.x).toBeLessThan(40)
+  })
+
+  it('在路口命令切换后以有限速度回到服务端路线位姿', () => {
+    const tracker = new ProgramPoseTracker()
+    const motion = {
+      left: 30,
+      right: 30,
+      armed: true,
+      safetyHold: false,
+      route: { pose: { x: 0, z: 8.5, heading: Math.PI / 2 }, arrived: false },
+    }
+    tracker.step(motion, 0)
+
+    // The previous command has carried the local estimate past the corner.
+    const first = tracker.step(motion, 0.1)!
+    motion.left = 45
+    motion.right = -45
+    motion.route.pose = { x: 0, z: 8.5, heading: 0 }
+    const corrected = tracker.step(motion, 0.1)!
+
+    expect(corrected.x).toBeGreaterThan(first.x - 1)
+    expect(corrected.z).toBeGreaterThan(first.z - 1)
+    expect(corrected.heading).toBeGreaterThan(0)
+    expect(corrected.heading).toBeLessThan(Math.PI / 2)
   })
 })

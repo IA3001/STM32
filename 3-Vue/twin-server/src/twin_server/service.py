@@ -14,6 +14,7 @@ from .road_network import (
     RoutePlan,
     RoutePose,
     plan_route,
+    speed_limit_pct_at,
     step_route,
 )
 
@@ -182,6 +183,7 @@ class ProgramState:
     waypoint_index: int = 1
     route_goal: str | None = None
     route_phase: str = "planning"
+    held_phase: str | None = None
     arrived: bool = False
     stop_index: int = 0
     stops: tuple[dict[str, Any], ...] = ()
@@ -269,6 +271,8 @@ class Service:
             now = self.clock.now()
             if self._uses_live_program(truck_id, task_type):
                 self._prepare_live_program_locked()
+                if objective is None:
+                    objective = {"stops": [dict(stop) for stop in self._default_program_stops()]}
             task = self._dispatch_locked(
                 truck_id, task_type, duration_s, event=event, now=now, objective=objective
             )
@@ -310,14 +314,22 @@ class Service:
             stops = task.objective.get("stops")
             if isinstance(stops, list) and stops:
                 return tuple(dict(stop) for stop in stops)
+        return self._default_program_stops()
+
+    @staticmethod
+    def _default_program_stops() -> tuple[dict[str, Any], ...]:
         return (
             {"zone": "LOAD_ZONE", "action": "LOAD", "dwell_s": PROGRAM_ACTION_DWELL_S},
+            # The route is a map objective. These waypoints are real semantic
+            # areas on the mine map, not timed motion commands.
+            {"zone": "DARK_ZONE", "action": "IDLE", "dwell_s": 0},
+            {"zone": "RAMP_ZONE", "action": "IDLE", "dwell_s": 0},
             {"zone": "DUMP_ZONE", "action": "DUMP", "dwell_s": PROGRAM_ACTION_DWELL_S},
         )
 
     @staticmethod
     def _program_arrival_status(action: str) -> str:
-        return {"LOAD": "LOADING", "DUMP": "DUMPING", "IDLE": "LOADING"}.get(action, "LOADING")
+        return {"LOAD": "LOADING", "DUMP": "DUMPING", "IDLE": "HAULING"}.get(action, "HAULING")
 
     @staticmethod
     def _program_done_event(action: str, final: bool) -> str:
@@ -349,16 +361,20 @@ class Service:
             program.route,
             program.waypoint_index,
             dt,
+            throttle=round(PROGRAM_THROTTLE * speed_limit_pct_at(program.pose) / 100),
         )
-        program.pose = pose
-        program.waypoint_index = index
-        program.arrived = arrived
         if arrived:
             program.route_phase = "arrived"
             self._set_program_motion_locked(task, 0, 0)
+            program.pose = pose
+            program.waypoint_index = index
+            program.arrived = True
             return True
         program.route_phase = "turning" if command[0] == 0 and command[1] != 0 else "enroute"
         self._set_program_motion_locked(task, command[0], command[1])
+        program.pose = pose
+        program.waypoint_index = index
+        program.arrived = False
         return False
 
     def _set_program_motion_locked(self, task: Task, throttle: int, steer: int) -> None:
@@ -405,11 +421,14 @@ class Service:
         require_command_confirmation(outcome, truck.truck_id, "ActuatorAction")
 
     def _fail_program_locked(self, task: Task, event: str, now: datetime) -> None:
-        program = self._programs.pop(task.task_id, None)
+        program = self._programs.get(task.task_id)
         if program is not None:
             self._last_program_poses[task.truck_id] = RoutePose(
                 program.pose.x, program.pose.z, program.pose.heading
             )
+            program.target = None
+            program.held_phase = program.route_phase
+            program.route_phase = "held"
         truck = self.trucks[task.truck_id]
         if self.drive is not None:
             try:
@@ -433,16 +452,10 @@ class Service:
             truck = self.trucks[task.truck_id]
             try:
                 self._renew_program_lease_locked(task, now)
-                if task.status in ("TO_LOAD", "HAULING"):
-                    if self._send_program_motion_locked(task, program, now=now):
-                        stop = program.stops[program.stop_index]
-                        self._program_actuator_locked(truck, stop["action"], now)
-                        arrival_status = self._program_arrival_status(stop["action"])
-                        event = f"programmatic enter {stop['zone']}"
-                        self._append_status(task, arrival_status, event, now)
-                        program.stage_started_at = now
-                        program.route_phase = "dwell"
-                elif task.status in ("LOADING", "DUMPING"):
+                if program.route_phase == "dwell":
+                    # Dwell is a route phase, not a task-status shortcut. It
+                    # also covers semantic pass-through stops such as the
+                    # tunnel and ramp where the action is IDLE.
                     self._stop_program_motion_locked(task)
                     stop = program.stops[program.stop_index]
                     dwell_s = float(stop.get("dwell_s", PROGRAM_ACTION_DWELL_S))
@@ -465,8 +478,20 @@ class Service:
                             self._plan_program_route_locked(program, program.stops[program.stop_index]["zone"])
                             program.last_step_at = now
                             program.stage_started_at = now
+                elif task.status in ("TO_LOAD", "HAULING"):
+                    if self._send_program_motion_locked(task, program, now=now):
+                        stop = program.stops[program.stop_index]
+                        self._program_actuator_locked(truck, stop["action"], now)
+                        arrival_status = self._program_arrival_status(stop["action"])
+                        event = f"programmatic enter {stop['zone']}"
+                        self._append_status(task, arrival_status, event, now)
+                        program.stage_started_at = now
+                        program.route_phase = "dwell"
                 self.emit_task_update(task)
-            except ApiError:
+            except ApiError as error:
+                if error.code == "CONFLICT" and error.message == "该车的控制操作正在处理":
+                    self.emit_task_update(task)
+                    continue
                 self._fail_program_locked(task, "program execution failed", now)
 
     def _dispatch_locked(
@@ -584,6 +609,21 @@ class Service:
             clear = self._run_command(truck, "ActuatorAction", {"mode": "IDLE", "alarm": False}, now)
             require_command_confirmation(clear, truck.truck_id, "ActuatorAction")
             now = self.clock.now()
+            program = self._programs.get(task.task_id)
+            if program is not None and self.drive is not None:
+                resume = getattr(self.drive, "resume_programmatic", None)
+                if resume is None:
+                    raise ApiError("CONFLICT", "程序任务缺少可恢复的调度控制权")
+                resume()
+                self.drive.execute_programmatic("arm")
+                if program.held_phase is not None:
+                    program.route_phase = program.held_phase
+                    program.held_phase = None
+                if program.route_phase == "dwell":
+                    program.stage_started_at = now
+                else:
+                    program.last_step_at = now
+                program.target = None
             target = task.held_from
             restart_dwell: str | None = None
             if target == "LOADING":
@@ -899,6 +939,7 @@ class Service:
         if program.route is not None:
             target = program.route.points[min(program.waypoint_index, len(program.route.points) - 1)]
             route = {
+                "task_id": task.task_id,
                 "goal": program.route_goal,
                 "phase": program.route_phase,
                 "waypoint_index": program.waypoint_index,
@@ -915,6 +956,9 @@ class Service:
                 },
                 "target": {"x": target.x, "z": target.z},
                 "arrived": program.arrived,
+                "stop_index": program.stop_index,
+                "stop_count": len(program.stops),
+                "speed_limit_pct": speed_limit_pct_at(program.pose),
             }
         return {
             "left": left,

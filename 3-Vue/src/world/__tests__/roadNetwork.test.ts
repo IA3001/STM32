@@ -13,4 +13,13 @@ describe('孪生道路网络', () => {
     expect(heading).toBeCloseTo(0)
     expect(headingTo(ROAD_NODES.WEST_SOUTH, ROAD_NODES.LOAD_ZONE)).toBeCloseTo(-Math.PI / 2)
   })
+
+  it('道路图包含装料到暗区、坡道、卸料的语义节点', () => {
+    const load = planRoadRoute({ x: 16.8, z: -11 }, 'DARK_ZONE')
+    const ramp = planRoadRoute(ROAD_NODES.DARK_ZONE, 'RAMP_ZONE')
+    const dump = planRoadRoute(ROAD_NODES.RAMP_ZONE, 'DUMP_ZONE')
+    expect(load.points.at(-1)).toEqual(ROAD_NODES.DARK_ZONE)
+    expect(ramp.points.at(-1)).toEqual(ROAD_NODES.RAMP_ZONE)
+    expect(dump.points.at(-1)).toEqual(ROAD_NODES.DUMP_ZONE)
+  })
 })

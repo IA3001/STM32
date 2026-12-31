@@ -88,7 +88,11 @@ export interface Task {
   duration_s: number | null
   history: TaskHistoryEntry[]
   objective?: {
-    stops: Array<{ zone: 'LOAD_ZONE' | 'DUMP_ZONE'; action: 'LOAD' | 'DUMP' | 'IDLE'; dwell_s: number }>
+    stops: Array<{
+      zone: 'LOAD_ZONE' | 'DARK_ZONE' | 'RAMP_ZONE' | 'DUMP_ZONE'
+      action: 'LOAD' | 'DUMP' | 'IDLE'
+      dwell_s: number
+    }>
   }
 }
 
@@ -149,6 +153,7 @@ export interface Truck {
     armed: boolean
     safetyHold: boolean
     route?: {
+      task_id: string
       goal: string | null
       phase: 'planning' | 'enroute' | 'turning' | 'arrived' | 'dwell'
       waypoint_index: number
@@ -157,6 +162,9 @@ export interface Truck {
       pose: { x: number; z: number; heading: number }
       target: { x: number; z: number }
       arrived: boolean
+      stop_index: number
+      stop_count: number
+      speed_limit_pct: number
     } | null
   } | null
   telemetry_source: TelemetrySource

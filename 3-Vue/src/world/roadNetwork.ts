@@ -4,12 +4,14 @@ export interface RoadPoint {
 }
 
 export interface RoadRoute {
-  goal: 'LOAD_ZONE' | 'DUMP_ZONE'
+  goal: 'LOAD_ZONE' | 'DUMP_ZONE' | 'DARK_ZONE' | 'RAMP_ZONE'
   points: RoadPoint[]
 }
 
 export const ROAD_NODES = {
   WEST_NORTH: { x: 0, z: 8.5 },
+  RAMP_ZONE: { x: 7.25, z: 8.5 },
+  DARK_ZONE: { x: 19.5, z: 8.5 },
   EAST_NORTH: { x: 29.8, z: 8.5 },
   EAST_SOUTH: { x: 29.8, z: -11 },
   WEST_SOUTH: { x: 0, z: -11 },
@@ -18,7 +20,9 @@ export const ROAD_NODES = {
 } as const satisfies Record<string, RoadPoint>
 
 const EDGES = [
-  ['WEST_NORTH', 'EAST_NORTH'],
+  ['WEST_NORTH', 'RAMP_ZONE'],
+  ['RAMP_ZONE', 'DARK_ZONE'],
+  ['DARK_ZONE', 'EAST_NORTH'],
   ['EAST_NORTH', 'EAST_SOUTH'],
   ['EAST_SOUTH', 'LOAD_ZONE'],
   ['LOAD_ZONE', 'DUMP_ZONE'],
