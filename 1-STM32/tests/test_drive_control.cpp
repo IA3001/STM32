@@ -51,6 +51,37 @@ TEST(drive_status_and_renew_are_silent_maintenance_commands)
     CHECK_EQ(port.voiceMessages().size(), beforePolling);
 }
 
+TEST(accepted_drive_motion_updates_are_silent_during_continuous_turning)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0, true, 42);
+    core.setCloudSubscribed(true, 0);
+
+    CHECK_EQ(send(core, 10, 1, 0, "grant", grant("dispatcher")), ResultCode::Executed);
+    CHECK_EQ(send(core, 20, 2, 0, "arm", kLease), ResultCode::Executed);
+    const size_t beforeMotion = port.voiceMessages().size();
+
+    CHECK_EQ(send(core, 30, 3, 0, "motion", move(30)), ResultCode::Executed);
+    const std::string turn = std::string(kLease) +
+        ",\"throttle\":0,\"steer\":45,\"duration_ms\":500";
+    CHECK_EQ(send(core, 40, 4, 0, "motion", turn), ResultCode::Executed);
+    CHECK_EQ(port.voiceMessages().size(), beforeMotion);
+}
+
+TEST(rejected_drive_motion_still_reports_a_rejection)
+{
+    FakePort port;
+    TruckCore core(port);
+    core.init(0, true, 42);
+    core.setCloudSubscribed(true, 0);
+
+    CHECK_EQ(send(core, 10, 1, 0, "motion", move(30), 42, 1000, "rejected-motion"), ResultCode::Rejected);
+    CHECK_EQ(port.voiceMessages().size(), 1u);
+    CHECK_EQ(static_cast<uint8_t>(port.voiceMessages().back()),
+             static_cast<uint8_t>(VoiceFeedbackMessage::CommandRejected));
+}
+
 }  // namespace
 
 TEST(managed_drive_excludes_legacy_and_second_owner_then_stops_on_deadline)

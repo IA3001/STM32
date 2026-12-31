@@ -239,7 +239,8 @@ void TruckCore::publishCommandVoiceFeedback(const Command &command, ResultCode r
     // the Android and Vue control panels. They must stay silent while a control
     // screen is open, otherwise polling repeats the control-applied prompt.
     if (command.kind == CommandKind::DriveControl &&
-        (command.drive.action == DriveAction::Status || command.drive.action == DriveAction::Renew)) {
+        (command.drive.action == DriveAction::Status || command.drive.action == DriveAction::Renew ||
+         (command.drive.action == DriveAction::Move && result == ResultCode::Executed))) {
         return;
     }
 
