@@ -313,7 +313,6 @@ onMounted(() => {
     loggedIn.value = true
     refresh()
   }
-  window.addEventListener('blur', loseFocus)
   window.addEventListener('focus', regainFocus)
   window.addEventListener('pagehide', loseFocus)
   document.addEventListener('visibilitychange', visibilityChanged)
@@ -324,7 +323,6 @@ onUnmounted(() => {
   emit('pinned', false)
   clearMotionTimer()
   clearTimeout(timer)
-  window.removeEventListener('blur', loseFocus)
   window.removeEventListener('focus', regainFocus)
   window.removeEventListener('pagehide', loseFocus)
   document.removeEventListener('visibilitychange', visibilityChanged)

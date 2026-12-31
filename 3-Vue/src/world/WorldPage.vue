@@ -142,7 +142,6 @@ const zoneVehicles = computed(() => {
 })
 const pinned = computed(() => (handoff.value && target.value?.online && fieldPinned.value) ||
   selectedDriving.value.source === 'manual')
-watch(pinned, active => { if (active) panel.value = 'drive' })
 watch([panel, selected], () => { if (details.value) details.value.scrollTop = 0 })
 
 function registerLabel(id: MapItem, element: unknown) {
@@ -401,7 +400,7 @@ function interact() {
       </div>
       <div class="panel-tabs" aria-label="车辆工具">
         <button v-for="tab in panels" :key="tab.id" :aria-pressed="panel === tab.id"
-          :disabled="pinned && tab.id !== 'drive'" @click="panel = tab.id">
+          @click="panel = tab.id">
           <MapIcon :name="tab.icon" />{{ tab.label }}
           <i v-if="tab.id === 'alerts' && dispatch.timeline.length">{{ dispatch.timeline.length }}</i>
         </button>
