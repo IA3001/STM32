@@ -39,7 +39,11 @@ Android 使用应用侧 HTTPS 接入地址，固件使用设备侧 MQTT 接入�
 .\START.ps1
 ```
 
-脚本会从 `-SdkDir`、`local.properties` 的 `sdk.dir`、`ANDROID_HOME`/`ANDROID_SDK_ROOT`、PATH 中的 `adb.exe` 或 `%LOCALAPPDATA%\Android\Sdk` 查找 Android SDK 和 `adb.exe`，并检查 USB 设备。未写 `local.properties` 时也会自动把找到的 SDK 路径传给 Gradle。常用参数：
+脚本会从 `-SdkDir`、`local.properties` 的 `sdk.dir`、`ANDROID_HOME`/`ANDROID_SDK_ROOT`、PATH 中的 `adb.exe` 或 `%LOCALAPPDATA%\Android\Sdk` 查找 Android SDK 和 `adb.exe`。未写 `local.properties` 时也会自动把找到的 SDK 路径传给 Gradle。
+
+APK 就绪后，脚本自动选择唯一一台在 `adb devices` 中处于 `device` 状态的设备。没有可用目标时最多等待约 5 秒，方便平板短暂掉线后重连。有多台可用设备时，用 `-Serial` 指定目标，从仓库根目录运行 `START-ALL.ps1` 时则用 `-AndroidSerial`。
+
+常用参数：
 
 | 参数 | 作用 |
 | --- | --- |
