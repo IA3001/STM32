@@ -364,7 +364,8 @@ private fun VehicleFunctions(
     val sound = cloud.soundReading
     val buzzerStatus = when {
         sound?.buzzerAlarmActive == true && sound.buzzerEnabled == true -> R.string.buzzer_both_active
-        sound?.buzzerAlarmActive == true -> R.string.buzzer_alarm_active
+        sound?.buzzerAlarmActive == true && sound.buzzerActive == true -> R.string.buzzer_alarm_active
+        sound?.buzzerAlarmActive == true && sound.buzzerActive == false -> R.string.buzzer_alarm_muted
         sound?.buzzerActive == true -> R.string.buzzer_active
         sound?.buzzerActive == false -> R.string.buzzer_inactive
         else -> R.string.buzzer_unknown

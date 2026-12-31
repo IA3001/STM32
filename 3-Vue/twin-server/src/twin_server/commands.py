@@ -95,6 +95,11 @@ def control_readback_status(
         enabled = values.get("BuzzerEnabled")
         if not _is_bool(enabled):
             return "pending"
+        if not paras["enabled"] and values.get("SafetyHold") is True and values.get("BuzzerAlarmActive") is True:
+            active = values.get("BuzzerActive")
+            if not _is_bool(active):
+                return "pending"
+            return "confirmed" if not enabled and not active else "mismatch"
         return "confirmed" if enabled == paras["enabled"] else "mismatch"
 
     if command_name not in ("CarEnable", "VehicleMotion"):

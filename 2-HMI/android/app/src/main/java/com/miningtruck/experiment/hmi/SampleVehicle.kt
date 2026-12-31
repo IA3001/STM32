@@ -5,6 +5,7 @@ package com.miningtruck.experiment.hmi
  */
 internal class SampleVehicleGateway(initial: VehicleTelemetry) : VehicleGateway {
     var telemetry: VehicleTelemetry = initial
+    private var alarmMuted = false
 
     override fun readTelemetry(): GatewayResult<VehicleTelemetry?> = GatewayResult.Success(telemetry)
 
@@ -26,19 +27,25 @@ internal class SampleVehicleGateway(initial: VehicleTelemetry) : VehicleGateway 
             }
             is VehicleCommand.ActuatorAction -> {
                 val alarmMode = command.mode == ActuatorMode.ALARM
+                val alarmActive = command.alarm
+                if (alarmActive || !alarmMode) alarmMuted = false
                 telemetry.copy(
                     actuatorMode = command.mode,
                     safetyHold = alarmMode,
                     motorArmed = if (alarmMode) false else telemetry.motorArmed,
                     speedPct = if (alarmMode) 0 else telemetry.speedPct,
-                    buzzerActive = command.alarm || telemetry.buzzerEnabled == true,
-                    buzzerAlarmActive = command.alarm,
+                    buzzerActive = (alarmActive && !alarmMuted) || telemetry.buzzerEnabled == true,
+                    buzzerAlarmActive = alarmActive,
                 )
             }
             is VehicleCommand.BuzzerControl -> {
+                if (!command.enabled && telemetry.buzzerAlarmActive == true && telemetry.safetyHold) {
+                    alarmMuted = true
+                }
                 telemetry = telemetry.copy(
                     buzzerEnabled = command.enabled,
-                    buzzerActive = command.enabled || telemetry.buzzerAlarmActive == true,
+                    buzzerActive = command.enabled ||
+                        (telemetry.buzzerAlarmActive == true && !alarmMuted),
                 )
                 return GatewayResult.Success(CommandReceipt.Confirmed)
             }

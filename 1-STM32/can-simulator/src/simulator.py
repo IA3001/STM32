@@ -51,6 +51,7 @@ class Truck:
                           actuator_mode="IDLE", alarm=False, speed_limit_pct=100,
                           buzzer_enabled=False, buzzer_active=False, buzzer_alarm_active=False)
         self.requested_throttle = 0
+        self._alarm_muted = False
         if dll_path is not None:
             self.state = dict.fromkeys(self.state)
         self.lock = Lock()
@@ -94,6 +95,8 @@ class Truck:
         if type(enabled) is not bool:
             raise ValueError("enabled must be a boolean.")
         command = f"buzzer {'on' if enabled else 'off'}"
+        if not enabled and self.state.get("alarm") and self.state.get("actuator_mode") == "ALARM":
+            self._alarm_muted = True
         return self.run(command, BUZZER_FRAME_ID, bytes([enabled]),
                         {"buzzer_enabled": enabled}, "buzzer_cmds")
 
@@ -257,8 +260,12 @@ class Truck:
         if frame_id == MOTOR_FRAME_ID and self.state["actuator_mode"] == "ALARM":
             return False
         self.state.update(changes)
+        if frame_id == ACTUATOR_FRAME_ID and changes.get("alarm"):
+            self._alarm_muted = False
         self.state["buzzer_alarm_active"] = self.state["alarm"]
-        self.state["buzzer_active"] = self.state["buzzer_enabled"] or self.state["buzzer_alarm_active"]
+        self.state["buzzer_active"] = self.state["buzzer_enabled"] or (
+            self.state["buzzer_alarm_active"] and not self._alarm_muted
+        )
         if frame_id == MOTOR_FRAME_ID:
             self.requested_throttle = changes["throttle"]
         elif frame_id == ACTUATOR_FRAME_ID and changes["actuator_mode"] == "ALARM":

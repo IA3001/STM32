@@ -119,7 +119,12 @@ internal fun commandReadbackForSample(command: VehicleCommand, reading: VehicleT
         }
         is VehicleCommand.BuzzerControl -> {
             val enabled = reading.buzzerEnabled ?: return R.string.command_readback_unavailable
-            enabled == command.enabled
+            if (!command.enabled && reading.safetyHold && reading.buzzerAlarmActive == true) {
+                val active = reading.buzzerActive ?: return R.string.command_readback_unavailable
+                !enabled && !active
+            } else {
+                enabled == command.enabled
+            }
         }
         else -> true
     }

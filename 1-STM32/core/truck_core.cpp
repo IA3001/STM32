@@ -340,7 +340,7 @@ void TruckCore::reportCanHeartbeat() const
         "%s\r\n",
         static_cast<unsigned long>(canRx_), static_cast<unsigned long>(ambientCommands_), ambient, detailed,
         static_cast<unsigned long>(buzzerCommands_), buzzerEnabled_ ? 1u : 0u,
-        buzzerEnabled_ || alarm_ ? 1u : 0u, alarm_ ? 1u : 0u, detailed);
+        buzzerEnabled_ || (alarm_ && !alarmMuted_) ? 1u : 0u, alarm_ ? 1u : 0u, detailed);
     if (length > 0 && static_cast<size_t>(length) < sizeof(heartbeat)) {
         port_.log(std::string_view(heartbeat, static_cast<size_t>(length)));
     }
@@ -386,7 +386,7 @@ void TruckCore::reportProperties(uint32_t nowMs)
         climate, drive, lightPct_, ambientOn_ ? "true" : "false", motorArmed_ ? "true" : "false",
         speed, published_.fan.powerPct, static_cast<int>(mode.size()), mode.data(),
         safetyHold_ ? "true" : "false", published_.lampMask,
-        buzzerEnabled_ ? "true" : "false", buzzerEnabled_ || alarm_ ? "true" : "false",
+        buzzerEnabled_ ? "true" : "false", buzzerEnabled_ || (alarm_ && !alarmMuted_) ? "true" : "false",
         alarm_ ? "true" : "false");
     if (length > 0 && static_cast<size_t>(length) < sizeof(report)) {
         port_.publishProperties(std::string_view(report, static_cast<size_t>(length)));
@@ -556,12 +556,16 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs, bool 
         if (command.alarm && !alarm_) {
             alarmStartedAt_ = nowMs;  // 重复下发同一条命令幂等，不重启脉冲相位
         }
+        if (command.alarm) {
+            alarmMuted_ = false;
+        }
         alarm_ = command.alarm;
         if (command.mode == ActuatorMode::Alarm) {
             safetyHold_ = true;  // 锁存：切断动力，直到把 mode 切出 ALARM
             lockDrive();
         } else {
             safetyHold_ = false;
+            alarmMuted_ = false;
         }
         return ResultCode::Executed;
     case CommandKind::BuzzerControl:
@@ -569,6 +573,10 @@ ResultCode TruckCore::applyCommand(const Command &command, uint32_t nowMs, bool 
             buzzerStartedAt_ = nowMs;
         }
         buzzerEnabled_ = command.buzzerEnabled;
+        if (!command.buzzerEnabled && alarm_ && safetyHold_) {
+            // 静音告警输出，不解除 ALARM 模式或 SafetyHold。
+            alarmMuted_ = true;
+        }
         return ResultCode::Executed;
     case CommandKind::AmbientStrip:
         ambientOn_ = command.on;
@@ -599,9 +607,11 @@ void TruckCore::refreshOutputs()
     if (fanPct_ > 0) {
         outputs.lampMask |= static_cast<uint8_t>(Lamp::Fan);
     }
-    // 执行器告警优先使用原有脉冲相位，手动开关只控制独立的响铃请求。
+    // 执行器告警优先使用原有脉冲相位，手动关闭可在联锁期间静音告警输出。
     const uint32_t buzzerPhaseStart = alarm_ ? alarmStartedAt_ : buzzerStartedAt_;
-    outputs.beeperOn = (alarm_ || buzzerEnabled_) && (now_ - buzzerPhaseStart) % kBeeperPeriodMs < kBeeperOnMs;
+    const bool alarmSoundRequested = alarm_ && !alarmMuted_;
+    outputs.beeperOn = (alarmSoundRequested || buzzerEnabled_) &&
+                       (now_ - buzzerPhaseStart) % kBeeperPeriodMs < kBeeperOnMs;
     // 告警且鸣响时五对灯全亮并暂停流水，其余时候跟随 AmbientOn 开关。
     if ((alarm_ && actuatorMode_ == ActuatorMode::Alarm) || alarmTestActive()) {
         outputs.ambient = AmbientMode::HoldAllOn;

@@ -59,9 +59,15 @@ def test_buzzer_control_is_idempotent_and_preserves_actuator_and_alarm_state(twi
     alarm = telemetry()
     assert alarm["SafetyHold"] and alarm["BuzzerAlarmActive"]
     assert _proxy(twin, command_name="BuzzerControl", paras={"enabled": False}).status_code == 200
-    assert telemetry() == {**alarm, "BuzzerEnabled": False}
+    muted = telemetry()
+    assert muted == {**alarm, "BuzzerEnabled": False, "BuzzerActive": False}
+    assert muted["SafetyHold"] and muted["ActuatorMode"] == "ALARM" and muted["BuzzerAlarmActive"]
     assert _proxy(twin, command_name="ActuatorAction", paras={"mode": "IDLE", "alarm": False}).status_code == 200
-    assert not telemetry()["BuzzerActive"]
+    cleared = telemetry()
+    assert not cleared["BuzzerActive"]
+    assert not cleared["BuzzerAlarmActive"]
+    assert not cleared["SafetyHold"]
+    assert cleared["ActuatorMode"] == "IDLE"
 
 
 @pytest.mark.parametrize(
@@ -104,7 +110,9 @@ def test_buzzer_control_is_idempotent_and_preserves_actuator_and_alarm_state(twi
             {"SpeedPct": 0, "MotorArmed": True, "SafetyHold": False}, "sim", 100, "simulated",
         ),
         ("BuzzerControl", {"enabled": False},
-         {"BuzzerEnabled": False, "BuzzerActive": True, "BuzzerAlarmActive": True}, "iotda_shadow", 100, "confirmed"),
+         {"BuzzerEnabled": False, "BuzzerActive": True, "BuzzerAlarmActive": True, "SafetyHold": True}, "iotda_shadow", 100, "mismatch"),
+        ("BuzzerControl", {"enabled": False},
+         {"BuzzerEnabled": False, "BuzzerActive": False, "BuzzerAlarmActive": True, "SafetyHold": True}, "iotda_shadow", 100, "confirmed"),
         ("BuzzerControl", {"enabled": False}, {"BuzzerEnabled": True}, "iotda_shadow", 100, "mismatch"),
         ("BuzzerControl", {"enabled": False}, {"BuzzerActive": False}, "iotda_shadow", 100, "pending"),
     ],

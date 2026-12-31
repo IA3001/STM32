@@ -89,6 +89,8 @@ private:
     bool cloudSubscribed_ = false;
     ActuatorMode actuatorMode_ = ActuatorMode::Idle;
     bool alarm_ = false;
+    // Manual mute keeps ALARM mode and SafetyHold latched.
+    bool alarmMuted_ = false;
     uint32_t alarmStartedAt_ = 0;
     bool buzzerEnabled_ = false;
     uint32_t buzzerStartedAt_ = 0;

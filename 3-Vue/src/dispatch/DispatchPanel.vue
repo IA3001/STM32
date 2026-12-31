@@ -56,7 +56,11 @@ const buzzerState = computed(() => {
   const telemetry = truck.telemetry
   const source = truck.telemetry_source.kind === 'sim' ? '模拟' : 'STM32 回读'
   const freshness = live ? '' : '上次'
-  const sounding = telemetry.BuzzerAlarmActive ? '告警鸣响中' : telemetry.BuzzerActive ? '鸣响中' : '已静音'
+  const sounding = telemetry.BuzzerAlarmActive && telemetry.BuzzerActive
+    ? '告警鸣响中'
+    : telemetry.BuzzerAlarmActive && telemetry.BuzzerActive === false
+      ? '告警已静音'
+      : telemetry.BuzzerActive ? '鸣响中' : '已静音'
   const manual = telemetry.BuzzerEnabled == null ? '' : telemetry.BuzzerEnabled ? ' · 手动已开启' : ' · 手动已关闭'
   return `${freshness}${source} · ${sounding}${manual}`
 })
@@ -173,18 +177,29 @@ function simulateHelmetAlert() {
         <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status) || (selected === 'DEMO-01' && mappedHere)" @click="dispatch('HAUL')"><MapIcon name="truck" />派发运石</button>
         <button type="button" :disabled="!fleetAvailable || selectedHeld || taskActive(task?.status)" @click="dispatch('INSPECT')"><MapIcon name="map" />派发巡检</button>
         <button type="button" :disabled="!fleetAvailable || !task || selectedHeld || task.status === 'IDLE'" @click="reset"><MapIcon name="reset" />复位任务</button>
-        <button type="button" :disabled="!canRelease" :aria-expanded="confirmingRelease" @click="confirmingRelease = !confirmingRelease"><MapIcon name="shield" />安全解除</button>
+        <button type="button" :disabled="!canRelease" :aria-expanded="confirmingRelease" @click="confirmingRelease = !confirmingRelease"><MapIcon name="shield" />彻底解除告警</button>
       </div>
       <div v-if="confirmingRelease">
-        <p class="keyboard">请确认 {{ selected }} 的现场风险已解除。</p>
+        <p class="keyboard">请确认 {{ selected }} 的现场风险已解除。确认后会清除告警、解除安全联锁并停止蜂鸣器。</p>
         <div class="dispatch-actions">
-          <button type="button" @click="release">确认解除联锁</button>
+          <button type="button" @click="release">确认彻底解除告警</button>
           <button type="button" @click="confirmingRelease = false">取消</button>
         </div>
       </div>
       <p v-if="mappedHere && selected === 'DEMO-01'" class="keyboard">驶离装料位后可派发运石。</p>
       <p v-if="programRoute" class="keyboard">
         道路规划：{{ programRoute.phase }} · 目标 {{ programRoute.goal }} · waypoint {{ programRoute.waypoint_index }}/{{ programRoute.waypoint_count }} · 剩余 {{ programRoute.remaining_m.toFixed(1) }} m
+      </p>
+      <div v-if="selectedHeld && current?.telemetry.BuzzerAlarmActive === true" class="dispatch-actions">
+        <button type="button" :disabled="!selectedOnline" @click="control('BuzzerControl', { enabled: false }, '关闭蜂鸣器')">
+          <MapIcon name="bell" />关闭蜂鸣器
+        </button>
+      </div>
+      <p v-if="selectedHeld && current?.telemetry.BuzzerAlarmActive === true" class="keyboard">
+        关闭蜂鸣器只静音告警，安全联锁仍保持，需单独执行安全解除。
+      </p>
+      <p v-if="selectedHeld" class="keyboard">
+        彻底解除告警会清除 ALARM、解除 SafetyHold，并将车辆恢复到 IDLE。确认现场风险已排除后再执行。
       </p>
       <p v-if="!online" class="keyboard">离线仿真可用。派车和车端控制需要孪生服务连接。</p>
       <p v-if="feedback && feedbackPanel === panel && feedbackTruck === selected" class="operation-feedback" :class="{ danger: failure }" role="status">{{ feedback }}</p>

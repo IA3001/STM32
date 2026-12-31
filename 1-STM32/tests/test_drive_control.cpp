@@ -202,7 +202,7 @@ TEST(managed_tablet_alarm_test_requires_locked_drive_and_can_be_stopped_twice)
     CHECK(!port.outputs().beeperOn);
 }
 
-TEST(managed_safety_alarm_preempts_tablet_test_and_resists_both_off_commands)
+TEST(managed_safety_alarm_can_be_silenced_without_clearing_the_interlock)
 {
     FakePort port;
     TruckCore core(port);
@@ -218,7 +218,7 @@ TEST(managed_safety_alarm_preempts_tablet_test_and_resists_both_off_commands)
     CHECK_EQ(core.onCommand("off", kIdle, 6).code, ResultCode::Rejected);
     CHECK_EQ(core.onCommand("mute", mute, 7).code, ResultCode::Executed);
     CHECK_EQ(core.onCommand("test", kTestAlarm, 8).code, ResultCode::Rejected);
-    CHECK(port.outputs().beeperOn);
+    CHECK(!port.outputs().beeperOn);
     CHECK_EQ(port.outputs().ambient, AmbientMode::HoldAllOn);
     CHECK_EQ(send(core, 9, 1, 1, "clear_hold"), ResultCode::Executed);
     CHECK(!port.outputs().beeperOn);
