@@ -213,7 +213,7 @@ TEST(can_readback_preserves_all_lines_as_counters_grow)
              "last_frame=1ABCDE02#019C0005 motor_armed=1 safety_hold=0 left=-100 right=-100 beeper=0 mode=LOAD motion_only=1\r\n");
 }
 
-TEST(buzzer_can_only_controls_the_manual_request_and_reports_the_effective_state)
+TEST(buzzer_can_can_silence_an_alarm_without_clearing_the_safety_hold)
 {
     FakePort port;
     TruckCore core(port);
@@ -237,12 +237,12 @@ TEST(buzzer_can_only_controls_the_manual_request_and_reports_the_effective_state
     CHECK(port.outputs().beeperOn);
     CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
     CHECK(core.onCanFrame(canFrame(kBuzzerCanId, "00"), 212));
-    CHECK(port.outputs().beeperOn);
+    CHECK(!port.outputs().beeperOn);
     CHECK_EQ(port.outputs().ambient, AmbientMode::HoldAllOn);
     CHECK_EQ(port.outputs().leftWheel, WheelOutput{});
     core.reportCanHeartbeat();
     CHECK(port.lastLine().find("last_frame=1ABCDE04#00 motor_armed=0 safety_hold=1") != std::string::npos);
-    CHECK(port.lastLine().find("buzzer_cmds=3 buzzer_enabled=0 buzzer_active=1 buzzer_alarm_active=1") != std::string::npos);
+    CHECK(port.lastLine().find("buzzer_cmds=3 buzzer_enabled=0 buzzer_active=0 buzzer_alarm_active=1") != std::string::npos);
     CHECK(core.onCanFrame(canFrame(kActuatorCanId, "020028"), 213));
     CHECK(!port.outputs().beeperOn);
     CHECK_EQ(port.outputs().leftWheel, WheelOutput{});

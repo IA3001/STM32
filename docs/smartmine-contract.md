@@ -340,7 +340,7 @@ Content-Type: application/json
 
 ### 2.11 BuzzerControl
 
-安卓「车辆控制」和 Vue「车端控制」的「开启蜂鸣器」「关闭蜂鸣器」分别下发 `enabled:true` 和 `enabled:false`。`enabled` 为必填布尔值，无单位。命令只设置手动鸣响请求，同一值重复下发保留当前脉冲相位。
+安卓「车辆控制」和 Vue「车端控制」的「开启蜂鸣器」「关闭蜂鸣器」分别下发 `enabled:true` 和 `enabled:false`。`enabled` 为必填布尔值，无单位。开启设置手动鸣响请求，关闭撤销手动请求；如果车辆已经处于 `ALARM` 与 `SafetyHold`，关闭还会静音当前告警输出，但保留告警状态、安全联锁和锁车状态。解除联锁仍必须走安全员解除流程。重复下发同一值保留当前脉冲相位。
 
 ```json
 {"send":{"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":true}},"receipt":{"result_code":0,"paras":{"enabled":true}}}
@@ -350,7 +350,7 @@ Content-Type: application/json
 {"send":{"service_id":"SmartCockpit","command_name":"BuzzerControl","paras":{"enabled":"on"}},"receipt":{"result_code":1}}
 ```
 
-开关回执按原 `request_id` 和 `enabled` 校验。新影子里的 `BuzzerEnabled` 用来核对手动命令，`BuzzerActive` 用来显示鸣响，`BuzzerAlarmActive` 为 true 时优先显示「告警鸣响中」。这三个属性是可选扩展，旧影子缺字段时显示等待回读。真实模式部署前，在对应的 IoTDA 产品里增加本节命令和三个属性。
+开关回执按原 `request_id` 和 `enabled` 校验。新影子里的 `BuzzerEnabled` 用来核对手动命令，`BuzzerActive` 用来显示有效鸣响，`BuzzerAlarmActive` 表示告警请求仍在安全联锁中。两者同时为 `BuzzerAlarmActive=true`、`BuzzerActive=false` 时，界面显示「告警已静音」，不能把它当作已解除联锁。这三个属性是可选扩展，旧影子缺字段时显示等待回读。真实模式部署前，在对应的 IoTDA 产品里增加本节命令和三个属性。
 
 ## 3. CAN 扩展帧协议
 
@@ -595,7 +595,7 @@ MQTT 命令和 CAN 帧最终落到同一组车端状态。Android 和大屏显�
 
 **受控台架声光测试（#112）**。平板「声光测试」下发 `ActuatorAction{"mode":"IDLE","alarm":true}`。受控 STM32 在空闲、无联锁、动力锁定时接受，其他状态返回 2。测试时五对灯常亮，蜂鸣器按原节奏鸣响，`SafetyHold=false`，禁止解锁。CAN 对应的 IDLE + 鸣响组合遵循相同规则。新的 `ALARM` 抢占测试并触发安全联锁。旧受控固件的 IDLE + 鸣响仅请求蜂鸣，部署时先更新固件。
 
-平板「解除告警」先发送 `ActuatorAction{"mode":"IDLE","alarm":false}`，收到匹配的成功回执后再发 `BuzzerControl{"enabled":false}`。第一步被拒绝或未确认就停止，第二步异常单独显示。用新影子核对 `ActuatorMode=IDLE`、`SafetyHold=false` 以及三个蜂鸣器字段均为 false。单独「关闭蜂鸣器」仍只撤销手动请求。
+平板「解除告警」先发送 `ActuatorAction{"mode":"IDLE","alarm":false}`，收到匹配的成功回执后再发 `BuzzerControl{"enabled":false}`。第一步被拒绝或未确认就停止，第二步异常单独显示。用新影子核对 `ActuatorMode=IDLE`、`SafetyHold=false` 以及三个蜂鸣器字段均为 false。单独「关闭蜂鸣器」只静音当前输出，安全联锁仍保持，适合现场先停止声响再确认风险。
 
 `ActuatorAction` 的两个参数各自独立：
 
@@ -606,7 +606,7 @@ MQTT 命令和 CAN 帧最终落到同一组车端状态。Android 和大屏显�
 | `DUMP` | 亮 | 清除 | 不变 |
 | `ALARM` | 灭 | 置位 | `alarm=true` 时五对灯全亮常亮并暂停流水，`alarm=false` 或退出 `ALARM` 时恢复之前的开关和进度 |
 
-`alarm` 设置执行器的蜂鸣器鸣响请求。手动请求和告警请求各自决定是否启用鸣响，节奏为响 200 ms、停 300 ms，循环。告警请求优先，手动关闭后告警可继续鸣响，直到通过现有流程解除告警。
+`alarm` 设置执行器的蜂鸣器鸣响请求。手动请求和告警请求各自决定是否启用鸣响，节奏为响 200 ms、停 300 ms，循环。告警请求优先。安全联锁期间发送 `BuzzerControl{"enabled":false}` 会静音有效输出，但不清除告警请求或 `SafetyHold`，直到通过现有流程解除告警。
 
 ### 4.2 边缘自治默认参数
 

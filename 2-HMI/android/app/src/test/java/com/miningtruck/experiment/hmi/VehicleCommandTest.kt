@@ -148,7 +148,7 @@ class VehicleCommandTest {
     }
 
     @Test
-    fun `关闭蜂鸣器核对布尔回执和手动请求回读 即使告警仍在鸣响`() {
+    fun `关闭蜂鸣器在安全联锁期间必须核对告警输出已静音`() {
         val command = VehicleCommand.BuzzerControl(false)
         val mapper = ObjectMapper()
         fun receipt(enabledJson: String) = CommandReceipts.judge(
@@ -166,8 +166,13 @@ class VehicleCommandTest {
             buzzerEnabled = false,
             buzzerActive = true,
             buzzerAlarmActive = true,
+            safetyHold = true,
         )
-        assertEquals(R.string.command_readback_confirmed, commandReadbackForSample(command, alarm))
+        assertEquals(R.string.command_readback_mismatch, commandReadbackForSample(command, alarm))
+        assertEquals(
+            R.string.command_readback_confirmed,
+            commandReadbackForSample(command, alarm.copy(buzzerActive = false)),
+        )
         assertEquals(
             R.string.command_readback_mismatch,
             commandReadbackForSample(command, alarm.copy(buzzerEnabled = true)),

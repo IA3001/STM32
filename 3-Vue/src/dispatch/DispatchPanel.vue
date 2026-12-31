@@ -56,7 +56,11 @@ const buzzerState = computed(() => {
   const telemetry = truck.telemetry
   const source = truck.telemetry_source.kind === 'sim' ? '模拟' : 'STM32 回读'
   const freshness = live ? '' : '上次'
-  const sounding = telemetry.BuzzerAlarmActive ? '告警鸣响中' : telemetry.BuzzerActive ? '鸣响中' : '已静音'
+  const sounding = telemetry.BuzzerAlarmActive && telemetry.BuzzerActive
+    ? '告警鸣响中'
+    : telemetry.BuzzerAlarmActive && telemetry.BuzzerActive === false
+      ? '告警已静音'
+      : telemetry.BuzzerActive ? '鸣响中' : '已静音'
   const manual = telemetry.BuzzerEnabled == null ? '' : telemetry.BuzzerEnabled ? ' · 手动已开启' : ' · 手动已关闭'
   return `${freshness}${source} · ${sounding}${manual}`
 })
@@ -185,6 +189,14 @@ function simulateHelmetAlert() {
       <p v-if="mappedHere && selected === 'DEMO-01'" class="keyboard">驶离装料位后可派发运石。</p>
       <p v-if="programRoute" class="keyboard">
         道路规划：{{ programRoute.phase }} · 目标 {{ programRoute.goal }} · waypoint {{ programRoute.waypoint_index }}/{{ programRoute.waypoint_count }} · 剩余 {{ programRoute.remaining_m.toFixed(1) }} m
+      </p>
+      <div v-if="selectedHeld && current?.telemetry.BuzzerAlarmActive === true" class="dispatch-actions">
+        <button type="button" :disabled="!selectedOnline" @click="control('BuzzerControl', { enabled: false }, '关闭蜂鸣器')">
+          <MapIcon name="bell" />关闭蜂鸣器
+        </button>
+      </div>
+      <p v-if="selectedHeld && current?.telemetry.BuzzerAlarmActive === true" class="keyboard">
+        关闭蜂鸣器只静音告警，安全联锁仍保持，需单独执行安全解除。
       </p>
       <p v-if="!online" class="keyboard">离线仿真可用。派车和车端控制需要孪生服务连接。</p>
       <p v-if="feedback && feedbackPanel === panel && feedbackTruck === selected" class="operation-feedback" :class="{ danger: failure }" role="status">{{ feedback }}</p>

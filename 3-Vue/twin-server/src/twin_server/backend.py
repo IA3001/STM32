@@ -95,6 +95,7 @@ class SimVehicle:
         self.actuator_mode = "IDLE"
         self.safety_hold = False
         self.alarm = False
+        self.alarm_muted = False
         self.buzzer_enabled = False
         self.refresh(None)
 
@@ -148,7 +149,7 @@ class SimVehicle:
             "SafetyHold": self.safety_hold,
             "LampMask": self.lamp_mask(),
             "BuzzerEnabled": self.buzzer_enabled,
-            "BuzzerActive": self.buzzer_enabled or self.alarm,
+            "BuzzerActive": self.buzzer_enabled or (self.alarm and not self.alarm_muted),
             "BuzzerAlarmActive": self.alarm,
         }
 
@@ -160,6 +161,8 @@ class SimVehicle:
             return 0
         if command_name == "BuzzerControl":
             self.buzzer_enabled = paras["enabled"]
+            if not self.buzzer_enabled and self.alarm and self.safety_hold:
+                self.alarm_muted = True
             return 0
         if command_name == "CarEnable":
             armed = bool(paras["armed"])
@@ -187,6 +190,8 @@ class SimVehicle:
         if command_name == "ActuatorAction":
             mode = str(paras["mode"])
             self.alarm = bool(paras["alarm"])
+            if self.alarm:
+                self.alarm_muted = False
             if mode == "ALARM":
                 self.safety_hold = True
                 self.motor_armed = False
@@ -196,6 +201,7 @@ class SimVehicle:
                 self.actuator_mode = "ALARM"
             else:
                 self.safety_hold = False
+                self.alarm_muted = False
                 self.actuator_mode = mode
             self.refresh(now)
             return 0

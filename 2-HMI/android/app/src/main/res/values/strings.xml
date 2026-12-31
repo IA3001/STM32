@@ -142,6 +142,7 @@
     <string name="buzzer_readback">最近回读</string>
     <string name="buzzer_simulated">模拟状态</string>
     <string name="buzzer_alarm_active">告警鸣响中</string>
+    <string name="buzzer_alarm_muted">告警已静音 · 安全联锁仍保持</string>
     <string name="buzzer_active">鸣响中</string>
     <string name="buzzer_inactive">已静音</string>
     <string name="buzzer_unknown">状态未确认</string>
