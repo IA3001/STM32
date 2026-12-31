@@ -292,7 +292,18 @@ class Service:
             now - program.last_renew_at
         ).total_seconds() < PROGRAM_LEASE_RENEW_INTERVAL_S:
             return
-        self.drive.execute_programmatic("renew")
+        try:
+            self.drive.execute_programmatic("renew")
+        except ApiError as error:
+            # The dispatch loop and the visible drive panel can renew the same
+            # dispatcher lease at the same time. The controller rejects a
+            # renewal while another command is in flight so command ordering
+            # stays deterministic. That transient conflict does not revoke the
+            # lease and must be retried on the next tick instead of turning a
+            # running haul into SAFETY_HOLD.
+            if error.code == "CONFLICT" and error.message == "该车的控制操作正在处理":
+                return
+            raise
         program.last_renew_at = now
 
     def _stop_program_motion_locked(self, task: Task) -> None:

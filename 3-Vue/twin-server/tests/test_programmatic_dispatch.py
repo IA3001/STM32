@@ -116,3 +116,33 @@ def test_live_haul_latches_speed_and_renews_without_replaying_motion():
     assert len(renewals) >= 4
     assert all("duration_ms" not in fields for fields in motions)
     assert service.get_task(task["task_id"])["status"] == "LOADING"
+
+
+def test_live_haul_retries_a_transient_renew_conflict_without_safety_hold():
+    class ConflictOnceDrive(FakeDrive):
+        def __init__(self):
+            super().__init__()
+            self.failed_once = False
+
+        def execute_programmatic(self, action: str, **fields):
+            if action == "renew" and not self.failed_once:
+                self.failed_once = True
+                raise ApiError("CONFLICT", "该车的控制操作正在处理")
+            return super().execute_programmatic(action, **fields)
+
+    clock = FakeClock()
+    backend = MockBackend()
+    backend.mode = "live"
+    drive = ConflictOnceDrive()
+    service = Service(backend, clock, drive=drive)
+
+    task = service.dispatch("DEMO-01", "HAUL", None)
+    clock.advance(1.1)
+    service.tick()
+    assert service.get_task(task["task_id"])["status"] == "TO_LOAD"
+    assert service.get_task(task["task_id"])["history"][-1]["event"] == "dispatch"
+
+    clock.advance(1.1)
+    service.tick()
+    assert service.get_task(task["task_id"])["status"] == "TO_LOAD"
+    assert [action for action, _ in drive.calls].count("renew") == 1

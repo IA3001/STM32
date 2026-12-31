@@ -17,6 +17,7 @@ type DriveState = {
   status: string
 }
 type Action = Record<string, number | string>
+type DriveRequestError = Error & { status?: number; code?: string }
 
 const emit = defineEmits<{
   pinned: [active: boolean]
@@ -78,7 +79,12 @@ async function exchange(body?: Action, keepalive = false, panel = panelId): Prom
     signal: AbortSignal.timeout(5500),
   })
   const data = await response.json()
-  if (!response.ok) throw new Error(data.error?.message ?? '实车控制请求失败')
+  if (!response.ok) {
+    const error = new Error(data.error?.message ?? '实车控制请求失败') as DriveRequestError
+    error.status = response.status
+    error.code = data.error?.code
+    throw error
+  }
   if (!['none', 'local', 'dispatcher'].includes(data.owner)
     || !['local', 'dispatcher', 'safety'].includes(data.role)
     || typeof data.MotorArmed !== 'boolean' || typeof data.SafetyHold !== 'boolean'
@@ -186,6 +192,12 @@ async function update(body?: Action) {
   } catch (cause) {
     if (current !== generation) return
     const error = cause instanceof Error ? cause.message : '请求失败'
+    const requestError = cause as DriveRequestError
+    if (body?.action === 'renew' && requestError.status === 409 && requestError.code === 'CONFLICT') {
+      // Another panel or the dispatch loop may be renewing the same lease.
+      // Keep the current authority and let the normal refresh timer retry.
+      return
+    }
     if (error === '该车的控制操作正在处理') {
       if (body && body.action !== 'renew') message.value = error
       return
